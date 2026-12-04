@@ -16,6 +16,21 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class ShirohaAiClientLocalTest {
+    @Test fun bankAnalysisUsesStableIdsAndRejectsDuplicateOrUnknownItems() {
+        val expected = setOf("q1", "q2", "q3")
+        val ordered = ShirohaAiClient.parseAnalysisSuggestions(
+            """{"items":[{"questionId":"q2","analysis":"second"},{"questionId":"q1","analysis":"first"}]}""",
+            expected
+        ).associate { it.questionId to it.analysis }
+        assertEquals(mapOf("q1" to "first", "q2" to "second"), ordered)
+        for (id in listOf("q1", "outside", "")) {
+            val response = """{"items":[{"questionId":"q1","analysis":"first"},{"questionId":"$id","analysis":"invalid"}]}"""
+            assertThrows(IllegalStateException::class.java) {
+                ShirohaAiClient.parseAnalysisSuggestions(response, expected)
+            }
+        }
+    }
+
     @Test fun realChatCompletionWithoutKeyUsesLocalEndpoint() {
         val executor = Executors.newSingleThreadExecutor()
         try {

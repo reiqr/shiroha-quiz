@@ -123,7 +123,8 @@ object ShirohaAiClient {
         apiKey: String,
         modelName: String,
         questions: List<Question>,
-        timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS
+        timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS,
+        strictQuestionIds: Boolean = false
     ): List<AiAnalysisSuggestion> {
         validateConfig(apiBaseUrl, apiKey, modelName)
         if (questions.isEmpty()) return emptyList()
@@ -139,7 +140,8 @@ object ShirohaAiClient {
                 .toString(),
             timeoutSeconds = timeoutSeconds.coerceIn(15, 180)
         )
-        return parseAnalysisSuggestions(content)
+        val expected = if (strictQuestionIds) questions.map { it.id }.toSet() else null
+        return parseAnalysisSuggestions(content, expected)
     }
 
     fun analyzeSingleQuestion(
@@ -509,9 +511,19 @@ object ShirohaAiClient {
         }
     }
 
-    private fun parseAnalysisSuggestions(content: String): List<AiAnalysisSuggestion> {
+    internal fun parseAnalysisSuggestions(content: String, expectedIds: Set<String>?): List<AiAnalysisSuggestion> {
         val root = JSONObject(extractJsonObject(content))
         val items = root.optJSONArray("items") ?: JSONArray()
+        if (expectedIds != null) {
+            val ids = mutableSetOf<String>()
+            for (index in 0 until items.length()) {
+                val item = items.optJSONObject(index) ?: error("AI 返回了无效的解析条目。")
+                val id = item.opt("questionId") as? String
+                check(id in expectedIds && ids.add(requireNotNull(id)) && item.opt("analysis") is String) {
+                    "AI 返回的题目编号重复、未知或缺失，或者解析格式无效。"
+                }
+            }
+        }
         return (0 until items.length()).mapNotNull { index ->
             val item = items.optJSONObject(index) ?: return@mapNotNull null
             AiAnalysisSuggestion(

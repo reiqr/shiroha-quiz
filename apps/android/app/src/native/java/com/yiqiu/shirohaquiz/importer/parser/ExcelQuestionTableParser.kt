@@ -24,6 +24,7 @@ object ExcelQuestionTableParser {
         val answerColumn: Int? = null,
         val analysisColumn: Int? = null,
         val categoryColumn: Int? = null,
+        val chapterColumn: Int? = null,
         val scoreColumn: Int? = null
     ) {
         fun copyWithHeaderOffset(offset: Int): HeaderMapping = copy(headerIndex = headerIndex + offset)
@@ -68,7 +69,8 @@ object ExcelQuestionTableParser {
         val explicitType = parseQuestionType(rawType)
         val number = mapping.numberColumn?.let { row.cell(it) }?.trim()?.takeIf { it.isNotBlank() }
             ?: fallbackNumber.toString()
-        val category = mapping.categoryColumn?.let { row.cell(it) }?.trim().orEmpty()
+        val chapter = mapping.chapterColumn?.let { row.cell(it) }?.trim().orEmpty()
+        val category = mapping.categoryColumn?.let { row.cell(it) }?.trim() ?: chapter
         val analysis = mapping.analysisColumn?.let { row.cell(it) }?.trim().orEmpty()
         val rawAnswer = mapping.answerColumn?.let { row.cell(it) }?.trim().orEmpty()
         val score = mapping.scoreColumn?.let { row.cell(it) }?.trim()?.toDoubleOrNull()
@@ -109,6 +111,7 @@ object ExcelQuestionTableParser {
             blankAnswers = multiBlank.blankAnswers,
             analysis = analysis,
             category = category,
+            importChapterTitle = chapter,
             score = score,
             warnings = multiBlank.warnings
         )
@@ -130,6 +133,7 @@ object ExcelQuestionTableParser {
         var answerColumn: Int? = null
         var analysisColumn: Int? = null
         var categoryColumn: Int? = null
+        var chapterColumn: Int? = null
         var scoreColumn: Int? = null
         val optionColumns = linkedMapOf<String, Int>()
 
@@ -146,6 +150,7 @@ object ExcelQuestionTableParser {
                 combinedOptionsColumn == null && normalized in combinedOptionHeaders -> combinedOptionsColumn = index
                 answerColumn == null && normalized in answerHeaders -> answerColumn = index
                 analysisColumn == null && normalized in analysisHeaders -> analysisColumn = index
+                normalized in chapterHeaders -> if (chapterColumn == null) chapterColumn = index
                 categoryColumn == null && normalized in categoryHeaders -> categoryColumn = index
                 scoreColumn == null && normalized in scoreHeaders -> scoreColumn = index
             }
@@ -167,6 +172,7 @@ object ExcelQuestionTableParser {
             answerColumn = answerColumn,
             analysisColumn = analysisColumn,
             categoryColumn = categoryColumn,
+            chapterColumn = chapterColumn,
             scoreColumn = scoreColumn
         )
     }
@@ -367,7 +373,8 @@ object ExcelQuestionTableParser {
     private val combinedOptionHeaders = setOf("选项", "选项内容", "备选项", "候选项", "choices", "options", "choice", "option")
     private val answerHeaders = setOf("答案", "正确答案", "标准答案", "参考答案", "正确选项", "answer", "answers", "correctanswer")
     private val analysisHeaders = setOf("解析", "答案解析", "试题解析", "说明", "解释", "analysis", "explanation", "reason")
-    private val categoryHeaders = setOf("分类", "章节", "知识点", "标签", "科目", "目录", "category", "tag", "chapter", "subject")
+    private val chapterHeaders = setOf("章节", "chapter")
+    private val categoryHeaders = setOf("分类", "知识点", "标签", "科目", "目录", "category", "tag", "subject")
     private val scoreHeaders = setOf("分值", "分数", "得分", "score", "point", "points")
     private val blankHints = listOf("填空", "填入", "补全", "空白处", "____", "()", "（）")
 }

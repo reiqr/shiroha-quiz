@@ -11,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -22,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaColors
@@ -112,6 +115,7 @@ import com.yiqiu.shirohaquiz.ui.components.rememberQuestionInkController
 import com.yiqiu.shirohaquiz.ui.components.questionInkLayer
 import com.yiqiu.shirohaquiz.ui.components.questionLegacyInkLayer
 import com.yiqiu.shirohaquiz.ui.components.IllustrationHeroCard
+import com.yiqiu.shirohaquiz.state.ChapterPracticeScope
 import com.yiqiu.shirohaquiz.ui.components.MultiBlankAnswerEditor
 import com.yiqiu.shirohaquiz.ui.components.ClozeAnswerInputs
 import com.yiqiu.shirohaquiz.ui.components.MultiBlankAnswerInputs
@@ -136,12 +140,17 @@ import kotlin.math.abs
 fun PracticeScreen(
     onGoExam: () -> Unit = {},
     onOpenRecords: () -> Unit = {},
-    onOpenQuickEdit: () -> Unit = {}
+    onOpenQuickEdit: () -> Unit = {},
+    chapterSelection: ChapterPracticeScope? = null,
+    onClearChapter: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val practiceScopeKey = QuizRepository.currentPracticeScopeKey()
+    val scopedBank = QuizRepository.currentPracticeScopeBanks().singleOrNull()
+    val chapter = chapterSelection?.takeIf { !QuizRepository.isGroupPracticeScope() && scopedBank?.id == it.bankId }
+    val chapterTitle = chapter?.let { scope -> scopedBank?.let(scope::titleIn) ?: "章节已移除" }
+    val practiceScopeKey = chapter?.progressKey ?: QuizRepository.currentPracticeScopeKey()
     val practiceScopeLabel = QuizRepository.currentPracticeScopeLabel()
-    val practiceScopeSummary = QuizRepository.currentPracticeScopeSummary()
+    val practiceSourceLabel = listOfNotNull(practiceScopeLabel, chapterTitle).joinToString(" · ")
     val autoNextScope = rememberCoroutineScope()
     val singleQuestionAiSessions = remember(QuizRepository.practiceOptionShuffleSeed) {
         mutableStateMapOf<String, SingleQuestionAiSessionState>()
@@ -155,8 +164,11 @@ fun PracticeScreen(
     val isReciteMode = QuizRepository.practiceReciteModeEnabled
     val slashedVersion = QuizRepository.slashedQuestions.joinToString("|") { "${it.bankId}:${it.questionKey}" }
     val practiceCandidateQuestions = remember(practiceScopeKey, QuizRepository.banks.toList(), slashedVersion) {
-        QuizRepository.activePracticePoolQuestions()
+        chapter?.let { QuizRepository.chapterPracticeSources(it).map { source -> source.question } }
+            ?: QuizRepository.activePracticePoolQuestions()
     }
+    val practiceScopeSummary = if (chapter == null) QuizRepository.currentPracticeScopeSummary()
+        else "${practiceCandidateQuestions.size} 题"
     val availableCounts = remember(practiceCandidateQuestions) {
         QuizRepository.questionTypeCounts(practiceCandidateQuestions)
     }
@@ -255,7 +267,8 @@ fun PracticeScreen(
         QuizRepository.sequentialPracticeProgressIndex(
             bank = null,
             allowedTypes = effectiveSelectedTypes,
-            reciteMode = setupReciteMode
+            reciteMode = setupReciteMode,
+            chapter = chapter
         ) + 1
     }
     val sequentialRangePreview = remember(
@@ -274,7 +287,8 @@ fun PracticeScreen(
             startMode = sequentialStartMode,
             customStartNumber = sequentialCustomStartNumber,
             bank = null,
-            reciteMode = setupReciteMode
+            reciteMode = setupReciteMode,
+            chapter = chapter
         )
     }
     val sequentialRangeText = sequentialRangePreview?.let { (start, end) ->
@@ -283,7 +297,9 @@ fun PracticeScreen(
     }
     val startPracticeWithSettings = {
         val safeTypes = selectedTypes.ifEmpty { QuizRepository.objectiveQuestionTypes() }
-        val available = QuizRepository.activePracticePoolQuestions().count { it.type in safeTypes }
+        val liveCandidates = chapter?.let { QuizRepository.chapterPracticeSources(it).map { source -> source.question } }
+            ?: QuizRepository.activePracticePoolQuestions()
+        val available = liveCandidates.count { it.type in safeTypes }
         if (available > 0) {
             val count = selectedQuestionCount.coerceIn(1, available)
             QuizRepository.rememberPracticeSettings(
@@ -303,13 +319,17 @@ fun PracticeScreen(
                     startMode = sequentialStartMode,
                     customStartNumber = sequentialCustomStartNumber,
                     practiceMode = if (QuizRepository.practiceReciteModeEnabled) QuizRepository.PRACTICE_MODE_INSTANT else selectedPracticeMode,
-                    batchGroupSize = selectedBatchGroupSize.coerceIn(1, count)
+                    batchGroupSize = selectedBatchGroupSize.coerceIn(1, count),
+                    chapter = chapter,
+                    sourceLabel = practiceSourceLabel
                 )
             } else {
                 QuizRepository.startPracticeSession(
                     questionCount = count,
                     allowedTypes = safeTypes,
-                    sourceLabel = practiceScopeLabel,
+                    sourceLabel = practiceSourceLabel,
+                    sourceItems = chapter?.let(QuizRepository::chapterPracticeSources),
+                    sessionScopeName = chapterTitle?.let { practiceSourceLabel },
                     randomize = true,
                     practiceMode = if (QuizRepository.practiceReciteModeEnabled) QuizRepository.PRACTICE_MODE_INSTANT else selectedPracticeMode,
                     batchGroupSize = selectedBatchGroupSize.coerceIn(1, count)
@@ -443,11 +463,15 @@ fun PracticeScreen(
             if (!isPracticeRunning) {
                 CompactPracticeSetupHero()
             }
+            if (isPracticeRunning && chapterTitle != null && QuizRepository.practiceSourceLabel == practiceSourceLabel) {
+                Text(practiceSourceLabel, style = MaterialTheme.typography.bodyMedium)
+            }
         }
 
-        if (practiceCandidateQuestions.isEmpty()) {
+        if (!isPracticeRunning && practiceCandidateQuestions.isEmpty()) {
             GlassCard {
-                NoticeCard("还没有可练习题目。请先在导入页创建题库。")
+                NoticeCard(if (chapter == null) "还没有可练习题目。请先在导入页创建题库。" else "$chapterTitle 没有可练习题目。")
+                if (chapter != null) TextButton(onClick = onClearChapter) { Text("查看全部章节") }
             }
             return
         }
@@ -459,6 +483,7 @@ fun PracticeScreen(
                     .heightIn(min = practiceSetupPanelMinHeight),
                 bankName = practiceScopeLabel,
                 scopeSummary = practiceScopeSummary,
+                chapterTitle = chapterTitle,
                 totalQuestions = practiceCandidateQuestions.size,
                 availableCounts = availableCounts,
                 selectedTypes = effectiveSelectedTypes,
@@ -473,7 +498,12 @@ fun PracticeScreen(
                 selectedBatchGroupSize = selectedBatchGroupSize.coerceIn(1, selectedQuestionCount.coerceAtLeast(1)),
                 selectedBatchGroupSizeMode = selectedBatchGroupSizeMode,
                 showInlineAnswerSettings = QuizRepository.practiceInlineAnswerSettingsEnabled,
+                reciteMode = setupReciteMode,
+                onSelectReciteMode = { QuizRepository.setPracticeReciteModeEnabled(context, true) },
                 onSelectPracticeMode = { mode ->
+                    if (QuizRepository.practiceReciteModeEnabled) {
+                        QuizRepository.setPracticeReciteModeEnabled(context, false)
+                    }
                     selectedPracticeMode = mode
                     QuizRepository.rememberPracticeSettings(context, practiceMode = mode)
                 },
@@ -1996,6 +2026,7 @@ private fun PracticeSetupPanel(
     modifier: Modifier = Modifier,
     bankName: String,
     scopeSummary: String,
+    chapterTitle: String?,
     totalQuestions: Int,
     availableCounts: Map<QuestionType, Int>,
     selectedTypes: Set<QuestionType>,
@@ -2010,6 +2041,8 @@ private fun PracticeSetupPanel(
     selectedBatchGroupSize: Int,
     selectedBatchGroupSizeMode: String,
     showInlineAnswerSettings: Boolean,
+    reciteMode: Boolean,
+    onSelectReciteMode: () -> Unit,
     onSelectPracticeMode: (String) -> Unit,
     onSelectPracticeOrderMode: (String) -> Unit,
     onSelectSequentialStartMode: (String) -> Unit,
@@ -2029,6 +2062,7 @@ private fun PracticeSetupPanel(
         mutableStateOf(selectedBatchGroupSize.coerceIn(1, selectedQuestionCount.coerceAtLeast(1)).toString())
     }
     var showCustomSequentialStartDialog by remember { mutableStateOf(false) }
+    var setupDialog by remember { mutableStateOf<PracticeSetupSetting?>(null) }
     var customSequentialStartText by remember(sequentialCustomStartNumber, selectedAvailable) {
         mutableStateOf(sequentialCustomStartNumber.coerceIn(1, selectedAvailable.coerceAtLeast(1)).toString())
     }
@@ -2049,7 +2083,7 @@ private fun PracticeSetupPanel(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "$scopeSummary · 选范围后开始",
+                    text = if (chapterTitle == null) scopeSummary else "$chapterTitle · $scopeSummary",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -2059,279 +2093,147 @@ private fun PracticeSetupPanel(
             ActionPillButton(
                 icon = Icons.Rounded.PlayArrow,
                 text = "开始练习",
-                primary = selectedAvailable > 0,
+                enabled = selectedAvailable > 0,
                 modifier = Modifier.height(46.dp),
                 onClick = { if (selectedAvailable > 0) onStartPractice() }
             )
         }
-        Spacer(Modifier.height(12.dp))
-
-        Text("练习范围", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(ShirohaSpacing.Sm))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(ShirohaSpacing.Sm)
         ) {
-            ActionPillButton(
-                icon = Icons.Rounded.PlayArrow,
-                text = "随机抽题",
-                primary = practiceOrderMode == QuizRepository.PRACTICE_ORDER_RANDOM,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(44.dp),
-                fillWidthContent = true,
-                onClick = { onSelectPracticeOrderMode(QuizRepository.PRACTICE_ORDER_RANDOM) }
-            )
-            ActionPillButton(
-                icon = Icons.AutoMirrored.Rounded.TextSnippet,
-                text = "顺序刷题",
-                primary = practiceOrderMode == QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(44.dp),
-                fillWidthContent = true,
-                onClick = { onSelectPracticeOrderMode(QuizRepository.PRACTICE_ORDER_SEQUENTIAL) }
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = if (practiceOrderMode == QuizRepository.PRACTICE_ORDER_RANDOM) "从已选题型中随机抽题。" else "按当前题库顺序从指定起点取题。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        if (practiceOrderMode == QuizRepository.PRACTICE_ORDER_SEQUENTIAL) {
-            Spacer(Modifier.height(10.dp))
-            Text("顺序起点", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(7.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ActionPillButton(
-                    icon = Icons.Rounded.PlayArrow,
-                    text = "继续上次",
-                    primary = sequentialStartMode == QuizRepository.SEQUENTIAL_START_LAST,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp),
-                    fillWidthContent = true,
-                    onClick = { onSelectSequentialStartMode(QuizRepository.SEQUENTIAL_START_LAST) }
-                )
-                ActionPillButton(
-                    icon = Icons.AutoMirrored.Rounded.TextSnippet,
-                    text = "从头开始",
-                    primary = sequentialStartMode == QuizRepository.SEQUENTIAL_START_FIRST,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp),
-                    fillWidthContent = true,
-                    onClick = { onSelectSequentialStartMode(QuizRepository.SEQUENTIAL_START_FIRST) }
-                )
-                ActionPillButton(
-                    icon = Icons.Rounded.EditNote,
-                    text = "自选题号",
-                    primary = sequentialStartMode == QuizRepository.SEQUENTIAL_START_CUSTOM,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp),
-                    fillWidthContent = true,
-                    onClick = {
-                        customSequentialStartText = sequentialCustomStartNumber.coerceIn(1, selectedAvailable.coerceAtLeast(1)).toString()
-                        showCustomSequentialStartDialog = true
-                    }
-                )
+            PracticeSetupChoice("随机抽题", practiceOrderMode == QuizRepository.PRACTICE_ORDER_RANDOM, Modifier.weight(1f)) {
+                onSelectPracticeOrderMode(QuizRepository.PRACTICE_ORDER_RANDOM)
             }
-            sequentialRangeText?.let { range ->
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = range,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            PracticeSetupChoice("顺序刷题", practiceOrderMode == QuizRepository.PRACTICE_ORDER_SEQUENTIAL, Modifier.weight(1f)) {
+                onSelectPracticeOrderMode(QuizRepository.PRACTICE_ORDER_SEQUENTIAL)
             }
         }
 
-        Spacer(Modifier.height(10.dp))
         if (showInlineAnswerSettings) {
-            Text("答题方式", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(7.dp))
+            Spacer(Modifier.height(ShirohaSpacing.Sm))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(ShirohaSpacing.Sm)
             ) {
-                ActionPillButton(
-                    icon = Icons.Rounded.CheckCircle,
-                    text = "即时反馈",
-                    primary = selectedPracticeMode == QuizRepository.PRACTICE_MODE_INSTANT,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp),
-                    fillWidthContent = true,
-                    onClick = { onSelectPracticeMode(QuizRepository.PRACTICE_MODE_INSTANT) }
-                )
-                ActionPillButton(
-                    icon = Icons.AutoMirrored.Rounded.TextSnippet,
-                    text = "批量做题",
-                    primary = selectedPracticeMode == QuizRepository.PRACTICE_MODE_BATCH,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp),
-                    fillWidthContent = true,
-                    onClick = { onSelectPracticeMode(QuizRepository.PRACTICE_MODE_BATCH) }
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = if (selectedPracticeMode == QuizRepository.PRACTICE_MODE_BATCH) "按每组题数连续做题，提交本组后统一看解析。" else "每题提交后立即查看结果和解析。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            if (selectedPracticeMode == QuizRepository.PRACTICE_MODE_BATCH) {
-                Spacer(Modifier.height(10.dp))
-                Text("每组题数", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(7.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    val safeMaxGroupSize = selectedQuestionCount.coerceAtLeast(1)
-                    ActionPillButton(
-                        icon = Icons.Rounded.PlayArrow,
-                        text = "10题",
-                        primary = selectedBatchGroupSizeMode == "10",
-                        modifier = Modifier.height(44.dp),
-                        enabled = safeMaxGroupSize >= 10,
-                        onClick = { onSelectBatchGroupSize(10.coerceAtMost(safeMaxGroupSize), "10") }
-                    )
-                    ActionPillButton(
-                        icon = Icons.Rounded.PlayArrow,
-                        text = "20题",
-                        primary = selectedBatchGroupSizeMode == "20",
-                        modifier = Modifier.height(44.dp),
-                        enabled = safeMaxGroupSize >= 20,
-                        onClick = { onSelectBatchGroupSize(20.coerceAtMost(safeMaxGroupSize), "20") }
-                    )
-                    ActionPillButton(
-                        icon = Icons.Rounded.PlayArrow,
-                        text = "自定义",
-                        primary = selectedBatchGroupSizeMode == "custom",
-                        modifier = Modifier.height(44.dp),
-                        onClick = {
-                            customBatchGroupText = selectedBatchGroupSize.coerceIn(1, safeMaxGroupSize).toString()
-                            showCustomBatchGroupDialog = true
-                        }
-                    )
+                PracticeSetupChoice("即时反馈", !reciteMode && selectedPracticeMode == QuizRepository.PRACTICE_MODE_INSTANT, Modifier.weight(1f)) {
+                    onSelectPracticeMode(QuizRepository.PRACTICE_MODE_INSTANT)
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "当前每组 ${selectedBatchGroupSize.coerceIn(1, selectedQuestionCount.coerceAtLeast(1))} 题，提交本组后再进入下一组。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-        }
-        Text("题型", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(6.dp))
-        val visibleTypes = practiceTypeOrder.filter { (availableCounts[it] ?: 0) > 0 }
-        val objectiveVisibleTypes = visibleTypes.filter { it in QuizRepository.objectiveQuestionTypes() }
-        if (visibleTypes.size == objectiveVisibleTypes.size && visibleTypes.size in 2..3) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                visibleTypes.forEach { type ->
-                    ActionPillButton(
-                        icon = Icons.Rounded.CheckCircle,
-                        text = "${compactTypeLabel(type)} ${availableCounts[type] ?: 0}",
-                        primary = type in selectedTypes,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp),
-                        fillWidthContent = true,
-                        onClick = { onToggleType(type) }
-                    )
+                PracticeSetupChoice("批量做题", !reciteMode && selectedPracticeMode == QuizRepository.PRACTICE_MODE_BATCH, Modifier.weight(1f)) {
+                    onSelectPracticeMode(QuizRepository.PRACTICE_MODE_BATCH)
                 }
-            }
-        } else {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                visibleTypes.forEach { type ->
-                    ActionPillButton(
-                        icon = Icons.Rounded.CheckCircle,
-                        text = "${compactTypeLabel(type)} ${availableCounts[type] ?: 0}",
-                        primary = type in selectedTypes,
-                        modifier = Modifier.height(44.dp),
-                        onClick = { onToggleType(type) }
-                    )
-                }
+                PracticeSetupChoice("背题", reciteMode, Modifier.weight(1f), onClick = onSelectReciteMode)
             }
         }
 
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("题量", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(
-                text = "可用 $selectedAvailable 题",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        Spacer(Modifier.height(ShirohaSpacing.Sm))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShirohaSpacing.Sm)) {
+            PracticeSetupChoice("题型 · ${selectedTypes.size} 类", null, Modifier.weight(1f)) {
+                setupDialog = PracticeSetupSetting.TYPES
+            }
+            PracticeSetupChoice("题量 · $selectedQuestionCount / $selectedAvailable", null, Modifier.weight(1f)) {
+                setupDialog = PracticeSetupSetting.COUNT
+            }
         }
-        Spacer(Modifier.height(6.dp))
-        if (selectedAvailable > 0) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                val safeAvailable = selectedAvailable
-                val halfCount = (safeAvailable / 2).coerceAtLeast(1)
-                ActionPillButton(
-                    icon = Icons.Rounded.PlayArrow,
-                    text = "自定义",
-                    primary = selectedQuestionCountMode == "custom",
-                    modifier = Modifier.height(44.dp),
-                    onClick = {
-                        customQuestionCountText = selectedQuestionCount.coerceIn(1, safeAvailable).toString()
-                        showCustomCountDialog = true
+        val sequential = practiceOrderMode == QuizRepository.PRACTICE_ORDER_SEQUENTIAL
+        val batch = showInlineAnswerSettings && !reciteMode && selectedPracticeMode == QuizRepository.PRACTICE_MODE_BATCH
+        if (sequential || batch) {
+            Spacer(Modifier.height(ShirohaSpacing.Sm))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShirohaSpacing.Sm)) {
+                if (sequential) {
+                    val startLabel = when (sequentialStartMode) {
+                        QuizRepository.SEQUENTIAL_START_FIRST -> "从头开始"
+                        QuizRepository.SEQUENTIAL_START_CUSTOM -> "第 $sequentialCustomStartNumber 题"
+                        else -> "继续上次"
                     }
-                )
-                buildList {
-                    if (safeAvailable >= 50) add(Triple(50, "50 题", "50"))
-                    if (safeAvailable >= 100) add(Triple(100, "100 题", "100"))
-                    if (safeAvailable > 1) add(Triple(halfCount, "一半 $halfCount 题", "half"))
-                    add(Triple(safeAvailable, "全部 $safeAvailable 题", "all"))
-                }
-                    .distinctBy { it.first }
-                    .forEach { (count, label, mode) ->
-                        ActionPillButton(
-                            icon = Icons.Rounded.PlayArrow,
-                            text = label,
-                            primary = selectedQuestionCountMode == mode,
-                            modifier = Modifier.height(44.dp),
-                            onClick = { onSelectQuestionCount(count, mode) }
-                        )
+                    PracticeSetupChoice("起点 · $startLabel", null, Modifier.weight(1f)) {
+                        setupDialog = PracticeSetupSetting.START
                     }
+                }
+                if (batch) {
+                    PracticeSetupChoice("每组 · $selectedBatchGroupSize 题", null, Modifier.weight(1f)) {
+                        setupDialog = PracticeSetupSetting.BATCH_SIZE
+                    }
+                }
             }
         }
         if (selectedAvailable <= 0) {
-            Spacer(Modifier.height(10.dp))
-            val emptyTip = if (totalQuestions > 0) {
-                "当前筛选范围内没有可练习题目。若题目已被斩题，可到题库详情的斩题本恢复后继续练习。"
-            } else {
-                "当前筛选没有可练习题目，请至少选择一种有题目的题型。"
-            }
+            val emptyTip = if (totalQuestions > 0) "当前筛选范围内没有可练习题目。" else "当前范围没有可练习题目。"
             NoticeCard(emptyTip, warning = true)
         }
+    }
+
+    setupDialog?.let { setting ->
+        AlertDialog(
+            onDismissRequest = { setupDialog = null },
+            title = { Text(setting.title) },
+            confirmButton = { TextButton(onClick = { setupDialog = null }) { Text("完成") } },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Sm)) {
+                    when (setting) {
+                        PracticeSetupSetting.TYPES -> {
+                            practiceTypeOrder.filter { (availableCounts[it] ?: 0) > 0 }.forEach { type ->
+                                val selected = type in selectedTypes
+                                TextButton(onClick = { onToggleType(type) }) {
+                                    Text("${if (selected) "✓ " else ""}${compactTypeLabel(type)} · ${availableCounts[type]} 题")
+                                }
+                            }
+                        }
+                        PracticeSetupSetting.COUNT -> {
+                            val presets = buildList {
+                                if (selectedAvailable >= 50) add(Triple(50, "50 题", "50"))
+                                if (selectedAvailable >= 100) add(Triple(100, "100 题", "100"))
+                                if (selectedAvailable > 1) add(Triple(selectedAvailable / 2, "一半", "half"))
+                                if (selectedAvailable > 0) add(Triple(selectedAvailable, "全部", "all"))
+                            }
+                            presets.distinctBy { it.first }.forEach { (count, label, mode) ->
+                                TextButton(onClick = {
+                                    onSelectQuestionCount(count, mode)
+                                    setupDialog = null
+                                }) { Text(if (selectedQuestionCountMode == mode) "✓ $label" else label) }
+                            }
+                            TextButton(enabled = selectedAvailable > 0, onClick = {
+                                setupDialog = null
+                                customQuestionCountText = selectedQuestionCount.coerceIn(1, selectedAvailable.coerceAtLeast(1)).toString()
+                                showCustomCountDialog = true
+                            }) { Text(if (selectedQuestionCountMode == "custom") "✓ 自定义" else "自定义") }
+                        }
+                        PracticeSetupSetting.START -> {
+                            sequentialRangeText?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            listOf(
+                                QuizRepository.SEQUENTIAL_START_LAST to "继续上次（第 $sequentialProgressStartNumber 题）",
+                                QuizRepository.SEQUENTIAL_START_FIRST to "从头开始"
+                            ).forEach { (mode, label) ->
+                                TextButton(onClick = {
+                                    onSelectSequentialStartMode(mode)
+                                    setupDialog = null
+                                }) { Text(if (sequentialStartMode == mode) "✓ $label" else label) }
+                            }
+                            TextButton(onClick = {
+                                setupDialog = null
+                                customSequentialStartText = sequentialCustomStartNumber.coerceIn(1, selectedAvailable.coerceAtLeast(1)).toString()
+                                showCustomSequentialStartDialog = true
+                            }) { Text(if (sequentialStartMode == QuizRepository.SEQUENTIAL_START_CUSTOM) "✓ 自选题号" else "自选题号") }
+                        }
+                        PracticeSetupSetting.BATCH_SIZE -> {
+                            for (count in listOf(10, 20)) {
+                                val mode = count.toString()
+                                TextButton(enabled = selectedQuestionCount >= count, onClick = {
+                                    onSelectBatchGroupSize(count, mode)
+                                    setupDialog = null
+                                }) { Text(if (selectedBatchGroupSizeMode == mode) "✓ $count 题" else "$count 题") }
+                            }
+                            TextButton(onClick = {
+                                setupDialog = null
+                                customBatchGroupText = selectedBatchGroupSize.coerceIn(1, selectedQuestionCount.coerceAtLeast(1)).toString()
+                                showCustomBatchGroupDialog = true
+                            }) { Text(if (selectedBatchGroupSizeMode == "custom") "✓ 自定义" else "自定义") }
+                        }
+                    }
+                }
+            }
+        )
     }
 
     if (showCustomSequentialStartDialog) {
@@ -2372,6 +2274,40 @@ private fun PracticeSetupPanel(
                 showCustomBatchGroupDialog = false
             }
         )
+    }
+}
+
+private enum class PracticeSetupSetting(val title: String) {
+    TYPES("选择题型"), COUNT("选择题量"), START("顺序起点"), BATCH_SIZE("每组题数")
+}
+
+@Composable
+private fun PracticeSetupChoice(
+    text: String,
+    selected: Boolean?,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val interaction = if (selected == null) {
+        Modifier.clickable(role = Role.Button, onClick = onClick)
+    } else {
+        Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+    }
+    val shape = RoundedCornerShape(ShirohaRadius.Pill)
+    Surface(
+        modifier = modifier.heightIn(min = 48.dp).clip(shape).then(interaction),
+        shape = shape,
+        color = if (selected == true) ShirohaColors.BrandPrimarySoft else ShirohaColors.CardMuted,
+        border = BorderStroke(ShirohaDimens.Hairline, if (selected == true) ShirohaColors.LineSelected else ShirohaColors.LineSoft)
+    ) {
+        Box(modifier = Modifier.padding(ShirohaSpacing.Sm), contentAlignment = Alignment.Center) {
+            Text(
+                text = if (selected == true) "✓ $text" else text,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 

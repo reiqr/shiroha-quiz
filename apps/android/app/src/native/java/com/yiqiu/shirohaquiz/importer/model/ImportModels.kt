@@ -26,7 +26,9 @@ data class Question(
     val reviewStatus: String = "approved",
     val aiConfidence: Double? = null,
     val warnings: List<String> = emptyList(),
-    val inkStrokes: List<InkStroke> = emptyList()
+    val inkStrokes: List<InkStroke> = emptyList(),
+    val chapterId: String = "",
+    val importChapterTitle: String = ""
 )
 
 /** 每个完形填空空位拥有独立的选项、答案和可选解析。 */

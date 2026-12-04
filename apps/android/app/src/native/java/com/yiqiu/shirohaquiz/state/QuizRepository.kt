@@ -46,7 +46,8 @@ data class QuizBank(
     val id: String,
     val name: String,
     val questions: List<Question>,
-    val groupName: String = DEFAULT_BANK_GROUP_NAME
+    val groupName: String = DEFAULT_BANK_GROUP_NAME,
+    val chapters: List<BankChapter> = emptyList()
 )
 
 data class ExamSummary(
@@ -294,7 +295,7 @@ object QuizRepository {
         private set
     var practiceBatchAutoNextEnabled by mutableStateOf(false)
         private set
-    var practiceInlineAnswerSettingsEnabled by mutableStateOf(false)
+    var practiceInlineAnswerSettingsEnabled by mutableStateOf(true)
         private set
     var practiceReciteModeEnabled by mutableStateOf(false)
         private set
@@ -541,7 +542,7 @@ object QuizRepository {
         practiceAutoSubmitEnabled = prefs.getBoolean(KEY_PRACTICE_AUTO_SUBMIT_ENABLED, true)
         practiceAutoNextEnabled = prefs.getBoolean(KEY_PRACTICE_AUTO_NEXT_ENABLED, false)
         practiceBatchAutoNextEnabled = prefs.getBoolean(KEY_PRACTICE_BATCH_AUTO_NEXT_ENABLED, false)
-        practiceInlineAnswerSettingsEnabled = prefs.getBoolean(KEY_PRACTICE_INLINE_ANSWER_SETTINGS_ENABLED, false)
+        practiceInlineAnswerSettingsEnabled = prefs.getBoolean(KEY_PRACTICE_INLINE_ANSWER_SETTINGS_ENABLED, true)
         practiceReciteModeEnabled = prefs.getBoolean(KEY_PRACTICE_RECITE_MODE_ENABLED, false)
         practiceSlashEnabled = prefs.getBoolean(KEY_PRACTICE_SLASH_ENABLED, false)
         practiceQuickEditEnabled = prefs.getBoolean(KEY_PRACTICE_QUICK_EDIT_ENABLED, false)
@@ -660,20 +661,23 @@ object QuizRepository {
         context: Context,
         name: String,
         questions: List<Question>,
-        groupName: String = DEFAULT_BANK_GROUP_NAME
+        groupName: String = DEFAULT_BANK_GROUP_NAME,
+        chapters: List<BankChapter> = emptyList()
     ) {
         appContext = context.applicationContext
         val cleanGroupName = normalizeBankGroupName(groupName)
         val cleanName = uniqueBankNameInGroup(name.trim().ifBlank { "导入题库" }, cleanGroupName)
         val importedAssetDir = File(context.filesDir, "question_assets/import_json_${System.currentTimeMillis()}").apply { mkdirs() }
         val bank = sanitizeBank(
-            QuizBank(
-                id = "bank_${System.currentTimeMillis()}",
-                name = cleanName,
-                questions = questions.map { question ->
-                    normalizeImportedQuestionAssets(question, emptyMap(), importedAssetDir)
-                },
-                groupName = cleanGroupName
+            withImportedChapters(
+                QuizBank(
+                    id = "bank_${System.currentTimeMillis()}",
+                    name = cleanName,
+                    questions = emptyList(),
+                    groupName = cleanGroupName
+                ),
+                questions.map { normalizeImportedQuestionAssets(it, emptyMap(), importedAssetDir) },
+                chapters
             )
         )
         banks += bank
@@ -685,26 +689,61 @@ object QuizRepository {
         persist()
     }
 
-    fun appendQuestionsToBank(context: Context, bankId: String, newQuestions: List<Question>): Boolean {
+    fun appendQuestionsToBank(
+        context: Context,
+        bankId: String,
+        newQuestions: List<Question>,
+        chapters: List<BankChapter> = emptyList()
+    ): Boolean {
         appContext = context.applicationContext
         val bankIndex = banks.indexOfFirst { it.id == bankId }
         if (bankIndex < 0) return false
         val bank = banks[bankIndex]
         val importedAssetDir = File(context.filesDir, "question_assets/import_json_${System.currentTimeMillis()}").apply { mkdirs() }
-        val appendedQuestions = sanitizeBank(
-            bank.copy(
-                questions = bank.questions + newQuestions.map { question ->
-                    normalizeImportedQuestionAssets(question, emptyMap(), importedAssetDir)
-                }
+        banks[bankIndex] = sanitizeBank(
+            withImportedChapters(
+                bank,
+                newQuestions.map { normalizeImportedQuestionAssets(it, emptyMap(), importedAssetDir) },
+                chapters
             )
-        ).questions
-        banks[bankIndex] = bank.copy(questions = appendedQuestions)
+        )
         if (activeBankId == bankId) {
             resetPracticeState()
             resetExam()
         }
         persist()
         return true
+    }
+
+    private fun withImportedChapters(
+        bank: QuizBank,
+        questions: List<Question>,
+        incomingChapters: List<BankChapter>
+    ): QuizBank {
+        val chapters = bank.chapters.toMutableList()
+        val names = bank.chapters.map { it.title.lowercase(Locale.ROOT) }.toMutableSet()
+        val ids = bank.chapters.map { it.id }.toMutableSet()
+        fun addChapter(title: String, requestedId: String): String {
+            var name = title
+            var suffix = 1
+            // An appended chapter is a separate chapter, even if the name matches.
+            while (!names.add(name.lowercase(Locale.ROOT))) {
+                name = "$title（导入${suffix++}）"
+            }
+            val id = requestedId.takeIf { it.isNotEmpty() && ids.add(it) } ?: generateUniqueQuestionId(ids)
+            chapters += BankChapter(id, name)
+            return id
+        }
+        val byId = incomingChapters.associate { it.id to addChapter(it.title, it.id) }
+        val byTitle = mutableMapOf<String, String>()
+        val incoming = questions.map { question ->
+            val title = question.importChapterTitle.trim()
+            val chapter = byId[question.chapterId] ?: if (title.isNotEmpty()) {
+                byTitle.getOrPut(title.lowercase(Locale.ROOT)) { addChapter(title, "") }
+            } else ""
+            question.copy(chapterId = chapter, importChapterTitle = "")
+        }
+        return bank.copy(questions = bank.questions + incoming, chapters = chapters)
     }
 
     fun setActiveBank(context: Context, bankId: String) {
@@ -740,9 +779,79 @@ object QuizRepository {
         return true
     }
 
+    fun saveBankChapter(context: Context, bankId: String, chapterId: String?, title: String): Boolean {
+        val bank = banks.find { it.id == bankId } ?: return false
+        val name = title.trim()
+        if (name.isBlank() || bank.chapters.any { it.id != chapterId && it.title.equals(name, ignoreCase = true) }) return false
+        if (chapterId != null && bank.chapters.none { it.id == chapterId }) return false
+        val chapters = if (chapterId == null) {
+            bank.chapters + BankChapter(UUID.randomUUID().toString(), name)
+        } else {
+            bank.chapters.map { if (it.id == chapterId) it.copy(title = name) else it }
+        }
+        return saveChapterChanges(context, bank.copy(chapters = chapters))
+    }
+
+    fun reorderBankChapter(context: Context, bankId: String, chapterId: String, offset: Int): Boolean {
+        val bank = banks.find { it.id == bankId } ?: return false
+        val oldIndex = bank.chapters.indexOfFirst { it.id == chapterId }
+        val newIndex = oldIndex + offset
+        if (oldIndex < 0 || newIndex !in bank.chapters.indices) return false
+        val chapters = bank.chapters.toMutableList()
+        chapters.add(newIndex, chapters.removeAt(oldIndex))
+        return saveChapterChanges(context, bank.copy(chapters = chapters))
+    }
+
+    fun deleteBankChapter(context: Context, bankId: String, chapterId: String): Boolean {
+        val bank = banks.find { it.id == bankId && it.chapters.any { chapter -> chapter.id == chapterId } } ?: return false
+        return saveChapterChanges(
+            context,
+            bank.copy(
+                chapters = bank.chapters.filterNot { it.id == chapterId },
+                questions = bank.questions.map { if (it.chapterId == chapterId) it.copy(chapterId = "") else it }
+            ),
+            setOf(chapterId, "")
+        )
+    }
+
+    fun assignChapterQuestions(context: Context, bankId: String, chapterId: String, questionIds: Set<String>): Boolean {
+        val bank = banks.find { it.id == bankId } ?: return false
+        if (chapterId.isNotEmpty() && bank.chapters.none { it.id == chapterId }) return false
+        val affected = bank.questions.filter { it.id in questionIds && it.chapterId != chapterId }
+        if (affected.isEmpty()) return true
+        return saveChapterChanges(
+            context,
+            bank.copy(questions = bank.questions.map { if (it.id in questionIds) it.copy(chapterId = chapterId) else it }),
+            affected.map { it.chapterId }.toSet() + chapterId
+        )
+    }
+
+    private fun saveChapterChanges(context: Context, bank: QuizBank, changedChapters: Set<String> = emptySet()): Boolean {
+        val bankIndex = banks.indexOfFirst { it.id == bank.id }
+        if (bankIndex < 0) return false
+        val keys = changedChapters.map { ChapterPracticeScope(bank.id, it).progressKey }
+        val updated = banks.toMutableList().also { it[bankIndex] = bank }
+        val values = mutableMapOf(KEY_BANKS to banksToJson(updated))
+        if (keys.isNotEmpty()) {
+            values[KEY_PRACTICE_SEQUENTIAL_PROGRESS] = sequentialProgressToJson(practiceSequentialProgress - keys.toSet())
+            values[KEY_PRACTICE_RECITE_SEQUENTIAL_PROGRESS] = sequentialProgressToJson(practiceReciteSequentialProgress - keys.toSet())
+        }
+        if (!commitBankValues(context, values)) return false
+        banks[bankIndex] = bank
+        keys.forEach {
+            practiceSequentialProgress.remove(it)
+            practiceReciteSequentialProgress.remove(it)
+        }
+        if (practiceSequentialBankId in keys) practiceSequentialBankId = null
+        return true
+    }
+
     fun deleteBank(context: Context, bankId: String) {
         appContext = context.applicationContext
         val removingBank = banks.firstOrNull { it.id == bankId } ?: return
+        BankAnalysisDrafts.save(context, bankId, emptyMap())
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().remove("batch_analysis_undo:$bankId").apply()
         val removedGroupName = normalizeBankGroupName(removingBank.groupName)
         val removingActive = activeBankId == bankId
         banks.removeAll { it.id == bankId }
@@ -751,6 +860,11 @@ object QuizRepository {
         favoriteQuestions.removeAll { it.bankId == bankId }
         practiceSequentialProgress.remove(bankId)
         practiceSequentialProgress.remove("BANK:$bankId")
+        val chapterProgressKeys = (removingBank.chapters.map { it.id } + "").map { ChapterPracticeScope(bankId, it).progressKey }
+        chapterProgressKeys.forEach {
+            practiceSequentialProgress.remove(it)
+            practiceReciteSequentialProgress.remove(it)
+        }
         practiceReciteSequentialProgress.remove(bankId)
         practiceReciteSequentialProgress.remove("BANK:$bankId")
         studyRecords.removeAll { it.bankId == bankId }
@@ -851,6 +965,97 @@ object QuizRepository {
         }
         persist()
         return true
+    }
+
+    internal fun hasBankAnalysisUndo(context: Context, bankId: String): Boolean =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .contains("batch_analysis_undo:$bankId")
+
+    internal fun applyBankAnalysisDrafts(
+        context: Context,
+        bankId: String,
+        drafts: Map<String, BankAnalysisDraft>
+    ): BankAnalysisResult = writeBankAnalysis(context, bankId, drafts, undo = false)
+
+    internal fun undoBankAnalysisBatch(context: Context, bankId: String): BankAnalysisResult {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val stored = prefs.getString("batch_analysis_undo:$bankId", null)
+            ?: return BankAnalysisResult(emptySet(), 0, true)
+        val json = runCatching { JSONObject(stored) }.getOrNull()
+            ?: return BankAnalysisResult(emptySet(), 0, false)
+        val drafts = json.keys().asSequence().associateWith { id -> BankAnalysisDraft("", json.getString(id)) }
+        return writeBankAnalysis(context, bankId, drafts, undo = true)
+    }
+
+    private fun writeBankAnalysis(
+        context: Context,
+        bankId: String,
+        drafts: Map<String, BankAnalysisDraft>,
+        undo: Boolean
+    ): BankAnalysisResult {
+        val bankIndex = banks.indexOfFirst { it.id == bankId }
+        if (bankIndex < 0) return BankAnalysisResult(emptySet(), drafts.size, false)
+        val bank = banks[bankIndex]
+        val replacements = buildMap {
+            bank.questions.forEach { question ->
+                val draft = drafts[question.id] ?: return@forEach
+                val analysis = normalizeJsonMultilineText(draft.analysis).trim()
+                if (undo) {
+                    if (question.analysis == analysis) put(question.id, "")
+                } else if (analysis.isNotEmpty() && analysis.length <= MAX_BANK_ANALYSIS_LENGTH &&
+                    bankAnalysisSkipReason(question) == null && bankAnalysisFingerprint(question) == draft.fingerprint
+                ) {
+                    put(question.id, analysis)
+                }
+            }
+        }
+        if (replacements.isEmpty()) return BankAnalysisResult(emptySet(), drafts.size, true)
+
+        fun patch(question: Question): Question = replacements[question.id]?.let { question.copy(analysis = it) } ?: question
+        val updatedBank = bank.copy(questions = bank.questions.map(::patch))
+        val updatedBanks = banks.toMutableList().also { it[bankIndex] = updatedBank }
+        val updatedWrong = wrongBook.map { if (it.bankId == bankId) it.copy(question = patch(it.question)) else it }
+        val updatedFavorites = favoriteQuestions.map { if (it.bankId == bankId) it.copy(question = patch(it.question)) else it }
+        val undoKey = "batch_analysis_undo:$bankId"
+        val changes = mapOf(
+            KEY_BANKS to banksToJson(updatedBanks),
+            KEY_WRONG_BOOK to wrongBookToJson(updatedWrong),
+            KEY_FAVORITE_QUESTIONS to favoriteQuestionsToJson(updatedFavorites),
+            undoKey to if (undo) null else JSONObject(replacements).toString()
+        )
+        if (!commitBankValues(context, changes)) return BankAnalysisResult(emptySet(), drafts.size, false)
+        Snapshot.withMutableSnapshot {
+            banks[bankIndex] = updatedBank
+            updatedWrong.forEachIndexed { index, value -> if (wrongBook[index] != value) wrongBook[index] = value }
+            updatedFavorites.forEachIndexed { index, value -> if (favoriteQuestions[index] != value) favoriteQuestions[index] = value }
+            practiceQuestions = practiceQuestions.mapIndexed { index, question ->
+                val sourceBankId = practiceSessionKeyAt(index)?.let { practiceQuestionBankIds[it] }
+                if (sourceBankId == bankId) patch(question) else question
+            }
+            practiceAnswerResults.entries.toList().forEach { (key, result) ->
+                if (practiceQuestionBankIds[key] == bankId && result.question.id in replacements) {
+                    practiceAnswerResults[key] = result.copy(question = patch(result.question))
+                }
+            }
+            val currentKey = currentPracticeSessionKey()
+            if (currentKey != null && practiceQuestionBankIds[currentKey] == bankId) {
+                practiceLastResult = practiceLastResult?.let { it.copy(question = patch(it.question)) }
+            }
+        }
+        return BankAnalysisResult(replacements.keys, drafts.size - replacements.size, true)
+    }
+
+    private fun commitBankValues(context: Context, values: Map<String, String?>): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val previous = values.keys.associateWith { prefs.getString(it, null) }
+        val editor = prefs.edit()
+        values.forEach { (key, value) -> editor.putString(key, value) }
+        if (editor.commit()) return true
+        // A failed SharedPreferences commit can still update its in-memory values.
+        val rollback = prefs.edit()
+        previous.forEach { (key, value) -> rollback.putString(key, value) }
+        rollback.apply()
+        return false
     }
 
     fun replaceBankQuestions(context: Context, bankId: String, questions: List<Question>): Boolean {
@@ -1030,6 +1235,12 @@ object QuizRepository {
         return activePracticePoolSources(bank).map { it.question }
     }
 
+    fun chapterPracticeSources(scope: ChapterPracticeScope): List<PracticeQuestionSource> {
+        val bank = currentPracticeScopeBanks().singleOrNull() ?: return emptyList()
+        if (isGroupPracticeScope() || scope.titleIn(bank) == null) return emptyList()
+        return activePracticePoolSources(bank).filter { it.question.chapterId == scope.chapterId }
+    }
+
     fun practiceAvailableQuestionCount(bank: QuizBank? = null): Int = activePracticePoolSources(bank).size
 
     fun sequentialPracticeProgressValue(progressKey: String, reciteMode: Boolean = practiceReciteModeEnabled): Int {
@@ -1040,11 +1251,12 @@ object QuizRepository {
     fun sequentialPracticeProgressIndex(
         bank: QuizBank? = null,
         allowedTypes: Set<QuestionType> = QuestionType.values().toSet(),
-        reciteMode: Boolean = practiceReciteModeEnabled
+        reciteMode: Boolean = practiceReciteModeEnabled,
+        chapter: ChapterPracticeScope? = null
     ): Int {
-        val sourceSize = sequentialPracticeSource(bank, allowedTypes).size
+        val sourceSize = sequentialPracticeSource(bank, allowedTypes, chapter).size
         if (sourceSize <= 0) return 0
-        val progressKey = sequentialProgressKey(bank)
+        val progressKey = chapter?.progressKey ?: sequentialProgressKey(bank)
         return sequentialPracticeProgressValue(progressKey, reciteMode).coerceIn(0, sourceSize - 1)
     }
 
@@ -1054,12 +1266,13 @@ object QuizRepository {
         startMode: String = SEQUENTIAL_START_LAST,
         customStartNumber: Int = 1,
         bank: QuizBank? = null,
-        reciteMode: Boolean = practiceReciteModeEnabled
+        reciteMode: Boolean = practiceReciteModeEnabled,
+        chapter: ChapterPracticeScope? = null
     ): Pair<Int, Int>? {
-        val source = sequentialPracticeSource(bank, allowedTypes)
+        val source = sequentialPracticeSource(bank, allowedTypes, chapter)
         if (source.isEmpty()) return null
         val startIndex = resolveSequentialPracticeStartIndex(
-            progressKey = sequentialProgressKey(bank),
+            progressKey = chapter?.progressKey ?: sequentialProgressKey(bank),
             sourceSize = source.size,
             startMode = startMode,
             customStartNumber = customStartNumber,
@@ -1076,11 +1289,13 @@ object QuizRepository {
         startMode: String = SEQUENTIAL_START_LAST,
         customStartNumber: Int = 1,
         practiceMode: String = PRACTICE_MODE_INSTANT,
-        batchGroupSize: Int = preferredPracticeBatchGroupSize()
+        batchGroupSize: Int = preferredPracticeBatchGroupSize(),
+        chapter: ChapterPracticeScope? = null,
+        sourceLabel: String = currentPracticeScopeLabel()
     ): Boolean {
-        val source = sequentialPracticeSource(null, allowedTypes)
+        val source = sequentialPracticeSource(null, allowedTypes, chapter)
         if (source.isEmpty()) return false
-        val progressKey = sequentialProgressKey(null)
+        val progressKey = chapter?.progressKey ?: sequentialProgressKey(null)
         val useReciteProgress = practiceReciteModeEnabled
         val startIndex = resolveSequentialPracticeStartIndex(
             progressKey = progressKey,
@@ -1096,12 +1311,12 @@ object QuizRepository {
             questionCount = selectedSources.size,
             allowedTypes = allowedTypes.ifEmpty { objectiveQuestionTypes() },
             sourceItems = selectedSources,
-            sourceLabel = currentPracticeScopeLabel(),
+            sourceLabel = sourceLabel,
             randomize = false,
             practiceMode = practiceMode,
             batchGroupSize = batchGroupSize.coerceIn(1, selectedSources.size),
             sessionScopeType = practiceScopeType,
-            sessionScopeName = currentPracticeScopeLabel()
+            sessionScopeName = sourceLabel
         )
         if (started) {
             val nextIndex = startIndex + selectedSources.size
@@ -1125,9 +1340,14 @@ object QuizRepository {
         persist()
     }
 
-    private fun sequentialPracticeSource(bank: QuizBank?, allowedTypes: Set<QuestionType>): List<PracticeQuestionSource> {
+    private fun sequentialPracticeSource(
+        bank: QuizBank?,
+        allowedTypes: Set<QuestionType>,
+        chapter: ChapterPracticeScope? = null
+    ): List<PracticeQuestionSource> {
         val selectedTypes = allowedTypes.ifEmpty { objectiveQuestionTypes() }
-        return activePracticePoolSources(bank).filter { it.question.type in selectedTypes }
+        val pool = if (chapter == null) activePracticePoolSources(bank) else chapterPracticeSources(chapter)
+        return pool.filter { it.question.type in selectedTypes }
     }
 
     private fun sequentialProgressKey(bank: QuizBank?): String {
@@ -3820,7 +4040,8 @@ object QuizRepository {
                 id = root.optString("id").ifBlank { "bank_json_${System.currentTimeMillis()}" },
                 name = rawName.ifBlank { "导入题库" },
                 groupName = rawGroupName.ifBlank { DEFAULT_BANK_GROUP_NAME },
-                questions = questions
+                questions = questions,
+                chapters = readBankChapters(root)
             )
         )
     }
@@ -4480,6 +4701,11 @@ object QuizRepository {
     }
 
     fun clearAllLocalData(context: Context) {
+        BankAnalysisDrafts.clear(context)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val removeUndo = prefs.edit()
+        prefs.all.keys.filter { it.startsWith("batch_analysis_undo:") }.forEach { removeUndo.remove(it) }
+        removeUndo.apply()
         appContext = context.applicationContext
         banks.clear()
         wrongBook.clear()
@@ -4685,15 +4911,19 @@ object QuizRepository {
     }
 
     private fun sanitizeBankWithoutQuestionIdRepair(bank: QuizBank): QuizBank {
+        val chapterIds = bank.chapters.map { it.id }.toSet()
         return bank.copy(
             name = bank.name.ifBlank { "未命名题库" },
             groupName = normalizeBankGroupName(bank.groupName),
-            questions = bank.questions.map(::sanitizeQuestion)
+            questions = bank.questions.map { question ->
+                sanitizeQuestion(if (question.chapterId in chapterIds) question else question.copy(chapterId = ""))
+            }
         )
     }
 
     private fun sanitizeBankWithQuestionIdRepair(bank: QuizBank): BankQuestionIdRepair {
-        val cleanQuestions = bank.questions.map(::sanitizeQuestion)
+        val cleanBank = sanitizeBankWithoutQuestionIdRepair(bank)
+        val cleanQuestions = cleanBank.questions
         val idCounts = cleanQuestions.groupingBy { it.id }.eachCount()
         val affectedLegacyIds = idCounts
             .filter { (id, count) -> id.isBlank() || count > 1 }
@@ -4711,11 +4941,7 @@ object QuizRepository {
                 repaired = repairedQuestion
             )
         }
-        val repairedBank = bank.copy(
-            name = bank.name.ifBlank { "未命名题库" },
-            groupName = normalizeBankGroupName(bank.groupName),
-            questions = repairs.map { it.repaired }
-        )
+        val repairedBank = cleanBank.copy(questions = repairs.map { it.repaired })
         return BankQuestionIdRepair(
             bank = repairedBank,
             repairs = repairs,
@@ -4911,8 +5137,21 @@ object QuizRepository {
     private fun sanitizeSequentialProgress(progress: Map<String, Int>, banks: List<QuizBank>): Map<String, Int> {
         val bankById = banks.associateBy { it.id }
         val groups = banks.groupBy { normalizeBankGroupName(it.groupName) }
+        val chapterSizes = if (progress.keys.any { it.startsWith("CHAPTER:") }) buildMap {
+            banks.forEach { bank ->
+                bank.questions.groupingBy { it.chapterId }.eachCount().forEach { (chapterId, size) ->
+                    if (chapterId.isEmpty() || bank.chapters.any { it.id == chapterId }) {
+                        put(ChapterPracticeScope(bank.id, chapterId).progressKey, size)
+                    }
+                }
+            }
+        } else emptyMap()
         return progress.mapNotNull { (rawKey, index) ->
             when {
+                rawKey.startsWith("CHAPTER:") -> {
+                    val size = chapterSizes[rawKey] ?: return@mapNotNull null
+                    rawKey to index.coerceIn(0, size - 1)
+                }
                 rawKey.startsWith("BANK:") -> {
                     val bankId = rawKey.removePrefix("BANK:")
                     val bank = bankById[bankId] ?: return@mapNotNull null
@@ -5637,6 +5876,13 @@ object QuizRepository {
             bankJson.put("id", bank.id)
             bankJson.put("name", bank.name)
             bankJson.put("groupName", normalizeBankGroupName(bank.groupName))
+            if (bank.chapters.isNotEmpty()) {
+                bankJson.put("chapters", JSONArray().also { chapters ->
+                    bank.chapters.forEach { chapter ->
+                        chapters.put(JSONObject().put("id", chapter.id).put("title", chapter.title))
+                    }
+                })
+            }
             bankJson.put("questions", questionsToJsonArray(bank.questions, assetMapping))
             bankArray.put(bankJson)
         }
@@ -5760,11 +6006,22 @@ object QuizRepository {
                         id = bankJson.optString("id"),
                         name = bankJson.optString("name"),
                         questions = parseQuestionsArray(bankJson.optJSONArray("questions")),
-                        groupName = normalizeBankGroupName(bankJson.optString("groupName", DEFAULT_BANK_GROUP_NAME))
+                        groupName = normalizeBankGroupName(bankJson.optString("groupName", DEFAULT_BANK_GROUP_NAME)),
+                        chapters = readBankChapters(bankJson)
                     )
                 )
             }
         }
+    }
+
+    private fun readBankChapters(bankJson: JSONObject): List<BankChapter> {
+        val chapters = bankJson.optJSONArray("chapters") ?: return emptyList()
+        return (0 until chapters.length()).mapNotNull { index ->
+            val chapter = chapters.optJSONObject(index) ?: return@mapNotNull null
+            val id = chapter.optString("id", "").trim()
+            val title = chapter.optString("title", "").trim()
+            if (id.isEmpty() || title.isEmpty()) null else BankChapter(id, title)
+        }.distinctBy { it.id }
     }
 
     private fun parseWrongBookJson(text: String?): List<WrongQuestionEntry> {
@@ -6110,6 +6367,7 @@ object QuizRepository {
                 tags = parseStringArray(questionJson.optJSONArray("tags")),
                 source = questionJson.optString("source"),
                 sourceFileId = questionJson.optString("sourceFileId"),
+                chapterId = questionJson.optString("chapterId", "").trim(),
                 version = questionJson.optInt("version", 1),
                 reviewStatus = questionJson.optString("reviewStatus", "approved"),
                 aiConfidence = parseNullableFiniteDouble(questionJson, "aiConfidence"),
@@ -6238,6 +6496,7 @@ object QuizRepository {
         questionJson.put("question", question.question)
         questionJson.put("analysis", question.analysis)
         questionJson.put("category", question.category)
+        if (question.chapterId.isNotEmpty()) questionJson.put("chapterId", question.chapterId)
         question.score?.takeIf { it.isFinite() }?.let { questionJson.put("score", it) }
 
         val optionsArray = JSONArray()

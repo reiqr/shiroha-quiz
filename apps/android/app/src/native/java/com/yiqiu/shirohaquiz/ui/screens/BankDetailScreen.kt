@@ -41,6 +41,7 @@ import com.yiqiu.shirohaquiz.importer.model.Option
 import com.yiqiu.shirohaquiz.importer.model.Question
 import com.yiqiu.shirohaquiz.importer.model.QuestionType
 import com.yiqiu.shirohaquiz.state.DEFAULT_BANK_GROUP_NAME
+import com.yiqiu.shirohaquiz.state.ChapterPracticeScope
 import com.yiqiu.shirohaquiz.state.QuizRepository
 import com.yiqiu.shirohaquiz.ui.components.ActionPillButton
 import com.yiqiu.shirohaquiz.ui.components.AiAnalysisFillPanel
@@ -65,7 +66,9 @@ fun BankDetailScreen(
     onBack: () -> Unit,
     onGoPractice: () -> Unit,
     onGoExam: () -> Unit,
-    onOpenReview: () -> Unit
+    onOpenReview: () -> Unit,
+    onPracticeChapter: (ChapterPracticeScope) -> Unit,
+    onOpenBatchAnalysis: () -> Unit
 ) {
     val context = LocalContext.current
     val bank = if (bankId == null) {
@@ -75,9 +78,21 @@ fun BankDetailScreen(
     }
     val isActive = bank?.id == QuizRepository.activeBank()?.id
     var showSlashedList by remember(bank?.id) { mutableStateOf(false) }
+    var showChapters by remember(bank?.id) { mutableStateOf(false) }
     var showDeleteBankConfirm by remember(bank?.id) { mutableStateOf(false) }
 
     BackHandler(enabled = showSlashedList) { showSlashedList = false }
+
+    if (showChapters && bank != null) {
+        BankChapterScreen(
+            bank = bank,
+            onBack = { showChapters = false },
+            onPractice = { scope ->
+                if (QuizRepository.setPracticeBankScope(context, bank.id)) onPracticeChapter(scope)
+            }
+        )
+        return
+    }
 
     if (showDeleteBankConfirm) {
         bank?.let { targetBank ->
@@ -228,6 +243,13 @@ fun BankDetailScreen(
                     modifier = Modifier.height(42.dp),
                     onClick = onOpenReview
                 )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ShirohaSpacing.Sm)
+            ) {
+                TextButton(onClick = { showChapters = true }) { Text("章节练习") }
+                TextButton(onClick = onOpenBatchAnalysis) { Text("批量 AI") }
             }
             Spacer(Modifier.height(12.dp))
             NoticeCard("这里只显示前 5 题。点击“二次核对”可进入完整沉浸核对页，逐题查看和修改整份题库。", warning = false)

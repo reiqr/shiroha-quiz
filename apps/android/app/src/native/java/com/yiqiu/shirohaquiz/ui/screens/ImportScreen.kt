@@ -1,5 +1,7 @@
 package com.yiqiu.shirohaquiz.ui.screens
 
+import com.yiqiu.shirohaquiz.state.BankChapter
+
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -172,6 +174,8 @@ internal fun ImportScreen(
     var selectedAnswerFileName by sourceDraft.selectedAnswerFileName
     var importResult by remember { mutableStateOf<ImportResult?>(null) }
     var editableQuestions by remember { mutableStateOf<List<Question>>(emptyList()) }
+    var importedChapters by remember { mutableStateOf(emptyList<BankChapter>()) }
+    var keepImportChapters by remember { mutableStateOf(true) }
     var reviewMode by rememberSaveable { mutableStateOf(false) }
     var reviewIndex by rememberSaveable { mutableStateOf(0) }
     var reviewEditingIndex by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -235,6 +239,8 @@ internal fun ImportScreen(
     }
 
     fun clearParsedResult(clearImages: Boolean = false) {
+        importedChapters = emptyList()
+        keepImportChapters = true
         importResult = null
         editableQuestions = emptyList()
         reviewMode = false
@@ -754,6 +760,7 @@ internal fun ImportScreen(
                 if (jsonBank != null) {
                     newBankName = jsonBank.name.ifBlank { defaultImportBankName(selectedFileName) }
                     newBankGroupName = jsonBank.groupName.ifBlank { DEFAULT_BANK_GROUP_NAME }
+                    importedChapters = jsonBank.chapters
                 }
                 applyParsedResult(finalResult)
                 if (jsonPreview != null && jsonBank != null) {
@@ -1286,6 +1293,25 @@ internal fun ImportScreen(
                     aiAnalyzedQuestionIds = aiAnalyzedQuestionIds,
                     aiAnalysisAppliedQuestionIds = aiAnalysisAppliedQuestionIds
                 )
+                val recognizedChapters = remember(importedChapters, editableQuestions) {
+                    importedChapters.size + editableQuestions.map { it.importChapterTitle }
+                        .filter { it.isNotBlank() }.distinct().size
+                }
+                if (recognizedChapters > 0) {
+                    val unassigned = editableQuestions.count { it.chapterId.isBlank() && it.importChapterTitle.isBlank() }
+                    NoticeCard(
+                        if (keepImportChapters) "识别 $recognizedChapters 个章节 · $unassigned 题未分章节"
+                        else "本次导入的题目将保持未分章节。",
+                        warning = false
+                    )
+                    TextButton(onClick = { keepImportChapters = !keepImportChapters }) {
+                        Text(if (keepImportChapters) "本次不分章节" else "保留识别的章节")
+                    }
+                }
+                val questionsToSave = if (keepImportChapters) editableQuestions else editableQuestions.map {
+                    it.copy(chapterId = "", importChapterTitle = "")
+                }
+                val chaptersToSave = if (keepImportChapters) importedChapters else emptyList()
 
                 val warnings = importResult?.warnings.orEmpty()
                 val anomalyQuestions = editableQuestions.filter { question ->
@@ -1746,7 +1772,7 @@ internal fun ImportScreen(
                                 onClick = {
                                     val cleanGroupName = newBankGroupName.trim().ifBlank { DEFAULT_BANK_GROUP_NAME }
                                     val bankName = newBankName.trim().ifBlank { defaultImportBankName(selectedFileName) }
-                                    QuizRepository.importBank(context, bankName, editableQuestions, cleanGroupName)
+                                    QuizRepository.importBank(context, bankName, questionsToSave, cleanGroupName, chaptersToSave)
                                     statusText = "已新建题库：$cleanGroupName / $bankName，共 ${editableQuestions.size} 题。"
                                     isStatusWarn = false
                                     if (ocrImportActive) DocumentRecognitionManager.onQuestionBankImportSaved()
@@ -1790,7 +1816,7 @@ internal fun ImportScreen(
                                     onClick = {
                                         val target = appendTargetBank ?: return@ActionPillButton
                                         val oldCount = target.questions.size
-                                        val success = QuizRepository.appendQuestionsToBank(context, target.id, editableQuestions)
+                                        val success = QuizRepository.appendQuestionsToBank(context, target.id, questionsToSave, chaptersToSave)
                                         statusText = if (success) {
                                             "已追加到：${bankDisplayPath(target.groupName, target.name)}，新增 ${editableQuestions.size} 题，当前共 ${oldCount + editableQuestions.size} 题。"
                                         } else {

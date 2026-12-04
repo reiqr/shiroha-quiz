@@ -48,6 +48,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.yiqiu.shirohaquiz.state.ChapterPracticeScope
+import com.yiqiu.shirohaquiz.ui.screens.BankBatchAnalysisScreen
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,6 +110,7 @@ private enum class MainTab(
     QuestionSearch("题目搜索", Icons.Rounded.Search, showInBottomBar = false),
     BankDetail("题库详情", Icons.Rounded.Dashboard, showInBottomBar = false),
     BankReview("题库核对", Icons.Rounded.Dashboard, showInBottomBar = false),
+    BankBatchAnalysis("批量 AI", Icons.Rounded.Dashboard, showInBottomBar = false),
     WrongBook("错题本", Icons.Rounded.School, showInBottomBar = false),
     Favorites("收藏夹", Icons.Rounded.School, showInBottomBar = false),
     Records("记录", Icons.Rounded.Dashboard, showInBottomBar = false),
@@ -139,6 +142,7 @@ private fun MainTab.fallbackBackTarget(): MainTab? = when (this) {
     MainTab.QuestionSearch,
     MainTab.BankDetail -> MainTab.BankList
     MainTab.BankReview -> MainTab.BankDetail
+    MainTab.BankBatchAnalysis -> MainTab.BankDetail
     MainTab.RecordDetail -> MainTab.Records
     MainTab.PracticeQuickEdit -> MainTab.Practice
     MainTab.CloudBackup -> MainTab.DataManagement
@@ -183,6 +187,8 @@ fun ShirohaAppShell() {
     val importSourceDraft = remember { ImportSourceDraft() }
     var currentTab by rememberSaveable { mutableStateOf(MainTab.Home) }
     var detailBankId by rememberSaveable { mutableStateOf<String?>(null) }
+    var chapterBankId by rememberSaveable { mutableStateOf<String?>(null) }
+    var practiceChapterId by rememberSaveable { mutableStateOf("") }
     var detailRecordId by rememberSaveable { mutableStateOf<String?>(null) }
     var routeBackStack by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var selectedRootTab by rememberSaveable { mutableStateOf(MainTab.Home) }
@@ -225,7 +231,7 @@ fun ShirohaAppShell() {
         val previous = routeBackStack.lastOrNull()?.let(::decodeRouteSnapshot)
         if (previous != null) {
             routeBackStack = routeBackStack.dropLast(1)
-            if (previous.tab == MainTab.BankDetail || previous.tab == MainTab.BankReview) {
+            if (previous.tab in setOf(MainTab.BankDetail, MainTab.BankReview, MainTab.BankBatchAnalysis)) {
                 detailBankId = previous.bankId
             }
             if (previous.tab == MainTab.RecordDetail) {
@@ -365,7 +371,9 @@ fun ShirohaAppShell() {
                         MainTab.Practice -> PracticeScreen(
                             onGoExam = { navigateTo(MainTab.Exam) },
                             onOpenRecords = { navigateTo(MainTab.Records) },
-                            onOpenQuickEdit = { navigateTo(MainTab.PracticeQuickEdit) }
+                            onOpenQuickEdit = { navigateTo(MainTab.PracticeQuickEdit) },
+                            chapterSelection = chapterBankId?.let { ChapterPracticeScope(it, practiceChapterId) },
+                            onClearChapter = { chapterBankId = null }
                         )
                         MainTab.PracticeQuickEdit -> PracticeQuickEditScreen(
                             onBack = { navigateBack() }
@@ -414,13 +422,28 @@ fun ShirohaAppShell() {
                         MainTab.BankDetail -> BankDetailScreen(
                             bankId = detailBankId,
                             onBack = { navigateBack() },
-                            onGoPractice = { navigateRoot(MainTab.Practice) },
+                            onGoPractice = {
+                                chapterBankId = null
+                                navigateRoot(MainTab.Practice)
+                            },
                             onGoExam = { navigateTo(MainTab.Exam) },
-                            onOpenReview = { navigateTo(MainTab.BankReview) }
+                            onOpenReview = { navigateTo(MainTab.BankReview) },
+                            onPracticeChapter = { scope ->
+                                chapterBankId = scope.bankId
+                                practiceChapterId = scope.chapterId
+                                navigateTo(MainTab.Practice)
+                                selectedRootTab = MainTab.Practice
+                            },
+                            onOpenBatchAnalysis = { navigateTo(MainTab.BankBatchAnalysis) }
                         )
                         MainTab.BankReview -> BankReviewScreen(
                             bankId = detailBankId,
                             onBack = { navigateBack() }
+                        )
+                        MainTab.BankBatchAnalysis -> BankBatchAnalysisScreen(
+                            bankId = detailBankId,
+                            onBack = { navigateBack() },
+                            onOpenAiSettings = { navigateTo(MainTab.AiSettings) }
                         )
                         MainTab.WrongBook -> WrongBookScreen(
                             onBack = { navigateBack() },
