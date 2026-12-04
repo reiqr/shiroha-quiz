@@ -1310,6 +1310,7 @@ function normalizeClozeQuestion(q,i=0){
   const normalized={id:q.id||makeId('q',i),type:'cloze',number:q.number||i+1,volume:q.volume||'',group:q.group||'',question,options:[],answer:items.map(item=>item.answer),clozeItems:items,analysis:trimMultilineBoundaryV5910(q.analysis||q.explanation||''),category:q.category||q.topic||q.group||'',images,score:Number(q.score||0)||undefined,subject:q.subject||'',grade:q.grade||'',difficulty:q.difficulty||'',knowledgePoints:Array.isArray(q.knowledgePoints)?q.knowledgePoints:[],tags:Array.isArray(q.tags)?q.tags:[],source:q.source||'',sourceFileId:q.sourceFileId||'',version:Number(q.version||1)||1,reviewStatus:q.reviewStatus||'approved',aiConfidence:q.aiConfidence==null?null:Number(q.aiConfidence),warnings:Array.isArray(q.warnings)?[...q.warnings]:[],normalized:normalizeText(question)};
   if(!items.length)normalized.warnings.push('完形填空缺少逐空选项，请人工核对');
   if(Array.isArray(q.inkStrokes))normalized.inkStrokes=q.inkStrokes;
+  if(typeof q.chapterId==='string'&&q.chapterId.trim())normalized.chapterId=q.chapterId.trim();
   return normalized;
 }
 function normalizeQuestion(q,i=0){
@@ -1390,6 +1391,7 @@ function normalizeQuestion(q,i=0){
   }
   const normalizedQuestion={id:q.id||makeId('q',i),type,number:q.number||i+1,volume:q.volume||'',group:q.group||'',question:questionText,options,answer,analysis:analysisText,category:q.category||q.topic||q.group||'',images:structuredImages,score:Number(q.score||0)||undefined,subject:q.subject||'',grade:q.grade||'',difficulty:q.difficulty||'',knowledgePoints:Array.isArray(q.knowledgePoints)?q.knowledgePoints:[],tags:Array.isArray(q.tags)?q.tags:[],source:q.source||'',sourceFileId:q.sourceFileId||'',version:Number(q.version||1)||1,reviewStatus:q.reviewStatus||'approved',aiConfidence:q.aiConfidence==null?null:Number(q.aiConfidence),warnings:Array.isArray(q.warnings)?q.warnings:[],normalized:normalizeText(questionText)};
   if(Array.isArray(q.blankAnswers))normalizedQuestion.blankAnswers=cloneBlankAnswersV58914(blankAnswersV58914);
+  if(typeof q.chapterId==='string'&&q.chapterId.trim())normalizedQuestion.chapterId=q.chapterId.trim();
   // 原生手写批注：Web 不渲染，但导入/导出时原样透传，避免经 Web 中转丢失。
   if(Array.isArray(q.inkStrokes)&&q.inkStrokes.length)normalizedQuestion.inkStrokes=q.inkStrokes;
   if(Array.isArray(recruitmentOptionsV58915)&&recruitmentOptionsV58915.length>=2){
@@ -1429,6 +1431,15 @@ function serializeQuestionForCrossExportV53(q){
   const rich=buildQuestionRichContentV57(out);
   if(rich)out.richContent=rich;else delete out.richContent;
   return out;
+}
+function normalizeBankChapters(chapters){
+  const result=new Map();
+  for(const chapter of Array.isArray(chapters)?chapters:[]){
+    const id=typeof chapter?.id==='string'?chapter.id.trim():'';
+    const title=typeof chapter?.title==='string'?chapter.title.trim():'';
+    if(id&&title&&!result.has(id))result.set(id,{id,title});
+  }
+  return [...result.values()];
 }
 function serializeBankForCrossExportV53(bank){
   const out=JSON.parse(JSON.stringify(bank||{}));
@@ -8973,11 +8984,11 @@ function normalizeBackupPayloadV23(data,fileName){
     settings=(webState&&webState.settings)||data.webSettings||data.settings||{};
     activeBankId=data.activeBankId||'';
   }else if(Array.isArray(data.questions)){
-    banks=[{id:data.id||makeId('bank'),name:data.name||cleanFileNameV23(fileName).replace(/\.(?:json|zip)$/i,'')||'导入题库',groupName:pickBankGroupNameFromJsonV58(data),createdAt:data.createdAt||now(),updatedAt:now(),questions:data.questions}];
+    banks=[{id:data.id||makeId('bank'),name:data.name||cleanFileNameV23(fileName).replace(/\.(?:json|zip)$/i,'')||'导入题库',groupName:pickBankGroupNameFromJsonV58(data),createdAt:data.createdAt||now(),updatedAt:now(),questions:data.questions,chapters:data.chapters}];
   }else if(Array.isArray(data)){
     banks=[{id:makeId('bank'),name:cleanFileNameV23(fileName).replace(/\.(?:json|zip)$/i,'')||'导入题库',createdAt:now(),updatedAt:now(),questions:data}];
   }else throw new Error(nativeLike?'备份中没有 banks[] 题库数据':'不是 Shiroha Quiz 备份，也不是单题库 JSON');
-  banks=banks.map((b,i)=>({id:String(b.id||makeId('bank_import',i)),name:String(b.name||b.title||('导入题库_'+(i+1))),groupName:pickBankGroupNameFromJsonV58(b),createdAt:b.createdAt||now(),updatedAt:now(),questions:(b.questions||[]).map((q,j)=>normalizeQuestion(q,j)).filter(q=>q.question)})).filter(b=>b.questions.length||b.name);
+  banks=banks.map((b,i)=>({id:String(b.id||makeId('bank_import',i)),name:String(b.name||b.title||('导入题库_'+(i+1))),groupName:pickBankGroupNameFromJsonV58(b),createdAt:b.createdAt||now(),updatedAt:now(),questions:(b.questions||[]).map((q,j)=>normalizeQuestion(q,j)).filter(q=>q.question),...(Array.isArray(b.chapters)?{chapters:normalizeBankChapters(b.chapters)}:{})})).filter(b=>b.questions.length||b.name);
   if(!banks.some(b=>b.id===activeBankId))activeBankId=banks[0]?.id||'';
   return {banks,wrongBook,favorites,records,settings,hasWebSettings,crossPlatformMeta,activeBankId};
 }
