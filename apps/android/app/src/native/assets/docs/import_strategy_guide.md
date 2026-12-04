@@ -454,7 +454,7 @@ Shiroha Quiz 的题库数据主要保存在本地浏览器或原生 App 本地�
 1. 重要题库导入后，及时到 **设置/导出** 导出全部数据 JSON/ZIP。
 2. 大量刷题后，定期备份全部数据。
 3. 换设备前，先导出全部数据备份，再在新设备中恢复。
-4. 如果自己有 WebDAV 云盘，可以用云备份把数据保存到云端，详见 [WebDAV 云备份使用指南](../WebDAV云备份使用指南/Shiroha Quiz WebDAV 云备份使用指南.md)。
+4. 如果自己有 WebDAV 云盘，可以用云备份把数据保存到云端，详见 [WebDAV 云备份使用指南](https://github.com/reiqr/shiroha-quiz/blob/main/docs/WebDAV%E4%BA%91%E5%A4%87%E4%BB%BD%E4%BD%BF%E7%94%A8%E6%8C%87%E5%8D%97/Shiroha%20Quiz%20WebDAV%20%E4%BA%91%E5%A4%87%E4%BB%BD%E4%BD%BF%E7%94%A8%E6%8C%87%E5%8D%97.md)。
 
 ---
 

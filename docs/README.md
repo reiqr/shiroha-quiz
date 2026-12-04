@@ -38,16 +38,21 @@
 - [解析器回归测试说明](./native/解析器回归测试说明.md)
 - [测试入口与历史整理记录](./native/测试体系整理说明.md)
 - [解析器回归测试剩余关注项](./native/解析器回归测试未覆盖功能点.md)
-- [安卓组件与状态说明](./native/安卓组件与状态说明.md)
-- [原生 Compose 视觉规范](./native/Shiroha_Quiz_原生Android_Compose视觉规范_v30.md)
-- [安卓设计 Token 规范](./native/安卓设计Token规范.md)
+
+### 设计规范
+
+本地开发的跨端设计原则见工作区 `AGENTS.md` 的 UI / UX 全局设计规则。
+
+- [原生 Compose 视觉规范](./native/Shiroha_Quiz_原生Android_Compose视觉规范_v30.md) · 页面布局、组件用法和原生界面验收。
+- [安卓设计 Token 规范](./native/安卓设计Token规范.md) · Compose 主题、字体、尺寸和动效的实现入口。
+- [安卓组件与状态说明](./native/安卓组件与状态说明.md) · 练习、导入、考试及导航的交互状态。
 
 <a name="docs-engineering"></a>
 
 ## 工程与发布
 
 - [架构说明](./universal/架构说明.md)
-- [WebDAV 同步实现方案](./WebDAV同步实现方案/Shiroha%20Quiz%20WebDAV%20同步实现方案.md)
+- [WebDAV 同步早期设计（历史参考）](./WebDAV同步实现方案/Shiroha%20Quiz%20WebDAV%20同步实现方案.md)
 - [Git Release 操作速查](./universal/Git-Release-操作速查.md)
 
 <a name="docs-plan"></a>

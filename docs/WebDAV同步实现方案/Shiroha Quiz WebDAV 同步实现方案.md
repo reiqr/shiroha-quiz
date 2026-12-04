@@ -2,7 +2,7 @@
 
 > 更新日期：2026-08-15  
 > 适用范围：Shiroha Quiz Web 版、Android 原生 Compose 版  
-> 当前定位：用户侧云备份 / 云恢复 / 双端迁移功能设计文档
+> 文档状态：2026-08-15 的历史设计草案。现行配置和操作见 [WebDAV 云备份使用指南](../WebDAV云备份使用指南/Shiroha%20Quiz%20WebDAV%20云备份使用指南.md)，原生实现见 [MinerU 与 WebDAV 功能实施记录](../native/MinerU与WebDAV功能实施记录.md)。Web 实际上传完整 JSON，原生使用 ZIP，凭据由 Android Keystore 保护。Windows 启动器的 #149 修复及发布状态见使用指南。
 
 ## 一、功能定位
 

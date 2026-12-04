@@ -2,7 +2,7 @@
 
 > ⚠️ 本项目发布铁律：只创建 Draft，由用户手动 Publish；永远不要删除 Git 标签或已发布的 Release；禁止 `git add .` / `git add -A` / `git add <目录>`。
 
-## 日常提交（每次改代码都要做）
+## 已获授权的提交与推送
 
 ```powershell
 # 1. 查看改了什么
@@ -13,11 +13,12 @@ git add README.md
 git add apps/web/app.js
 
 # 3. 提交
+git diff --cached --name-status
+git diff --cached --check
 git commit -m "feat: 做了什么"
-
-# 4. 推送
-git push origin main
 ```
+
+授权推送时，先运行 `git status --short` 和 `git fetch origin`，核对远端与当前分支。如果远端领先，先确认工作区能够安全变基，再用 `git pull --rebase` 整合并验证。准备完毕后，推送到本次任务指定的远端分支。
 
 ---
 
@@ -47,8 +48,8 @@ git push origin main
 变更级别与位数对应：
 
 - **第四位**（`v0.9.9` → `v0.9.9.1`）：小修复、文档微调
-- **第二位**（`v0.9.9` → `v0.9.10`）：功能级变更
-- **第一位**（`v0.9` → `v0.10`）：架构级变更
+- **第三段**（`v0.9.9` → `v0.9.10`）：功能级变更示例
+- **第二段**（`v0.9.x` → `v0.10.x`）：架构级变更示例
 
 ---
 
@@ -73,43 +74,15 @@ git tag -l
 
 Release 是 GitHub 层面的发布，可以附带说明和附件。
 
-> 本项目只使用方式三（Draft 草稿）创建发布，由用户手动 Publish；方式一、二仅作命令参考，不要直接发布。
-
-### 方式一：一步到位（推荐）
-
-创建 tag + 创建 release + 上传附件，一条命令搞定：
+按本项目约定创建 Draft。核对草稿、版本说明和附件后，由用户在 GitHub 发布页手动 Publish。
 
 ```powershell
-gh release create <tag> "./apps/压缩包.zip" "./apps/xxx.apk" -t "<tag>" -n "版本说明"
-```
-
-多个附件用空格分隔，全部写在同一行。
-
-### 方式二：分步操作（先打 tag，再建 release）
-
-```powershell
-# 第一步：打 tag 并推送
-git tag -a <tag> -m "<tag>"
-git push origin <tag>
-
-# 第二步：基于已有 tag 创建 release（带附件）
-gh release create <tag> "./apps/压缩包.zip" -t "<tag>" -n "版本说明"
-```
-
-### 方式三：草稿模式（先创建草稿，上传完再发布）
-
-> **注意：** Release 发布后无法补传附件。不确定附件是否齐全时用此方式。
-
-```powershell
-# 第一步：创建草稿
-gh release create <tag> -t "<tag>" -n "版本说明" -d
+# 第一步：基于已核对的远端标签创建草稿
+gh release create <tag> --verify-tag --draft -t "<tag>" -n "版本说明" --repo reiqr/shiroha-quiz
 
 # 第二步：上传附件（可多次执行）
 gh release upload <tag> "./apps/压缩包.zip" --repo reiqr/shiroha-quiz
 gh release upload <tag> "./apps/xxx.apk" --repo reiqr/shiroha-quiz
-
-# 第三步：发布草稿
-gh release edit <tag> --draft=false
 ```
 
 ---
@@ -178,7 +151,7 @@ git rm -r --cached 文件夹名/        # 取消跟踪（不删除本地文件�
 | 规则                 | 说明                                 |
 | ------------------ | ---------------------------------- |
 | Tag 和 Release 是两回事 | Tag 是 Git 标记，Release 是 GitHub 发布页  |
-| Release 发布后不可补传    | 创建时直接带附件，或用草稿模式                    |
+| Release 附件在草稿阶段确认 | 上传后核对名称、版本和附件是否齐全                  |
 | 压缩包不进源码仓库          | 放 `.gitignore`，只上传到 Release Assets |
 | 附件同名优先改名           | 不要轻易覆盖，避免中途失败丢失旧文件                 |
 | 不要删除 tag 重建        | 仓库有 tag 保护规则，删除后无法重建同名 tag         |
