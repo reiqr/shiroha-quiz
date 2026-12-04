@@ -16,7 +16,14 @@
 - 标签
 - 选项态
 
-这份规范会直接服务于后续的 Compose 主题和组件实现。
+具体值以当前 Compose 源码为准。页面布局和组件组合见 [Compose 视觉规范](./Shiroha_Quiz_原生Android_Compose视觉规范_v30.md)。
+
+| 设计参数 | 实现入口 |
+| --- | --- |
+| 浅色与深色主题、Material3 色彩角色 | [Theme.kt](../../apps/android/app/src/native/java/com/yiqiu/shirohaquiz/ui/theme/Theme.kt) |
+| 语义颜色、圆角、间距、尺寸和动效 | [Tokens.kt](../../apps/android/app/src/native/java/com/yiqiu/shirohaquiz/ui/theme/Tokens.kt) |
+| 字体、字号、字重与行高 | [Type.kt](../../apps/android/app/src/native/java/com/yiqiu/shirohaquiz/ui/theme/Type.kt) |
+| 卡片、按钮、标签与选项控件 | [ShirohaComponents.kt](../../apps/android/app/src/native/java/com/yiqiu/shirohaquiz/ui/components/ShirohaComponents.kt) |
 
 ---
 
@@ -28,68 +35,28 @@
 - 平台交互：Material 3
 - 页面氛围：轻、静、柔和、有高级感
 
-目标不是做“像 iPhone 的安卓”，而是做“在安卓里也很自然的高级卡片式产品”。
+卡片使用轻柔的表面、描边和层次，导航、返回、输入与无障碍交互沿用 Android 平台习惯。
 
 ---
 
 ## 2. 颜色 Token
 
-### 背景层
+页面底色、正文和主操作优先使用 `MaterialTheme.colorScheme` 中的对应角色。项目专用组件使用 `ShirohaColors` 中的语义颜色。
 
-- `bgApp = #F4F6FB`
-- `bgElevated = #FBFCFE`
-- `bgDeepFocus = #0E1627`
+| 用途 | 常用 Token |
+| --- | --- |
+| 背景与卡片 | `BgApp`、`BgElevated`、`CardGlass`、`CardSoft`、`CardMuted` |
+| 描边与选中 | `LineSoft`、`LineStrong`、`LineSelected` |
+| 文本与品牌 | `TextPrimary`、`TextSecondary`、`TextOnBrand`、`BrandPrimary`、`BrandPrimarySoft` |
+| 正确、警告与错误 | `StateSuccess`、`StateWarning`、`StateDanger` 及各自的 `Soft` 背景 |
 
-### 卡片层
-
-- `cardGlass = rgba(255,255,255,0.78)`
-- `cardSoft = rgba(255,255,255,0.90)`
-- `cardMuted = #F7F9FD`
-
-### 描边层
-
-- `lineSoft = rgba(148,163,184,0.22)`
-- `lineStrong = #D8E0EF`
-- `lineSelected = #85A7FF`
-
-### 文字层
-
-- `textPrimary = #101828`
-- `textSecondary = #667085`
-- `textTertiary = #94A3B8`
-- `textOnPrimary = #FFFFFF`
-
-### 强调色
-
-- `brandPrimary = #4F7CFF`
-- `brandPrimarySoft = #EAF0FF`
-- `brandSecondary = #6C8EEA`
-
-### 状态色
-
-- `stateSuccess = #17B26A`
-- `stateSuccessSoft = #DDF7EA`
-- `stateWarning = #F79009`
-- `stateWarningSoft = #FFF7E8`
-- `stateDanger = #F04438`
-- `stateDangerSoft = #FEECEC`
-
-### 考试模式补充
-
-- `examSurface = #13203A`
-- `examAccent = #89A7FF`
-- `examTimer = #FFCD6B`
+浅色与深色使用各自的配色映射。新增或调整文字配色时，一起检查前景色和实际背景色。半透明卡片按叠加后的背景检查。
 
 ---
 
 ## 3. 圆角 Token
 
-- `radiusXs = 10dp`
-- `radiusSm = 14dp`
-- `radiusMd = 18dp`
-- `radiusLg = 24dp`
-- `radiusXl = 30dp`
-- `radiusPill = 999dp`
+复用 `ShirohaRadius` 的 `Sm`、`Md`、`Lg`、`Xl` 和 `Pill`。
 
 使用建议：
 
@@ -102,18 +69,7 @@
 
 ## 4. 间距 Token
 
-- `space4 = 4dp`
-- `space6 = 6dp`
-- `space8 = 8dp`
-- `space10 = 10dp`
-- `space12 = 12dp`
-- `space14 = 14dp`
-- `space16 = 16dp`
-- `space18 = 18dp`
-- `space20 = 20dp`
-- `space24 = 24dp`
-- `space28 = 28dp`
-- `space32 = 32dp`
+通用间距使用 `ShirohaSpacing` 的 `Xs` 至 `Xxxl`。页面边距、按钮内边距和选项标签间距等固定角色使用 `ShirohaDimens`。
 
 使用原则：
 
@@ -126,38 +82,20 @@
 
 ## 5. 字体 Token
 
-建议字体：
-
-- 中文首选：`MiSans` 或 `HarmonyOS Sans SC`
-- 兜底：`Noto Sans SC`
+原生界面使用 `ShirohaTypography` 中的系统无衬线字体（`FontFamily.SansSerif`），由系统处理字体回退与缩放。
 
 ### 字号层级
 
-- `display = 34sp`
-- `headlineL = 28sp`
-- `headlineM = 26sp`
-- `titleL = 22sp`
-- `titleM = 18sp`
-- `bodyL = 16sp`
-- `bodyM = 14sp`
-- `bodyS = 12sp`
-- `label = 13sp`
+- 页面标题使用 `displaySmall`，内容标题使用 `titleLarge` 或 `titleMedium`。
+- 正文、说明与辅助信息使用 `bodyLarge`、`bodyMedium` 和 `bodySmall`。按钮标签使用 `labelLarge`。
 
 ### 字重层级
 
-- `weightBold`
-- `weightSemiBold`
-- `weightMedium`
-- `weightRegular`
+优先使用排版样式提供的字重。公共组件内的标题和标签可按角色明确指定字重。
 
 ### 使用规则
 
-- 页面标题：`display` 或 `headlineL`
-- 题干：`headlineM`
-- 卡片标题：`titleL`
-- 正文：`bodyL`
-- 辅助文案：`bodyM`
-- 标签：`label`
+题干与选项遵循练习和考试页面的内容样式，支持已有的刷题字号设置。长内容随字号换行，预览省略时可进入完整内容。
 
 ---
 
@@ -376,14 +314,13 @@
 
 ---
 
-## 13. 首批 Compose 实现映射
+## 13. 公共组件用法
 
-建议直接映射成这些基础组件：
+新页面优先复用已有组件：
 
-- `ShirohaScaffold`
 - `ShirohaHeader`
 - `GlassCard`
-- `MetricCard`
+- `MetricGlassCard`
 - `ActionPillButton`
 - `StatusChip`
 - `QuizOptionCard`
@@ -392,10 +329,4 @@
 
 ---
 
-## 14. 当前结论
-
-下一步工程实现必须严格遵守这套 Token。
-
-原则只有一句：
-
-- 先统一基础视觉语言，再做页面，不要每个页面自己长一套风格。
+组件所需的新参数先核对现有语义 Token。确有跨组件复用需求时，再补入主题或 Token 源码。

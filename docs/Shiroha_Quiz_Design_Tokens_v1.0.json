@@ -1,0 +1,261 @@
+{
+  "version": "1.0.0-draft",
+  "source": {
+    "prototype": "shiroha_splash_web_demo_v6_1.html",
+    "sha256": "c7c8ec15892857fa9f52b9f11f84d50d6928870bf97268615d8ac41488a2fa0e",
+    "native": "apps/android/app/src/native/java/com/yiqiu/shirohaquiz/ui/theme/Tokens.kt"
+  },
+  "prototype": {
+    "color": {
+      "blue": "#3D6096",
+      "pink": "#DF8CA9",
+      "ink": "#354B70",
+      "canvas": "#FFFFFF",
+      "muted": "#78849A",
+      "tagline": "#72819A",
+      "signature": "#7E8CA3",
+      "eyebrow": "#8B94A6",
+      "footer": "#A0A9B6",
+      "loadingText": "#8391A4",
+      "rule": "#C9D7E8",
+      "iconStroke": "#D8E1EE",
+      "iconInk": "#6585AE",
+      "track": "#EDF0F5",
+      "gradientStart": "#A8BFDC",
+      "gradientEnd": "#E1A1BA",
+      "skipBorder": "#D9DFE9",
+      "skipText": "#687B96",
+      "skipHover": "#F7F8FB",
+      "focus": "#537BB3"
+    },
+    "typography": {
+      "fontFamily": [
+        "Segoe UI",
+        "PingFang SC",
+        "Microsoft YaHei",
+        "sans-serif"
+      ],
+      "title": {
+        "size": "clamp(42px,5.9vw,88px)",
+        "weight": 720,
+        "lineHeight": 1.04,
+        "trackingEm": -0.065,
+        "quizMarginLeftEm": 0.11,
+        "portraitSize": "clamp(34px,10vw,49px)",
+        "portraitTrackingEm": -0.055,
+        "shortLandscapeSize": "clamp(32px,6vw,55px)"
+      },
+      "signature": {
+        "sizePx": 11,
+        "weight": 600,
+        "trackingEm": 0.16
+      },
+      "eyebrow": {
+        "sizePx": 11,
+        "weight": 600,
+        "trackingEm": 0.27
+      },
+      "tagline": {
+        "size": "clamp(13px,1.5vw,17px)",
+        "lineHeight": 1.7,
+        "trackingEm": 0.08,
+        "portraitSizePx": 12,
+        "portraitTrackingEm": 0.03
+      },
+      "status": {
+        "sizePx": 11,
+        "trackingEm": 0.06,
+        "portraitSizePx": 10
+      },
+      "statusEnglish": {
+        "sizePx": 10,
+        "weight": 500,
+        "trackingEm": 0.12,
+        "portraitSizePx": 9
+      },
+      "footer": {
+        "sizePx": 10,
+        "trackingEm": 0.18
+      }
+    },
+    "layout": {
+      "artAspectRatio": [
+        474,
+        1086
+      ],
+      "desktopMinWidthPx": 821,
+      "portraitMaxWidthPx": 820,
+      "shortLandscapeMaxHeightPx": 500,
+      "desktopArtHeight": "min(86dvh,720px,86vw)",
+      "desktopColumnGap": "clamp(28px,6.6vw,98px)",
+      "desktopExtraRightPadding": "clamp(12px,3.6vw,52px)",
+      "desktopBrandPaddingPx": [
+        16,
+        0,
+        40
+      ],
+      "portraitArtHeight": "min(72dvh,calc(100dvh - 190px),calc((100vw - 32px) * 1086 / 474))",
+      "portraitGap": "clamp(14px,2vh,20px)",
+      "portraitPaddingMinPx": [
+        24,
+        16,
+        30
+      ],
+      "shortLandscapeArtHeight": "min(calc(100dvh - 20px),70vw)",
+      "ruleWidthPx": 55,
+      "ruleHeightPx": 1,
+      "ruleMarginPx": [
+        30,
+        24
+      ],
+      "barWidthPx": 230,
+      "barHeightPx": 3,
+      "portraitBarWidth": "min(175px,55vw)",
+      "symbolSizePx": 30,
+      "symbolRadiusPx": 9,
+      "symbolIconSizePx": 19,
+      "symbolStrokeViewBoxUnits": 1.5
+    },
+    "motion": {
+      "ease": [
+        0.2,
+        0.75,
+        0.25,
+        1
+      ],
+      "entryMs": 650,
+      "riseOffsetPx": 9,
+      "delaysMs": {
+        "eyebrow": 0,
+        "title": 80,
+        "tagline": 180,
+        "rule": 280,
+        "loading": 280
+      },
+      "progressMs": 2000,
+      "progressDelayMs": 220,
+      "progressScaleFrom": 0.025,
+      "demoExitTriggerMs": 3000,
+      "exitFadeMs": 420,
+      "reducedMotionExitTriggerMs": 500,
+      "reducedMotionDurationMs": 0.01
+    },
+    "artwork": {
+      "opacity": 1,
+      "filter": "none",
+      "mixBlendMode": "normal",
+      "objectFit": "contain"
+    }
+  },
+  "nativeExisting": {
+    "color": {
+      "BgApp": {
+        "light": "#F4F6FB",
+        "dark": "#0E1627"
+      },
+      "BgElevated": {
+        "light": "#FBFCFE",
+        "dark": "#13203A"
+      },
+      "CardMuted": {
+        "light": "#F7F9FD",
+        "dark": "#1B2844"
+      },
+      "TextPrimary": {
+        "light": "#101828",
+        "dark": "#F8FAFC"
+      },
+      "TextSecondary": {
+        "light": "#667085",
+        "dark": "#B8C2D6"
+      },
+      "TextTertiary": {
+        "light": "#94A3B8",
+        "dark": "#8794AA"
+      },
+      "BrandPrimary": {
+        "light": "#4F7CFF",
+        "dark": "#89A7FF"
+      },
+      "BrandPrimarySoft": {
+        "light": "#EAF0FF",
+        "dark": "#243A63"
+      },
+      "BrandSecondary": {
+        "light": "#6C8EEA",
+        "dark": "#B7C8FF"
+      },
+      "LineSelected": {
+        "light": "#85A7FF",
+        "dark": "#91AFFF"
+      },
+      "StateSuccess": {
+        "light": "#17B26A",
+        "dark": "#5FE3A2"
+      },
+      "StateSuccessSoft": {
+        "light": "#DDF7EA",
+        "dark": "#123A2A"
+      },
+      "StateWarning": {
+        "light": "#F79009",
+        "dark": "#F9B955"
+      },
+      "StateWarningSoft": {
+        "light": "#FFF7E8",
+        "dark": "#3B2B12"
+      },
+      "StateDanger": {
+        "light": "#F04438",
+        "dark": "#FF8A80"
+      },
+      "StateDangerSoft": {
+        "light": "#FEECEC",
+        "dark": "#3B1E24"
+      }
+    },
+    "spacingDp": [
+      4,
+      8,
+      12,
+      16,
+      20,
+      24,
+      32
+    ],
+    "radiusDp": [
+      14,
+      18,
+      24,
+      30,
+      999
+    ],
+    "pagePaddingDp": {
+      "horizontal": 20,
+      "vertical": 8
+    },
+    "actionButtonMinHeightDp": 44,
+    "motionMs": {
+      "pageTransition": 180,
+      "pageFadeOut": 90,
+      "bottomNav": 140,
+      "splashFade": 420,
+      "splashHold": 1450
+    }
+  },
+  "proposed": {
+    "accessibleOnWhite": {
+      "textSecondary": "#52647F",
+      "pinkText": "#A84F71"
+    },
+    "touchTargetMinDpAndroid": 48,
+    "touchTargetRecommendedCssPxWeb": 44,
+    "normalTextContrastMin": 4.5,
+    "largeTextContrastMin": 3,
+    "ordinaryMotionMs": [
+      140,
+      300
+    ],
+    "note": "Proposal only; preserve existing business tokens. No production integration."
+  }
+}
