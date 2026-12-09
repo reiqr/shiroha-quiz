@@ -3676,74 +3676,36 @@ body.exam-focus #exam-card{
   display:flex;
   align-items:center;
   justify-content:center;
-  padding:24px;
-  background:linear-gradient(180deg,#eff6ff 0%,#f8fbff 54%,#ffffff 100%);
-  animation:splashFadeOut 1.45s ease 1.05s both;
+  padding:clamp(12px,3vw,32px);
+  background:#fff;
+  color-scheme:light;
+  animation:splashFadeOut .38s ease 1.45s both;
   pointer-events:none;
 }
-.app-splash-card{
-  width:min(76vw,320px);
-  min-height:300px;
-  border-radius:30px;
-  padding:26px 22px 24px;
-  display:flex;
-  flex-direction:column;
+.app-splash-layout{
+  display:grid;
+  grid-template-columns:1fr 1fr;
   align-items:center;
-  justify-content:center;
-  gap:10px;
-  background:rgba(255,255,255,.88);
-  border:1px solid rgba(37,99,235,.12);
-  box-shadow:0 24px 70px rgba(37,99,235,.16);
-  animation:splashCardIn .72s cubic-bezier(.18,.86,.32,1.08) both;
+  justify-items:center;
+  width:min(100%,1000px);
+  gap:clamp(24px,5vw,80px);
 }
-.app-splash-logo{
-  width:min(48vw,168px);
-  max-height:168px;
+.app-splash-art{
+  display:block;
+  width:min(100%,51vh,476px);
+  height:min(74vh,690px);
   object-fit:contain;
-  filter:drop-shadow(0 18px 24px rgba(37,99,235,.14));
-  animation:splashLogoFloat 1.6s ease-in-out infinite;
 }
 .app-splash-title{
-  margin-top:2px;
-  font-size:24px;
-  line-height:1.1;
-  font-weight:900;
-  letter-spacing:.2px;
-  color:#132238;
+  font-family:Inter,"Segoe UI",system-ui,sans-serif;
+  font-size:clamp(42px,5.4vw,76px);
+  line-height:1.04;
+  font-weight:720;
+  letter-spacing:-.065em;
+  color:#3d6096;
+  white-space:nowrap;
 }
-.app-splash-subtitle{
-  font-size:13px;
-  color:#64748b;
-  font-weight:700;
-}
-.app-splash-dots{
-  display:flex;
-  gap:6px;
-  margin-top:8px;
-}
-.app-splash-dots span{
-  width:7px;
-  height:7px;
-  border-radius:999px;
-  background:#3b82f6;
-  opacity:.35;
-  animation:splashDot 1s ease-in-out infinite;
-}
-.app-splash-dots span:nth-child(2){animation-delay:.15s}
-.app-splash-dots span:nth-child(3){animation-delay:.3s}
-
-@keyframes splashCardIn{
-  from{opacity:0;transform:translateY(18px) scale(.96)}
-  to{opacity:1;transform:translateY(0) scale(1)}
-}
-@keyframes splashLogoFloat{
-  0%,100%{transform:translateY(0)}
-  50%{transform:translateY(-7px)}
-}
-@keyframes splashDot{
-  0%,100%{opacity:.28;transform:translateY(0)}
-  50%{opacity:1;transform:translateY(-3px)}
-}
+.app-splash-title span{color:#df8ca9}
 @keyframes splashFadeOut{
   0%{opacity:1;visibility:visible}
   92%{opacity:0;visibility:visible}
@@ -3855,23 +3817,14 @@ body.exam-focus #exam-card{
   }
 }
 
-@media(max-width:720px){
-  .app-splash-card{
-    width:min(82vw,300px);
-    min-height:276px;
-    border-radius:28px;
-    padding:22px 18px;
-  }
-  .app-splash-logo{width:min(54vw,156px)}
-  .app-splash-title{font-size:22px}
-  .app-splash-subtitle{font-size:12px}
+@media(max-width:759px){
+  .app-splash-layout{grid-template-columns:1fr;gap:clamp(12px,3vh,24px)}
+  .app-splash-art{grid-row:1;width:min(88vw,36.54vh,331px);height:min(53vh,480px)}
+  .app-splash-title{font-size:clamp(34px,10vw,58px);letter-spacing:-.055em}
 }
 
 @media(prefers-reduced-motion:reduce){
-  .app-splash{animation:splashFadeOut .2s linear .15s both}
-  .app-splash-card,
-  .app-splash-logo,
-  .app-splash-dots span{animation:none !important}
+  .app-splash{animation:splashFadeOut .15s linear .5s both}
 }
 /* SHIROHA_WEB_V28_4_SPLASH_AND_STABLE_CENTER_END */
 
