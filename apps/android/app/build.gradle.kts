@@ -29,20 +29,20 @@ android {
         create("web") {
             dimension = "variant"
             applicationId = "com.yiqiu.shirohaquiz"
-            versionCode = 57
-            versionName = "0.8.10-alpha"
+            versionCode = 58
+            versionName = "0.8.11-alpha"
         }
         create("native") {
             dimension = "variant"
             testInstrumentationRunner = "com.yiqiu.shirohaquiz.state.QuizRepositoryCloudRestoreSafetyInstrumentation"
             applicationId = "com.reqir.shirohaquiz"
-            versionCode = if (latexComparison != null) 219 else 218
+            versionCode = if (latexComparison != null) 221 else 220
             buildConfigField("boolean", "MATH_RENDERING_ENABLED", (latexSource != "lite").toString())
             buildConfigField("boolean", "LATEX_COMPARISON_ENABLED", (latexComparison != null).toString())
             versionName = when {
-                latexComparison != null -> "0.9.17-$latexComparison-test-builtin"
-                noRatex -> "0.9.17-lite"
-                else -> "0.9.17"
+                latexComparison != null -> "0.9.18-$latexComparison-test-builtin"
+                noRatex -> "0.9.18-lite"
+                else -> "0.9.18"
             }
             if (latexComparison != null) {
                 applicationIdSuffix = ".$latexComparison.test"
