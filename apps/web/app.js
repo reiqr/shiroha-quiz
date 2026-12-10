@@ -6492,6 +6492,7 @@ function splitInlineOptions(line){
     return {key:h.key,correct:h.correct,text:rawLine.slice(start,end).trim().replace(/[;；，,]+$/,'').trim()};
   }).filter(o=>o.text||o.correct);
 }
+function isInsideBracket(s,i){let depth=0;for(let j=0;j<i;j++){const c=s[j];if(c==='['||c==='('||c==='{')depth++;else if(c===']'||c===')'||c==='}')depth=Math.max(0,depth-1)}return depth>0}
 function repairEmbeddedOptions(options){
   const out=[];
   const keyCode=k=>String(k||'A').toUpperCase().charCodeAt(0);
@@ -6517,6 +6518,7 @@ function repairEmbeddedOptions(options){
       // v58.9.23：无标点的 B/C/D 只有位于空白或标点边界时才是嵌入选项；
       // “A和B均”“A相/B相/C相”等普通题干、选项正文不能被二次拆分。
       if(prev && /[A-Za-z0-9]/.test(prev))continue;
+      if(isInsideBracket(txt,i))continue;
       if(noSeparatorAfter&&prev&&!/[\s；;，,、。！？?!]/.test(prev))continue;
       let len=1;
       while(i+len<txt.length && /[、.．:：，,；;\s]/.test(txt[i+len]))len++;
