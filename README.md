@@ -14,12 +14,15 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 当前主要有两条公开使用线：
 
 - **Web 版**：适合电脑整理题库，支持导入、练习、考试、错题、备份、AI 与 OCR。
-- **Android 原生版**：当前主推，Kotlin + Compose 原生实现，支持 AI、多空填空、背题/斩题、图片题和智能复习。
+- **Android 原生版**：当前主推，Kotlin + Compose 原生实现，支持多章节练习、错题按章复习、AI 补解析、背题、斩题和图片题。
 
 <img src="assets/shiroha_quiz_ui_assets_v2_cutout/illus_me_settings.webp" width="150" align="right" alt="看板娘" />
 
 > [!IMPORTANT]
-> **发布状态（2026-11-23 核对）**：目前公开下载的是 [`v2.8.13-beta`](https://github.com/reiqr/shiroha-quiz/releases/tag/v2.8.13-beta)，内含 Android 原生 `v0.9.17`（RaTeX 标准版和纯文本 Lite）与 Web `v0.8.10-alpha`。主分支已通过 [PR #147](https://github.com/reiqr/shiroha-quiz/pull/147) 将原生默认引擎切换为离线 KaTeX，**还没有发布对应 APK**。
+> **当前公开版本**
+>
+> - Android 原生 [`v0.9.19-native`](https://github.com/reiqr/shiroha-quiz/releases/tag/v0.9.19-native) 单独提供 APK，支持多章节练习、错题按章筛选和导入时选择已有一级分组。
+> - Windows Web 下载版为 `v0.8.11-alpha`，ZIP 在 [`v2.8.14-beta`](https://github.com/reiqr/shiroha-quiz/releases/tag/v2.8.14-beta) 的附件中。
 
 <br clear="right">
 
@@ -29,11 +32,11 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 
 | 你的情况 | 下载什么 | 入口 |
 | --- | --- | --- |
-| Android 手机 | 当前下载包提供标准版（ARM64，含公式渲染）和 Lite（纯文本，不依赖 RaTeX）；Lite 文件名带 `-lite-native-release.apk` | [下载](https://github.com/reiqr/shiroha-quiz/releases/latest) |
-| Windows 电脑 | Web ZIP，解压后双击 `打开Shiroha Quiz.cmd` | [下载](https://github.com/reiqr/shiroha-quiz/releases/latest) |
+| Android 手机 | 下载 Android APK，支持 Android 8.0+ 和离线 KaTeX 公式排版 | [下载原生 APK](https://github.com/reiqr/shiroha-quiz/releases/tag/v0.9.19-native) |
+| Windows 电脑 | 下载 Web ZIP，解压后双击 `打开Shiroha Quiz.cmd` | [下载 Windows Web ZIP](https://github.com/reiqr/shiroha-quiz/releases/tag/v2.8.14-beta) |
 | 先体验一下 | 在线版，免安装 | [打开在线版](https://reiqr.github.io/shiroha-quiz) |
 
-> 原生版和 Web 版使用独立版本号。在线 Web 版由 `main` 的 Web 源码部署，下载版以 [Release 附件](https://github.com/reiqr/shiroha-quiz/releases/latest)为准。
+> 原生版和 Web 版使用独立版本号。在线 Web 版由 `main` 的 Web 源码部署，各下载包见对应的 [Release 附件](https://github.com/reiqr/shiroha-quiz/releases)。
 
 > **当前仍处于测试阶段**，不建议用于高风险正式考试场景。**重要题库请定期备份。**
 
@@ -43,11 +46,11 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 
 | 维度 | Android 原生版 | Web 版 |
 | --- | --- | --- |
-| 使用方式 | 安装 APK，Android 8.0+；当前 RaTeX 标准下载包要求 ARM64 | 在线使用，或解压后双击启动器 |
+| 使用方式 | 安装 APK，Android 8.0+ | 在线使用，或解压后双击启动器 |
 | 数据存储 | 本地 SharedPreferences | 浏览器 LocalStorage |
 | 离线能力 | 导入、刷题和本地备份可离线；在线 AI、MinerU 和 WebDAV 需要连接服务 | 基础功能可离线；PDF、公式和 OCR 扩展库可按需下载 |
 | 文档识别 | MinerU 在线 OCR、DOCX 图片提取 | PDF.js 文字层解析、OCR 测试区 |
-| 特色 | 背题、斩题、智能复习、暗夜模式、平板适配 | 桌面题库清洗、OCR、AI 导入与单题解析 |
+| 特色 | 多章节练习、按章复习、背题、斩题和智能复习 | 桌面题库清洗、OCR、AI 导入与单题解析 |
 | 适合 | 手机日常刷题 | 电脑整理题库与快速使用 |
 
 <details>
@@ -71,7 +74,8 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 - **斩题**：把已经掌握的题移出普通练习池，并可随时恢复。
 - **智能复习**：根据错题状态安排到期复习。
 - **字号与紧凑模式**：题干、选项字号可调，适合长题阅读。
-- **错题作用域**：可在当前题库 / 全部题库之间切换，并按掌握状态筛选。
+- **多章节练习**：在练习参数页的「章节范围」勾选一个或多个章节，也可切回「全部章节」。整库、单章和多章组合各自保存顺序练习进度。
+- **错题筛选**：支持全部题库和单题库范围，并可按掌握状态筛选。选中有章节的题库后，可以勾选要复习的章节。
 - **考试细化设置**：可按题型设置题量、分值和时长，并支持滑动切题。
 
 **Web 版额外 / 实现不同**
@@ -94,6 +98,8 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 
 **Android 原生版额外支持**
 
+- **章节管理**：可在题库中手动分章，导入 Excel / CSV 时识别明确的「章节」列。Web 版导入、保存或转存这类题库时会保留章节目录和题目归属。
+- **一级分组选择**：新建题库时可以选已有分组、选择未分组或新建分组。追加题目时沿用目标题库的分组。
 - **MinerU 在线 OCR**：支持扫描 PDF 识别和精准模式图片绑定。题目与答案分成两份 PDF 时，可分别识别，再送入双文件导入。
 
 **Web 版额外支持**
@@ -116,6 +122,7 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 
 **Android 原生版额外支持（Web 当前没有）**
 
+- **存量题库批量补解析**：在题库详情选择题目，生成后核对本机草稿，再应用选中的解析。可以撤销上次应用。
 - **无答案题 AI 临时参考答案**：默认关闭，只用于本次判题，不写回题库，也不进入错题本。
 - API Key 使用 Android Keystore 加密保存。
 
@@ -147,6 +154,7 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 **Web 版实现特点**
 
 - 支持 WebDAV 远程列表、SHA-256 校验，以及合并 / 覆盖恢复。
+- Windows 下载版通过本机启动器转发 WebDAV 请求，在线版由浏览器直连。
 
 ### 界面与平台能力
 
@@ -154,7 +162,7 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 
 - Kotlin + Jetpack Compose + Material3 原生界面。
 - 支持浅色 / 暗夜模式、Shiroha 模式、平板侧边导航和系统返回键。
-- 主分支用 KaTeX 离线排版 LaTeX，失败时保留可读文本；RaTeX 源码保留用于开发对照。当前公开 APK 仍用 RaTeX，详见上方发布状态。
+- 公开 APK 使用 KaTeX 离线排版 LaTeX，渲染失败时保留原文，长公式支持横向滚动。
 - 主要面向手机和平板日常刷题。
 
 **Web 版**
@@ -172,7 +180,7 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 
 ### Web 版
 
-1. 从 [Releases](https://github.com/reiqr/shiroha-quiz/releases/latest) 下载 Web ZIP 并解压。
+1. 从 [Web 下载页](https://github.com/reiqr/shiroha-quiz/releases/tag/v2.8.14-beta) 下载 Web ZIP 并解压。
 2. 双击 `打开Shiroha Quiz.cmd`，脚本会启动本地服务并打开浏览器，无需预装 Python。
 3. 在 **导入题库** 中粘贴文本或上传文件。
 4. 在 **识别预览** 中核对题型、答案和解析后导入。
@@ -182,10 +190,10 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 
 ### Android 原生版
 
-1. 安装 `*-native-release.apk`。
+1. 从 [Android 下载页](https://github.com/reiqr/shiroha-quiz/releases/tag/v0.9.19-native) 下载并安装 `*-native-release.apk`。
 2. 在 **导入** 页面选择文件或粘贴文本。
-3. 在 **核对页** 检查识别结果，必要时手动修正或使用 AI 辅助。
-4. 选择 **练习、考试、背题** 等模式开始使用。
+3. 在 **核对页** 检查识别结果，必要时手动修正或使用 AI 辅助。选「新建题库」后，可在「一级分组」选择已有分组。
+4. 进入 **练习**。有章节的题库可在「章节范围」勾选要练的章节，也可选「全部章节」练整库。还能切换考试或在答题方式中选择背题。
 5. 错题、收藏、学习记录和智能复习会保存在本机。
 
 ### 数据备份建议
@@ -226,12 +234,11 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 
 ## 下载与更新
 
-- [最新 Release](https://github.com/reiqr/shiroha-quiz/releases/latest)
+- [Android 原生 APK](https://github.com/reiqr/shiroha-quiz/releases/tag/v0.9.19-native)
+- [Windows Web ZIP](https://github.com/reiqr/shiroha-quiz/releases/tag/v2.8.14-beta)
 - [全部 Releases](https://github.com/reiqr/shiroha-quiz/releases)
 - [在线体验](https://reiqr.github.io/shiroha-quiz)
 - [CHANGELOG](./CHANGELOG.md)
-
-新发布的 Android 原生包计划只发 KaTeX 版。现有 Release 中的 RaTeX 和 Lite 仍可下载，是否已有新 APK 请以 Release 附件为准；未发布的变化单独列在 [CHANGELOG](./CHANGELOG.md)。
 
 Web ZIP 不捆绑完整 PDF.js、MathJax 和 Tesseract 离线扩展，可按 [离线资源下载速查](./apps/web/离线资源下载速查.txt) 补齐；联网时可使用 CDN 兜底。
 
