@@ -188,7 +188,7 @@ fun ShirohaAppShell() {
     var currentTab by rememberSaveable { mutableStateOf(MainTab.Home) }
     var detailBankId by rememberSaveable { mutableStateOf<String?>(null) }
     var chapterBankId by rememberSaveable { mutableStateOf<String?>(null) }
-    var practiceChapterId by rememberSaveable { mutableStateOf("") }
+    var practiceChapterIds by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var detailRecordId by rememberSaveable { mutableStateOf<String?>(null) }
     var routeBackStack by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var selectedRootTab by rememberSaveable { mutableStateOf(MainTab.Home) }
@@ -372,8 +372,12 @@ fun ShirohaAppShell() {
                             onGoExam = { navigateTo(MainTab.Exam) },
                             onOpenRecords = { navigateTo(MainTab.Records) },
                             onOpenQuickEdit = { navigateTo(MainTab.PracticeQuickEdit) },
-                            chapterSelection = chapterBankId?.let { ChapterPracticeScope(it, practiceChapterId) },
-                            onClearChapter = { chapterBankId = null }
+                            chapterSelection = chapterBankId?.takeIf { practiceChapterIds.isNotEmpty() }
+                                ?.let { ChapterPracticeScope(it, practiceChapterIds.toSet()) },
+                            onChapterSelectionChange = { scope ->
+                                practiceChapterIds = scope?.chapterIds?.toCollection(ArrayList()) ?: arrayListOf()
+                                chapterBankId = scope?.bankId
+                            }
                         )
                         MainTab.PracticeQuickEdit -> PracticeQuickEditScreen(
                             onBack = { navigateBack() }
@@ -430,7 +434,7 @@ fun ShirohaAppShell() {
                             onOpenReview = { navigateTo(MainTab.BankReview) },
                             onPracticeChapter = { scope ->
                                 chapterBankId = scope.bankId
-                                practiceChapterId = scope.chapterId
+                                practiceChapterIds = scope.chapterIds.toCollection(ArrayList())
                                 navigateTo(MainTab.Practice)
                                 selectedRootTab = MainTab.Practice
                             },

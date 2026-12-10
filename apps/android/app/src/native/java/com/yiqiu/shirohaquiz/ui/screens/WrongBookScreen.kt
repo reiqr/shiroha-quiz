@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.yiqiu.shirohaquiz.R
 import com.yiqiu.shirohaquiz.importer.model.MultiBlankSupport
 import com.yiqiu.shirohaquiz.importer.model.QuestionType
+import com.yiqiu.shirohaquiz.state.ChapterPracticeScope
 import com.yiqiu.shirohaquiz.state.DEFAULT_BANK_GROUP_NAME
 import com.yiqiu.shirohaquiz.state.QuizBank
 import com.yiqiu.shirohaquiz.state.QuizRepository
@@ -178,9 +180,19 @@ fun WrongBookScreen(
     } else {
         WRONG_BOOK_PAGE_SCOPE_ALL
     }
-    val wrongBook = selectedBank?.let { bank ->
+    val bankWrongBook = selectedBank?.let { bank ->
         allWrongBook.filter { it.bankId == bank.id }
     } ?: allWrongBook
+    val chapterSelections = remember { mutableStateMapOf<String, Set<String>>() }
+    val chapterBank = selectedBank?.takeIf { it.chapters.isNotEmpty() || it.id in chapterSelections }
+    val selectedChapters = chapterBank?.let { chapterSelections[it.id] }
+    var showChapterPicker by remember(chapterBank?.id) { mutableStateOf(false) }
+    val currentChaptersByQuestionId = remember(chapterBank) {
+        chapterBank?.questions?.associate { it.id to it.chapterId }.orEmpty()
+    }
+    val wrongBook = if (selectedChapters == null) bankWrongBook else bankWrongBook.filter { entry ->
+        currentChaptersByQuestionId[entry.question.id].orEmpty() in selectedChapters
+    }
     val scopeLabel = selectedBank?.name ?: "全部题库"
     val isSingleBankScope = selectedBank != null
 
@@ -231,21 +243,35 @@ fun WrongBookScreen(
     val smartReviewNotMastered = smartReviewEntries.count { it.status != WrongStatus.MASTERED.label }
     val smartReviewMastered = smartReviewEntries.count { it.status == WrongStatus.MASTERED.label }
 
+    if (showChapterPicker && chapterBank != null) {
+        val counts = bankWrongBook.groupingBy { currentChaptersByQuestionId[it.question.id].orEmpty() }.eachCount()
+        ChapterScopePicker(
+            bank = chapterBank,
+            selection = selectedChapters,
+            counts = counts,
+            onDismiss = { showChapterPicker = false },
+            onApply = { ids ->
+                if (ids == null) chapterSelections.remove(chapterBank.id) else chapterSelections[chapterBank.id] = ids
+                showChapterPicker = false
+            }
+        )
+    }
+
     if (showClearWrongBookConfirm) {
         ShirohaDangerConfirmDialog(
             title = if (isSingleBankScope) "确认清空“${selectedBank?.name.orEmpty()}”错题？" else "确认清空全部错题？",
             message = if (isSingleBankScope) {
-                "这会移除该题库的错题记录，包括错题次数、掌握状态和复习统计。其他题库错题不会受影响。"
+                "这会移除该题库全部 ${bankWrongBook.size} 道错题的记录，包括错题次数、掌握状态和复习统计。"
             } else {
                 "这会移除全部题库的错题记录，包括错题次数、掌握状态和复习统计。操作不可撤销。"
             },
-            confirmText = if (isSingleBankScope) "清空当前范围" else "清空全部",
+            confirmText = if (isSingleBankScope) "清空本库错题" else "清空全部",
             onDismiss = { showClearWrongBookConfirm = false },
             onConfirm = {
                 if (selectedBank == null) {
                     QuizRepository.clearWrongBook()
                 } else {
-                    wrongBook.toList().forEach(QuizRepository::removeWrongQuestion)
+                    bankWrongBook.toList().forEach(QuizRepository::removeWrongQuestion)
                 }
                 showClearWrongBookConfirm = false
             }
@@ -348,9 +374,9 @@ fun WrongBookScreen(
                 }
                 ActionPillButton(
                     icon = Icons.Rounded.DeleteOutline,
-                    text = "清空",
+                    text = if (isSingleBankScope) "清空本库" else "清空",
                     primary = false,
-                    enabled = wrongBook.isNotEmpty(),
+                    enabled = bankWrongBook.isNotEmpty(),
                     modifier = Modifier.height(42.dp),
                     onClick = { showClearWrongBookConfirm = true }
                 )
@@ -387,7 +413,7 @@ fun WrongBookScreen(
                         Text(
                             text = selectedBank?.let { bank ->
                                 val groupName = bank.groupName.ifBlank { DEFAULT_BANK_GROUP_NAME }
-                                "$groupName · 错题 ${wrongBook.size} 条"
+                                "$groupName · 错题 ${bankWrongBook.size} 条"
                             } ?: "当前显示全部题库的 ${allWrongBook.size} 道错题",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -404,9 +430,21 @@ fun WrongBookScreen(
                 }
             }
 
-            if (wrongBook.isEmpty()) {
+            if (chapterBank != null) {
+                Spacer(Modifier.height(8.dp))
+                val title = selectedChapters?.let { ids ->
+                    ChapterPracticeScope(chapterBank.id, ids).titleIn(chapterBank)
+                        ?: "章节已调整"
+                } ?: "全部章节"
+                SelectionField("章节范围", title, detail = "${wrongBook.size} 题") { showChapterPicker = true }
+            }
+
+            if (bankWrongBook.isEmpty()) {
                 Spacer(Modifier.height(14.dp))
                 NoticeCard("当前题库暂无错题。可以切换到其他题库或全部题库。")
+            } else if (wrongBook.isEmpty()) {
+                Spacer(Modifier.height(14.dp))
+                NoticeCard("所选章节暂无错题。可调整章节范围。")
             } else {
                 if (smartReviewEnabled) {
                     Spacer(Modifier.height(16.dp))

@@ -77,6 +77,32 @@ class ChapterAndBankAnalysisTest {
         assertEquals(initial.questions, updated.questions)
     }
 
+    @Test fun combinedChapterProgressSurvivesReloadAndResetsWhenQuestionsMove() {
+        val bank = seedBank()
+        assertTrue(QuizRepository.saveBankChapter(context, bank.id, null, "第一章"))
+        assertTrue(QuizRepository.saveBankChapter(context, bank.id, null, "第二章"))
+        val (first, second) = QuizRepository.activeBank()!!.chapters
+        assertTrue(QuizRepository.assignChapterQuestions(context, bank.id, first.id, setOf("q1")))
+        assertTrue(QuizRepository.assignChapterQuestions(context, bank.id, second.id, setOf("q2")))
+        val scope = ChapterPracticeScope(bank.id, setOf(first.id, second.id))
+        val reversed = ChapterPracticeScope(bank.id, setOf(second.id, first.id))
+        assertEquals(scope.progressKey, reversed.progressKey)
+        assertEquals(listOf("q1", "q2"), QuizRepository.chapterPracticeSources(reversed).map { it.question.id })
+
+        assertTrue(QuizRepository.startSequentialPracticeSession(1, types, chapter = scope))
+        QuizRepository.toggleAnswer("A", multiple = false)
+        assertNotNull(QuizRepository.submitPracticeQuestion())
+        QuizRepository.completePracticeSession()
+        QuizRepository.resetForTesting()
+        QuizRepository.init(context)
+        assertEquals(1, QuizRepository.sequentialPracticeProgressIndex(allowedTypes = types, chapter = reversed))
+        assertEquals(0, QuizRepository.sequentialPracticeProgressIndex(allowedTypes = types))
+
+        assertTrue(QuizRepository.assignChapterQuestions(context, bank.id, first.id, setOf("q3")))
+        assertEquals(0, QuizRepository.sequentialPracticeProgressIndex(allowedTypes = types, chapter = scope))
+        assertEquals(listOf("q1", "q2", "q3"), QuizRepository.chapterPracticeSources(scope).map { it.question.id })
+    }
+
     @Test fun explicitSpreadsheetChapterImportsSeparatelyFromCategory() {
         val parsed = QuizImportParser.parseStandardText(
             "题号\t题型\t题干\tA\tB\t答案\t分类\t章节\n" +

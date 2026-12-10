@@ -829,12 +829,13 @@ object QuizRepository {
     private fun saveChapterChanges(context: Context, bank: QuizBank, changedChapters: Set<String> = emptySet()): Boolean {
         val bankIndex = banks.indexOfFirst { it.id == bank.id }
         if (bankIndex < 0) return false
-        val keys = changedChapters.map { ChapterPracticeScope(bank.id, it).progressKey }
+        val keys = changedChapters.map { ChapterPracticeScope(bank.id, it).progressKey }.toSet() +
+            combinedChapterProgressKeys(bank.id, changedChapters)
         val updated = banks.toMutableList().also { it[bankIndex] = bank }
         val values = mutableMapOf(KEY_BANKS to banksToJson(updated))
         if (keys.isNotEmpty()) {
-            values[KEY_PRACTICE_SEQUENTIAL_PROGRESS] = sequentialProgressToJson(practiceSequentialProgress - keys.toSet())
-            values[KEY_PRACTICE_RECITE_SEQUENTIAL_PROGRESS] = sequentialProgressToJson(practiceReciteSequentialProgress - keys.toSet())
+            values[KEY_PRACTICE_SEQUENTIAL_PROGRESS] = sequentialProgressToJson(practiceSequentialProgress - keys)
+            values[KEY_PRACTICE_RECITE_SEQUENTIAL_PROGRESS] = sequentialProgressToJson(practiceReciteSequentialProgress - keys)
         }
         if (!commitBankValues(context, values)) return false
         banks[bankIndex] = bank
@@ -860,7 +861,8 @@ object QuizRepository {
         favoriteQuestions.removeAll { it.bankId == bankId }
         practiceSequentialProgress.remove(bankId)
         practiceSequentialProgress.remove("BANK:$bankId")
-        val chapterProgressKeys = (removingBank.chapters.map { it.id } + "").map { ChapterPracticeScope(bankId, it).progressKey }
+        val chapterProgressKeys = (removingBank.chapters.map { it.id } + "").map { ChapterPracticeScope(bankId, it).progressKey } +
+            combinedChapterProgressKeys(bankId)
         chapterProgressKeys.forEach {
             practiceSequentialProgress.remove(it)
             practiceReciteSequentialProgress.remove(it)
@@ -1238,7 +1240,15 @@ object QuizRepository {
     fun chapterPracticeSources(scope: ChapterPracticeScope): List<PracticeQuestionSource> {
         val bank = currentPracticeScopeBanks().singleOrNull() ?: return emptyList()
         if (isGroupPracticeScope() || scope.titleIn(bank) == null) return emptyList()
-        return activePracticePoolSources(bank).filter { it.question.chapterId == scope.chapterId }
+        return activePracticePoolSources(bank).filter { it.question.chapterId in scope.chapterIds }
+    }
+
+    private fun combinedChapterProgressKeys(bankId: String, changedChapters: Set<String>? = null): Set<String> {
+        return (practiceSequentialProgress.keys + practiceReciteSequentialProgress.keys + listOfNotNull(practiceSequentialBankId))
+            .filterTo(mutableSetOf()) { key ->
+                val ids = ChapterPracticeScope.combinedChapterIds(key, bankId)
+                ids != null && (changedChapters == null || ids.any { it in changedChapters })
+            }
     }
 
     fun practiceAvailableQuestionCount(bank: QuizBank? = null): Int = activePracticePoolSources(bank).size
@@ -5148,6 +5158,19 @@ object QuizRepository {
         } else emptyMap()
         return progress.mapNotNull { (rawKey, index) ->
             when {
+                rawKey.startsWith(ChapterPracticeScope.COMBINED_PROGRESS_MARKER) -> {
+                    val bankLength = rawKey.substringAfter(':').substringBefore(':').toIntOrNull()
+                        ?: return@mapNotNull null
+                    val bankStart = rawKey.indexOf(':', ChapterPracticeScope.COMBINED_PROGRESS_MARKER.length) + 1
+                    if (bankStart <= 0 || bankLength !in 1 until (rawKey.length - bankStart)) return@mapNotNull null
+                    val bank = bankById[rawKey.substring(bankStart, bankStart + bankLength)] ?: return@mapNotNull null
+                    val ids = ChapterPracticeScope.combinedChapterIds(rawKey, bank.id) ?: return@mapNotNull null
+                    val scope = ChapterPracticeScope(bank.id, ids)
+                    if (scope.titleIn(bank) == null) return@mapNotNull null
+                    val size = bank.questions.count { it.chapterId in ids }
+                    if (size == 0) return@mapNotNull null
+                    scope.progressKey to index.coerceIn(0, size - 1)
+                }
                 rawKey.startsWith("CHAPTER:") -> {
                     val size = chapterSizes[rawKey] ?: return@mapNotNull null
                     rawKey to index.coerceIn(0, size - 1)

@@ -216,6 +216,7 @@ internal fun ImportScreen(
     var aiStopRequested by remember { mutableStateOf(false) }
     var saveMode by rememberSaveable { mutableStateOf(ImportSaveMode.NEW_BANK.name) }
     var newBankGroupName by rememberSaveable { mutableStateOf(DEFAULT_BANK_GROUP_NAME) }
+    var showNewBankGroupPicker by rememberSaveable { mutableStateOf(false) }
     var newBankName by rememberSaveable { mutableStateOf("导入题库") }
     var appendTargetBankId by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -759,7 +760,7 @@ internal fun ImportScreen(
                 val jsonBank = jsonPreview?.banks?.singleOrNull()
                 if (jsonBank != null) {
                     newBankName = jsonBank.name.ifBlank { defaultImportBankName(selectedFileName) }
-                    newBankGroupName = jsonBank.groupName.ifBlank { DEFAULT_BANK_GROUP_NAME }
+            newBankGroupName = jsonBank.groupName.trim().ifBlank { DEFAULT_BANK_GROUP_NAME }
                     importedChapters = jsonBank.chapters
                 }
                 applyParsedResult(finalResult)
@@ -1752,19 +1753,28 @@ internal fun ImportScreen(
                     if (saveMode == ImportSaveMode.NEW_BANK.name) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
-                                value = newBankGroupName,
-                                onValueChange = { newBankGroupName = it },
-                                label = { Text("一级分组") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
                                 value = newBankName,
                                 onValueChange = { newBankName = it },
                                 label = { Text("二级题库名") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            val bankGroups = QuizRepository.banks.map { it.groupName.trim() }
+                            val isNewGroup = newBankGroupName != DEFAULT_BANK_GROUP_NAME && newBankGroupName !in bankGroups
+                            SelectionField("一级分组", newBankGroupName, detail = "新分组".takeIf { isNewGroup }) {
+                                showNewBankGroupPicker = true
+                            }
+                            if (showNewBankGroupPicker) {
+                                ImportGroupPicker(
+                                    currentGroup = newBankGroupName,
+                                    bankGroups = bankGroups,
+                                    onDismiss = { showNewBankGroupPicker = false },
+                                    onApply = { group ->
+                                        newBankGroupName = group
+                                        showNewBankGroupPicker = false
+                                    }
+                                )
+                            }
                             ActionPillButton(
                                 icon = Icons.Rounded.Save,
                                 text = "保存新题库",
