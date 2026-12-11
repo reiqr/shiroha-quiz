@@ -92,4 +92,24 @@ const mixed = api.parseTextQuestions(`${choiceText}\n${text}`);
 assert.equal(mixed.length, 2);
 assert.deepEqual(plain(mixed.map(question => question.type)), ['single', 'cloze']);
 
+// PR #150: assert complete option texts and the bound answer through text import.
+for (const [line, ...texts] of [
+  ["A. dimensions [N,C,H,W] B. second C. third","dimensions [N,C,H,W]","second","third"],
+  ["A. 数据（N，B，C，D） B. 第二项 C. 第三项","数据（N，B，C，D）","第二项","第三项"],
+  ["A. data ［N，B，C，D］ B. second C. third","data ［N，B，C，D］","second","third"],
+  ["A. data {outer【N，B，C，D】} B. second C. third","data {outer【N，B，C，D】}","second","third"],
+  ["A. text [missing B. second C. third","text [missing","second","third"],
+  ["A. text [mismatch) B. second C. third","text [mismatch)","second","third"],
+  ["A. data [example B. text C. text] B. second C. third","data [example B. text C. text]","second","third"],
+  ["(A) data [contains (B) as text] (B) second (C) third","data [contains (B) as text]","second","third"],
+  ["A. data [A,B,C,D]\nB. second\nC. third","data [A,B,C,D]","second","third"],
+  ["A.0.2MPaB.0.3MPaC.0.5MPa","0.2MPa","0.3MPa","0.5MPa"],
+]) {
+  const parsed = api.parseTextQuestions('一、单选题\n1. Select the correct option.\n' + line + '\n答案：B');
+  assert.equal(parsed.length, 1, line);
+  assert.deepEqual(plain(parsed[0].options.map(({ key, text }) => [key, text])),
+    texts.map((text, i) => ['ABC'[i], text]), line);
+  assert.deepEqual(plain(parsed[0].answer), ['B'], line);
+}
+
 console.log('Web A-H and cloze checks passed');

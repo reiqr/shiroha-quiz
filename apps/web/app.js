@@ -6473,9 +6473,13 @@ function splitInlineOptions(line){
   const rawLine=String(line||'');
   if(/^\s*(?:[oOxXuUyYvV√✔✓]\s*)?[A-Ha-h]\s*[、.．:：，,]/.test(rawLine))return [];
   const s=maskLatexForOptionDetectionV58920(rawLine);
+  const bracketInterior=matchedBracketInteriorForOptions(s);
   const re=/([oOxXuUyYvV√✔✓])?\s*[（(]\s*([A-Ha-h1-9])\s*[）)]/g;
   const hits=[];let m;
-  while((m=re.exec(s)))hits.push({idx:m.index,len:m[0].length,correct:!!m[1],key:m[2]});
+  while((m=re.exec(s))){
+    if(bracketInterior?.[m.index+m[0].search(/[（(]/)])continue;
+    hits.push({idx:m.index,len:m[0].length,correct:!!m[1],key:m[2]});
+  }
   for(let i=hits.length-1;i>=0;i--){
     const h=hits[i];
     const key=String(h.key||'');
@@ -6492,6 +6496,25 @@ function splitInlineOptions(line){
     return {key:h.key,correct:h.correct,text:rawLine.slice(start,end).trim().replace(/[;；，,]+$/,'').trim()};
   }).filter(o=>o.text||o.correct);
 }
+// Only matched pairs shield text; an unfinished opener must not hide later options.
+function matchedBracketInteriorForOptions(text){
+  if(!/[([{（［｛【]/.test(text))return null;
+  const closing={'(':')','[':']','{':'}','（':'）','［':'］','｛':'｝','【':'】'};
+  const closingChars=new Set(Object.values(closing));
+  const edges=new Int32Array(text.length+1);
+  const stack=[];
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(closing[ch])stack.push({idx:i,expected:closing[ch]});
+    else if(closingChars.has(ch)&&stack.length){
+      const open=stack.pop();
+      if(open.expected===ch){edges[open.idx+1]++;edges[i]--;}
+      else stack.length=0;
+    }
+  }
+  for(let i=1;i<text.length;i++)edges[i]+=edges[i-1];
+  return edges;
+}
 function repairEmbeddedOptions(options){
   const out=[];
   const keyCode=k=>String(k||'A').toUpperCase().charCodeAt(0);
@@ -6503,7 +6526,9 @@ function repairEmbeddedOptions(options){
     }
     const hits=[];
     const base=keyCode(opt.key);
+    const bracketInterior=matchedBracketInteriorForOptions(txt);
     for(let i=1;i<txt.length;i++){
+      if(bracketInterior?.[i])continue;
       const ch=txt[i];
       if(!/^[A-H]$/.test(ch))continue;
       const key=normalizeOptionKey(ch);
@@ -6888,10 +6913,13 @@ function extractInlineOptionsRich(line){
   const rawLine=String(line||'').trim();
   if(!rawLine)return null;
   const s=maskLatexForOptionDetectionV58920(rawLine);
+  const bracketInterior=matchedBracketInteriorForOptions(s);
   // 兼容答案选项本身也是字母的紧凑行：A.D B.C C.B D.A
   if(!/[\u4e00-\u9fa5]/.test(s)){
     const vals=[];let vm;const vre=/([A-Ha-h])\s*[.．、:：]\s*([A-Ha-h])(?=\s|$|[A-Ha-h]\s*[.．、:：])/g;
-    while((vm=vre.exec(s)))vals.push({key:normalizeOptionKey(vm[1]),text:vm[2].toUpperCase()});
+    while((vm=vre.exec(s))){
+      if(!bracketInterior?.[vm.index])vals.push({key:normalizeOptionKey(vm[1]),text:vm[2].toUpperCase()});
+    }
     if(vals.length>=2){
       const order=vals.map(v=>v.key).join('');
       if(/^ABCD?|ABCDEF?G?$/.test(order))return {prefix:'',options:vals};
@@ -6902,6 +6930,7 @@ function extractInlineOptionsRich(line){
     const gh=[];let gm;const gre=/([A-Da-d0])\s*[、.．:：]\s*/g;
     while((gm=gre.exec(s))){
       const idx=gm.index, key=gm[1];
+      if(bracketInterior?.[idx])continue;
       const prev=idx>0?s[idx-1]:'';
       const after=s.slice(gre.lastIndex).trimStart()[0]||'';
       if(key==='0' && (/^[\d]/.test(after)||/[\d.．]/.test(prev)))continue;
@@ -6925,6 +6954,7 @@ function extractInlineOptionsRich(line){
   let m;
   while((m=re.exec(s))){
     const idx=m.index;
+    if(bracketInterior?.[idx])continue;
     const keyRaw=m[1];
     const sep=m[2]||'';
     const prev=idx>0?s[idx-1]:'';
@@ -6946,6 +6976,7 @@ function extractInlineOptionsRich(line){
   const noSepRe=/([A-Da-d])(?=[\u4e00-\u9fa5])/g;
   while((m=noSepRe.exec(s))){
     const idx=m.index;
+    if(bracketInterior?.[idx])continue;
     const prev=idx>0?s[idx-1]:'';
     const next=s[idx+1]||'';
     // 避免 HSE计划、API标准、A级/G级、WB型、C100-30 等被当作无分隔选项。
@@ -6956,6 +6987,7 @@ function extractInlineOptionsRich(line){
   // 兼容 (A) / （A） / √(A)
   const parRe=/([oOxXuUyYvV√✔✓])?\s*[（(]\s*([A-Ha-h1-9])\s*[）)]/g;
   while((m=parRe.exec(s))){
+    if(bracketInterior?.[m.index+m[0].search(/[（(]/)])continue;
     const idx=m.index;
     const prev=idx>0?s[idx-1]:'';
     if(prev && /[A-Za-z0-9\u4e00-\u9fa5）)】\]]/.test(prev))continue;
