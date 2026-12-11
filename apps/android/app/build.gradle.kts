@@ -29,8 +29,8 @@ android {
         create("web") {
             dimension = "variant"
             applicationId = "com.yiqiu.shirohaquiz"
-            versionCode = 59
-            versionName = "0.8.11.1-alpha"
+            versionCode = 60
+            versionName = "0.8.12-alpha"
         }
         create("native") {
             dimension = "variant"
