@@ -116,6 +116,40 @@ class ChapterAndBankAnalysisTest {
         assertEquals(setOf(bank.chapters.single().id), bank.questions.map { it.chapterId }.toSet())
     }
 
+    @Test fun recitePreferenceDoesNotChangeRunningSessionOrDirectWrongBookReview() {
+        seedBank()
+        QuizRepository.setPracticeReciteModeEnabled(context, true)
+        assertTrue(QuizRepository.startPracticeSession(1, types, reciteMode = true))
+        QuizRepository.setPreferredPracticeMode(context, QuizRepository.PRACTICE_MODE_BATCH)
+        assertFalse(QuizRepository.practiceReciteModeEnabled)
+        assertTrue(QuizRepository.practiceSessionReciteMode)
+
+        assertTrue(QuizRepository.startPracticeSession(1, types, randomize = false))
+        QuizRepository.toggleAnswer("B", multiple = false)
+        assertNotNull(QuizRepository.submitPracticeQuestion())
+        QuizRepository.setPracticeReciteModeEnabled(context, true)
+        assertTrue(QuizRepository.startWrongBookPractice(QuizRepository.wrongBook.toList()))
+        assertFalse(QuizRepository.practiceSessionReciteMode)
+        assertTrue(QuizRepository.practiceReciteModeEnabled)
+    }
+
+    @Test fun chapterPracticeSamplePreservesActiveBankAndCanBeReopened() {
+        val active = seedBank()
+        val sampleId = requireNotNull(QuizRepository.loadChapterPracticeSample(context))
+        assertEquals(active.id, QuizRepository.activeBank()?.id)
+        assertEquals(sampleId, QuizRepository.loadChapterPracticeSample(context))
+        val sample = QuizRepository.banks.single { it.id == sampleId }
+        assertEquals(listOf(6, 7, 7), sample.chapters.map { chapter ->
+            sample.questions.count { it.chapterId == chapter.id }
+        })
+        assertEquals(4, sample.questions.count { it.chapterId.isEmpty() })
+        assertEquals(24, sample.questions.map { it.id }.distinct().size)
+        assertTrue(QuizRepository.setPracticeBankScope(context, sampleId))
+        assertEquals(13, QuizRepository.chapterPracticeSources(
+            ChapterPracticeScope(sampleId, sample.chapters.take(2).map { it.id }.toSet())
+        ).size)
+    }
+
     @Test fun batchAppliesOnlyUntouchedCandidatesAndUndoKeepsManualEdits() {
         val bank = seedBank()
         val first = bank.questions[0]

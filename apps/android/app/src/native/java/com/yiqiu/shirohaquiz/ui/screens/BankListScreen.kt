@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.Edit
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yiqiu.shirohaquiz.R
+import com.yiqiu.shirohaquiz.BuildConfig
 import com.yiqiu.shirohaquiz.importer.model.QuestionType
 import com.yiqiu.shirohaquiz.state.DEFAULT_BANK_GROUP_NAME
 import com.yiqiu.shirohaquiz.state.QuizBank
@@ -53,6 +55,7 @@ import com.yiqiu.shirohaquiz.state.QuizRepository
 import com.yiqiu.shirohaquiz.ui.components.ActionPillButton
 import com.yiqiu.shirohaquiz.ui.components.GlassCard
 import com.yiqiu.shirohaquiz.ui.components.IllustrationHeroCard
+import com.yiqiu.shirohaquiz.ui.components.NoticeCard
 import com.yiqiu.shirohaquiz.ui.components.ShirohaDangerConfirmDialog
 import com.yiqiu.shirohaquiz.ui.components.ShirohaHeader
 import com.yiqiu.shirohaquiz.ui.components.StatusChip
@@ -79,6 +82,7 @@ fun BankListScreen(
     var moveGroupText by remember { mutableStateOf(DEFAULT_BANK_GROUP_NAME) }
     var deleteTarget by remember { mutableStateOf<QuizBank?>(null) }
     var collapsedGroups by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    var sampleLoadFailed by remember { mutableStateOf(false) }
 
     if (editTarget != null) {
         AlertDialog(
@@ -188,6 +192,20 @@ fun BankListScreen(
             modifier = Modifier.height(ShirohaDimens.HeroCardHeight),
             imageSize = ShirohaDimens.HeroImageSize
         )
+
+        if (BuildConfig.PRACTICE_SAMPLE_ENABLED) {
+            ActionPillButton(
+                icon = Icons.Rounded.AutoStories,
+                text = "载入章节练习示例",
+                primary = false,
+                onClick = {
+                    val bankId = QuizRepository.loadChapterPracticeSample(context)
+                    sampleLoadFailed = bankId == null
+                    bankId?.let(onOpenBankDetail)
+                }
+            )
+            if (sampleLoadFailed) NoticeCard("未能保存章节练习示例。", warning = true)
+        }
 
         GlassCard(contentPadding = 16.dp) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

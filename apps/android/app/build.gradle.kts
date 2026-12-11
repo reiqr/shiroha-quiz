@@ -39,6 +39,7 @@ android {
             versionCode = if (latexComparison != null) 222 else 221
             buildConfigField("boolean", "MATH_RENDERING_ENABLED", (latexSource != "lite").toString())
             buildConfigField("boolean", "LATEX_COMPARISON_ENABLED", (latexComparison != null).toString())
+            buildConfigField("boolean", "PRACTICE_SAMPLE_ENABLED", (providers.gradleProperty("practiceTrial").orNull == "true").toString())
             versionName = when {
                 latexComparison != null -> "0.9.19-$latexComparison-test-builtin"
                 noRatex -> "0.9.19-lite"

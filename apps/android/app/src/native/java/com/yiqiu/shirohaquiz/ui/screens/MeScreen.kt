@@ -784,10 +784,6 @@ fun PracticePreferenceScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    var showDefaultBatchSizeDialog by remember { mutableStateOf(false) }
-    var defaultBatchSizeText by remember(QuizRepository.preferredPracticeBatchCustomSize) {
-        mutableStateOf(QuizRepository.preferredPracticeBatchCustomSize.coerceAtLeast(1).toString())
-    }
 
     Column(
         modifier = Modifier
@@ -798,7 +794,7 @@ fun PracticePreferenceScreen(
         ShirohaHeader(
             kicker = "Practice",
             title = "刷题偏好",
-            subtitle = "分别管理综合交互、练习方式与考试体验。"
+            subtitle = "调整练习、考试和读屏偏好。"
         )
 
         GlassCard {
@@ -812,14 +808,14 @@ fun PracticePreferenceScreen(
             Spacer(Modifier.height(12.dp))
             PreferenceSwitchRow(
                 title = "启用滑动切题",
-                desc = "练习和考试中左滑下一题，右滑上一题。",
+                desc = "左滑下一题，右滑上一题。",
                 checked = QuizRepository.swipeNavigationEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setSwipeNavigationEnabled(context, enabled) }
             )
             Spacer(Modifier.height(12.dp))
             PreferenceSwitchRow(
                 title = "读屏辅助优化",
-                desc = "为 TalkBack 等屏幕阅读器优化选项状态、答题结果和切题提示。",
+                desc = "优化选项状态、答题结果和切题播报。",
                 checked = QuizRepository.screenReaderAssistEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setScreenReaderAssistEnabled(context, enabled) }
             )
@@ -827,7 +823,7 @@ fun PracticePreferenceScreen(
 
         GlassCard {
             Text(
-                text = "练习方式",
+                text = "练习偏好",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -836,153 +832,16 @@ fun PracticePreferenceScreen(
             Spacer(Modifier.height(12.dp))
             PreferenceSwitchRow(
                 title = "记住上次练习设置",
-                desc = "恢复上次题量、题型、组题和答题方式。",
+                desc = "恢复题量、题型和抽题方式。",
                 checked = QuizRepository.rememberPracticeSettingsEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setRememberPracticeSettingsEnabled(context, enabled) }
             )
             Spacer(Modifier.height(12.dp))
             PreferenceSwitchRow(
-                title = "随机练习优先未做题",
-                desc = "随机组题时优先抽取尚未练习过的题；数量不足时再从已做题中随机补足。",
-                checked = QuizRepository.practicePreferUnseenEnabled,
-                onCheckedChange = { enabled -> QuizRepository.setPracticePreferUnseenEnabled(context, enabled) }
-            )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
-                title = "练习页答题方式切换",
-                desc = "练习页显示答题方式和每组题数设置。",
-                checked = QuizRepository.practiceInlineAnswerSettingsEnabled,
-                onCheckedChange = { enabled -> QuizRepository.setPracticeInlineAnswerSettingsEnabled(context, enabled) }
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = "默认答题方式",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ActionPillButton(
-                    icon = Icons.Rounded.AutoStories,
-                    text = "即时反馈",
-                    primary = QuizRepository.preferredPracticeMode == QuizRepository.PRACTICE_MODE_INSTANT,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp),
-                    fillWidthContent = true,
-                    onClick = { QuizRepository.setPreferredPracticeMode(context, QuizRepository.PRACTICE_MODE_INSTANT) }
-                )
-                ActionPillButton(
-                    icon = Icons.Rounded.Description,
-                    text = "批量做题",
-                    primary = QuizRepository.preferredPracticeMode == QuizRepository.PRACTICE_MODE_BATCH,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp),
-                    fillWidthContent = true,
-                    onClick = { QuizRepository.setPreferredPracticeMode(context, QuizRepository.PRACTICE_MODE_BATCH) }
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = "默认每组题数",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ActionPillButton(
-                    icon = Icons.Rounded.AutoStories,
-                    text = "10题",
-                    primary = QuizRepository.preferredPracticeBatchSizeMode == "10",
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp),
-                    fillWidthContent = true,
-                    onClick = { QuizRepository.setPreferredPracticeBatchSize(context, "10") }
-                )
-                ActionPillButton(
-                    icon = Icons.Rounded.Description,
-                    text = "20题",
-                    primary = QuizRepository.preferredPracticeBatchSizeMode == "20",
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp),
-                    fillWidthContent = true,
-                    onClick = { QuizRepository.setPreferredPracticeBatchSize(context, "20") }
-                )
-                ActionPillButton(
-                    icon = Icons.Rounded.Settings,
-                    text = "自定义",
-                    primary = QuizRepository.preferredPracticeBatchSizeMode == "custom",
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp),
-                    fillWidthContent = true,
-                    onClick = {
-                        defaultBatchSizeText = QuizRepository.preferredPracticeBatchCustomSize.coerceAtLeast(1).toString()
-                        showDefaultBatchSizeDialog = true
-                    }
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "每组统一提交。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
                 title = "练习打乱选项",
-                desc = "只打乱选项内容，字母和原始答案不变。",
+                desc = "随机排列选项，按原答案判分。",
                 checked = QuizRepository.practiceOptionShuffleEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setPracticeOptionShuffleEnabled(context, enabled) }
-            )
-        }
-
-        GlassCard {
-            Text(
-                text = "练习交互",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
-                title = "选择后立即判题",
-                desc = "仅即时练习：单选、判断选后立即判题。",
-                checked = QuizRepository.practiceAutoSubmitEnabled,
-                onCheckedChange = { enabled -> QuizRepository.setPracticeAutoSubmitEnabled(context, enabled) }
-            )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
-                title = "答对后自动下一题",
-                desc = "即时练习答对自动切题，答错停留。",
-                checked = QuizRepository.practiceAutoNextEnabled,
-                onCheckedChange = { enabled -> QuizRepository.setPracticeAutoNextEnabled(context, enabled) }
-            )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
-                title = "批量做题自动切题",
-                desc = "单选、判断选后进入本组下一题，不判题、不提交。",
-                checked = QuizRepository.practiceBatchAutoNextEnabled,
-                onCheckedChange = { enabled -> QuizRepository.setPracticeBatchAutoNextEnabled(context, enabled) }
-            )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
-                title = "限制练习下一题",
-                desc = "提交答案或查看解析后才能切题。",
-                checked = QuizRepository.practiceNextRequiresResult,
-                onCheckedChange = { enabled -> QuizRepository.setPracticeNextRequiresResult(context, enabled) }
             )
         }
 
@@ -996,29 +855,22 @@ fun PracticePreferenceScreen(
             )
             Spacer(Modifier.height(12.dp))
             PreferenceSwitchRow(
-                title = "背题模式",
-                desc = "直接显示答案与解析，不提交、不计成绩或错题。",
-                checked = QuizRepository.practiceReciteModeEnabled,
-                onCheckedChange = { enabled -> QuizRepository.setPracticeReciteModeEnabled(context, enabled) }
-            )
-            Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
                 title = "斩题功能",
-                desc = "显示斩题按钮，将已掌握题移出后续练习。",
+                desc = "可将已掌握的题移出练习。",
                 checked = QuizRepository.practiceSlashEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setPracticeSlashEnabled(context, enabled) }
             )
             Spacer(Modifier.height(12.dp))
             PreferenceSwitchRow(
                 title = "题目快速编辑",
-                desc = "练习时可直接编辑当前题目。",
+                desc = "练习中可编辑当前题。",
                 checked = QuizRepository.practiceQuickEditEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setPracticeQuickEditEnabled(context, enabled) }
             )
             Spacer(Modifier.height(12.dp))
             PreferenceSwitchRow(
                 title = "无答案题使用 AI 临时参考",
-                desc = "练习题缺少题库答案时，提交后临时请求 AI 作为本次判题参考；不会写回题库。请求可能耗时并消耗接口额度。",
+                desc = "缺少答案时，AI 仅为本次判题提供参考。请求可能消耗接口额度。",
                 checked = QuizRepository.aiMissingAnswerReferenceEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setAiMissingAnswerReferenceEnabled(context, enabled) }
             )
@@ -1035,21 +887,21 @@ fun PracticePreferenceScreen(
             Spacer(Modifier.height(12.dp))
             PreferenceSwitchRow(
                 title = "记住上次考试设置",
-                desc = "恢复上次题量、时长和组题方式。",
+                desc = "恢复上次题量、时长和组题。",
                 checked = QuizRepository.rememberExamSettingsEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setRememberExamSettingsEnabled(context, enabled) }
             )
             Spacer(Modifier.height(12.dp))
             PreferenceSwitchRow(
                 title = "考试打乱选项",
-                desc = "只打乱选项内容，字母、答案和记录不变。",
+                desc = "随机排列选项，按原答案判分。",
                 checked = QuizRepository.examOptionShuffleEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setExamOptionShuffleEnabled(context, enabled) }
             )
             Spacer(Modifier.height(12.dp))
             PreferenceSwitchRow(
                 title = "考试自动切题",
-                desc = "单选、判断选后进入下一题；最后一题不会自动交卷。",
+                desc = "单选、判断选后切题，交卷需手动。",
                 checked = QuizRepository.examAutoNextEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setExamAutoNextEnabled(context, enabled) }
             )
@@ -1058,37 +910,6 @@ fun PracticePreferenceScreen(
         BackToSettingsButton(onBack = onBack)
     }
 
-    if (showDefaultBatchSizeDialog) {
-        AlertDialog(
-            onDismissRequest = { showDefaultBatchSizeDialog = false },
-            title = { Text("自定义默认每组题数") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "请输入批量做题默认每组题数。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = defaultBatchSizeText,
-                        onValueChange = { value -> defaultBatchSizeText = value.filter { it.isDigit() }.take(3) },
-                        singleLine = true,
-                        label = { Text("每组题数") }
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val count = defaultBatchSizeText.toIntOrNull()?.coerceAtLeast(1) ?: 10
-                        QuizRepository.setPreferredPracticeBatchSize(context, "custom", count)
-                        showDefaultBatchSizeDialog = false
-                    }
-                ) { Text("保存") }
-            },
-            dismissButton = { TextButton(onClick = { showDefaultBatchSizeDialog = false }) { Text("取消") } }
-        )
-    }
 }
 
 

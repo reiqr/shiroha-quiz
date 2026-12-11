@@ -194,7 +194,6 @@ object QuizRepository {
     private const val KEY_PRACTICE_AUTO_SUBMIT_ENABLED = "practice_auto_submit_enabled"
     private const val KEY_PRACTICE_AUTO_NEXT_ENABLED = "practice_auto_next_enabled"
     private const val KEY_PRACTICE_BATCH_AUTO_NEXT_ENABLED = "practice_batch_auto_next_enabled"
-    private const val KEY_PRACTICE_INLINE_ANSWER_SETTINGS_ENABLED = "practice_inline_answer_settings_enabled"
     private const val KEY_PRACTICE_RECITE_MODE_ENABLED = "practice_recite_mode_enabled"
     private const val KEY_PRACTICE_SLASH_ENABLED = "practice_slash_enabled"
     private const val KEY_PRACTICE_QUICK_EDIT_ENABLED = "practice_quick_edit_enabled"
@@ -276,6 +275,8 @@ object QuizRepository {
         private set
     var practiceMode by mutableStateOf(PRACTICE_MODE_INSTANT)
         private set
+    var practiceSessionReciteMode by mutableStateOf(false)
+        private set
     var practiceBatchSubmitted by mutableStateOf(false)
         private set
     var practiceBatchGroupSize by mutableStateOf(10)
@@ -294,8 +295,6 @@ object QuizRepository {
     var practiceAutoNextEnabled by mutableStateOf(false)
         private set
     var practiceBatchAutoNextEnabled by mutableStateOf(false)
-        private set
-    var practiceInlineAnswerSettingsEnabled by mutableStateOf(true)
         private set
     var practiceReciteModeEnabled by mutableStateOf(false)
         private set
@@ -363,7 +362,7 @@ object QuizRepository {
         private set
     var cardAnimationEnabled by mutableStateOf(true)
         private set
-    var shirohaModeEnabled by mutableStateOf(false)
+    var shirohaModeEnabled by mutableStateOf(true)
         private set
     var tabletSideNavigationEnabled by mutableStateOf(false)
         private set
@@ -542,7 +541,6 @@ object QuizRepository {
         practiceAutoSubmitEnabled = prefs.getBoolean(KEY_PRACTICE_AUTO_SUBMIT_ENABLED, true)
         practiceAutoNextEnabled = prefs.getBoolean(KEY_PRACTICE_AUTO_NEXT_ENABLED, false)
         practiceBatchAutoNextEnabled = prefs.getBoolean(KEY_PRACTICE_BATCH_AUTO_NEXT_ENABLED, false)
-        practiceInlineAnswerSettingsEnabled = prefs.getBoolean(KEY_PRACTICE_INLINE_ANSWER_SETTINGS_ENABLED, true)
         practiceReciteModeEnabled = prefs.getBoolean(KEY_PRACTICE_RECITE_MODE_ENABLED, false)
         practiceSlashEnabled = prefs.getBoolean(KEY_PRACTICE_SLASH_ENABLED, false)
         practiceQuickEditEnabled = prefs.getBoolean(KEY_PRACTICE_QUICK_EDIT_ENABLED, false)
@@ -608,7 +606,7 @@ object QuizRepository {
         startupSplashEnabled = prefs.getBoolean(KEY_STARTUP_SPLASH_ENABLED, true)
         darkThemeEnabled = prefs.getBoolean(KEY_DARK_THEME_ENABLED, false)
         cardAnimationEnabled = prefs.getBoolean(KEY_CARD_ANIMATION_ENABLED, true)
-        shirohaModeEnabled = prefs.getBoolean(KEY_SHIROHA_MODE_ENABLED, false)
+        shirohaModeEnabled = prefs.getBoolean(KEY_SHIROHA_MODE_ENABLED, true)
         tabletSideNavigationEnabled = prefs.getBoolean(KEY_TABLET_SIDE_NAVIGATION_ENABLED, false)
         phoneInkAnnotationsEnabled = prefs.getBoolean(KEY_PHONE_INK_ANNOTATIONS_ENABLED, false)
         questionFontSizeMode = normalizeReadingSizeMode(prefs.getString(KEY_QUESTION_FONT_SIZE_MODE, "standard"))
@@ -655,6 +653,15 @@ object QuizRepository {
                 .putInt(KEY_QUESTION_ID_INTEGRITY_MIGRATION_VERSION, QUESTION_ID_INTEGRITY_MIGRATION_VERSION)
                 .apply()
         }
+    }
+
+    fun loadChapterPracticeSample(context: Context): String? {
+        val bank = chapterPracticeSampleBank()
+        if (banks.any { it.id == bank.id }) return bank.id
+        val namedBank = bank.copy(name = uniqueBankNameInGroup(bank.name, bank.groupName))
+        if (!commitBankValues(context, mapOf(KEY_BANKS to banksToJson(banks.toList() + namedBank)))) return null
+        banks.add(namedBank)
+        return namedBank.id
     }
 
     fun importBank(
@@ -1301,12 +1308,13 @@ object QuizRepository {
         practiceMode: String = PRACTICE_MODE_INSTANT,
         batchGroupSize: Int = preferredPracticeBatchGroupSize(),
         chapter: ChapterPracticeScope? = null,
-        sourceLabel: String = currentPracticeScopeLabel()
+        sourceLabel: String = currentPracticeScopeLabel(),
+        reciteMode: Boolean = practiceReciteModeEnabled
     ): Boolean {
         val source = sequentialPracticeSource(null, allowedTypes, chapter)
         if (source.isEmpty()) return false
         val progressKey = chapter?.progressKey ?: sequentialProgressKey(null)
-        val useReciteProgress = practiceReciteModeEnabled
+        val useReciteProgress = reciteMode
         val startIndex = resolveSequentialPracticeStartIndex(
             progressKey = progressKey,
             sourceSize = source.size,
@@ -1326,7 +1334,8 @@ object QuizRepository {
             practiceMode = practiceMode,
             batchGroupSize = batchGroupSize.coerceIn(1, selectedSources.size),
             sessionScopeType = practiceScopeType,
-            sessionScopeName = sourceLabel
+            sessionScopeName = sourceLabel,
+            reciteMode = reciteMode
         )
         if (started) {
             val nextIndex = startIndex + selectedSources.size
@@ -1390,7 +1399,8 @@ object QuizRepository {
         sourceBankIds: Map<String, String>? = null,
         sourceItems: List<PracticeQuestionSource>? = null,
         sessionScopeType: String? = null,
-        sessionScopeName: String? = null
+        sessionScopeName: String? = null,
+        reciteMode: Boolean = false
     ): Boolean {
         val selectedTypes = allowedTypes.ifEmpty { objectiveQuestionTypes() }
         val fallbackBank = activeBank()
@@ -1431,7 +1441,8 @@ object QuizRepository {
         practiceIndex = 0
         selectedAnswer = emptyList()
         practiceLastResult = null
-        this.practiceMode = normalizePracticeMode(practiceMode)
+        practiceSessionReciteMode = reciteMode
+        this.practiceMode = if (reciteMode) PRACTICE_MODE_INSTANT else normalizePracticeMode(practiceMode)
         practiceBatchSubmitted = false
         practiceBatchGroupSize = batchGroupSize.coerceIn(1, count)
         practiceBatchGroupStartIndex = 0
@@ -1741,6 +1752,7 @@ object QuizRepository {
             selectedAnswer = emptyList()
             practiceLastResult = null
             practiceMode = PRACTICE_MODE_INSTANT
+            practiceSessionReciteMode = false
             practiceBatchSubmitted = false
             practiceBatchGroupSize = 10
             practiceBatchGroupStartIndex = 0
@@ -2058,12 +2070,6 @@ object QuizRepository {
         persist()
     }
 
-    fun setPracticeInlineAnswerSettingsEnabled(context: Context, enabled: Boolean) {
-        appContext = context.applicationContext
-        practiceInlineAnswerSettingsEnabled = enabled
-        persist()
-    }
-
     fun setPracticeReciteModeEnabled(context: Context, enabled: Boolean) {
         appContext = context.applicationContext
         practiceReciteModeEnabled = enabled
@@ -2169,6 +2175,7 @@ object QuizRepository {
 
     fun setPreferredPracticeMode(context: Context, mode: String) {
         appContext = context.applicationContext
+        practiceReciteModeEnabled = false
         preferredPracticeMode = normalizePracticeMode(mode)
         persist()
     }
@@ -4844,6 +4851,7 @@ object QuizRepository {
         selectedAnswer = emptyList()
         practiceLastResult = null
         practiceMode = PRACTICE_MODE_INSTANT
+        practiceSessionReciteMode = false
         practiceBatchSubmitted = false
         practiceBatchGroupSize = 10
         practiceBatchGroupStartIndex = 0
@@ -5834,7 +5842,6 @@ object QuizRepository {
             .putBoolean(KEY_PRACTICE_AUTO_SUBMIT_ENABLED, practiceAutoSubmitEnabled)
             .putBoolean(KEY_PRACTICE_AUTO_NEXT_ENABLED, practiceAutoNextEnabled)
             .putBoolean(KEY_PRACTICE_BATCH_AUTO_NEXT_ENABLED, practiceBatchAutoNextEnabled)
-            .putBoolean(KEY_PRACTICE_INLINE_ANSWER_SETTINGS_ENABLED, practiceInlineAnswerSettingsEnabled)
             .putBoolean(KEY_PRACTICE_RECITE_MODE_ENABLED, practiceReciteModeEnabled)
             .putBoolean(KEY_PRACTICE_SLASH_ENABLED, practiceSlashEnabled)
             .putBoolean(KEY_PRACTICE_QUICK_EDIT_ENABLED, practiceQuickEditEnabled)

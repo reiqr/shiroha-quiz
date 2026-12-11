@@ -22,6 +22,7 @@ import com.yiqiu.shirohaquiz.state.BankChapter
 import com.yiqiu.shirohaquiz.state.ChapterPracticeScope
 import com.yiqiu.shirohaquiz.state.QuizBank
 import com.yiqiu.shirohaquiz.state.QuizRepository
+import com.yiqiu.shirohaquiz.ui.app.ShirohaAppShell
 import com.yiqiu.shirohaquiz.ui.screens.PracticeScreen
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaQuizTheme
 import kotlinx.coroutines.CoroutineScope
@@ -40,24 +41,58 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "mdpi")
 class PracticeSetupLayoutTest {
-    @Test fun sequentialBatchChapterFitsTallPhoneContentArea() {
+    @Test fun chapterPracticeCoreActionsAreVisibleInsideFullTwentyByNineAppShell() {
         assertChapterSetupFits(
-            QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
-            QuizRepository.PRACTICE_MODE_BATCH,
-            listOf("起点", "每组", "选后自动切题")
+            chapter = true,
+            orderMode = QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
+            practiceMode = QuizRepository.PRACTICE_MODE_INSTANT,
+            height = 873,
+            useAppShell = true
         )
     }
 
-    @Test fun randomInstantChapterFitsWithIllustrationAndBothSwitches() {
+    @Test fun chapterInstantSettingsCollapseOnlyWhenAvailableHeightIsInsufficient() {
+        val order = QuizRepository.PRACTICE_ORDER_SEQUENTIAL
+        val mode = QuizRepository.PRACTICE_MODE_INSTANT
+        assertChapterSetupFits(true, order, mode, height = 732, expectedShortcut = true)
+        assertChapterSetupFits(true, order, mode, height = 1050, expectedShortcut = false)
+    }
+
+    @Test fun importMeasuresBottomGapFromOuterEditorCard() {
         assertChapterSetupFits(
-            QuizRepository.PRACTICE_ORDER_RANDOM,
-            QuizRepository.PRACTICE_MODE_INSTANT,
-            listOf("优先未做题", "选后立即判题", "答对后自动下一题")
+            chapter = false,
+            orderMode = QuizRepository.PRACTICE_ORDER_RANDOM,
+            practiceMode = QuizRepository.PRACTICE_MODE_INSTANT,
+            height = 873,
+            useAppShell = true,
+            openImport = true
         )
+    }
+
+    @Test fun allPracticeSetupCombinationsKeepCoreControlsVisibleAndMeasureOverflow() {
+        val heights = mutableMapOf<String, Pair<Int, Float>>()
+        for (chapter in listOf(false, true)) {
+            for (order in listOf(QuizRepository.PRACTICE_ORDER_RANDOM, QuizRepository.PRACTICE_ORDER_SEQUENTIAL)) {
+                for (mode in listOf(QuizRepository.PRACTICE_MODE_INSTANT, QuizRepository.PRACTICE_MODE_BATCH, "recite")) {
+                    heights["chapter=$chapter/$order/$mode"] = assertChapterSetupFits(chapter, order, mode)
+                }
+            }
+        }
+        println("Practice setup card height and scroll range (dp): $heights")
+        assertTrue(heights.getValue("chapter=false/random/recite").first <=
+            heights.getValue("chapter=false/random/${QuizRepository.PRACTICE_MODE_INSTANT}").first)
     }
 
     @OptIn(ExperimentalComposeUiApi::class)
-    private fun assertChapterSetupFits(orderMode: String, practiceMode: String, modeLabels: List<String>) {
+    private fun assertChapterSetupFits(
+        chapter: Boolean,
+        orderMode: String,
+        practiceMode: String,
+        height: Int = 732,
+        expectedShortcut: Boolean? = null,
+        useAppShell: Boolean = false,
+        openImport: Boolean = false
+    ): Pair<Int, Float> {
         QuizRepository.resetForTesting()
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val composeView = ComposeView(controller.get())
@@ -71,31 +106,31 @@ class PracticeSetupLayoutTest {
             QuizRepository.banks += QuizBank(
                 id = "bank",
                 name = "高等数学练习题库",
-                chapters = listOf(BankChapter("chapter", "第二章 极限与连续")),
+                chapters = if (chapter) listOf(BankChapter("chapter", "第二章 极限与连续")) else emptyList(),
                 questions = QuestionType.entries.map {
-                    Question(type = it, question = "测试题", chapterId = "chapter")
+                    Question(type = it, question = "测试题", chapterId = if (chapter) "chapter" else "")
                 }
             )
             QuizRepository.activeBankId = "bank"
             val context = controller.get()
             QuizRepository.setPracticeBankScope(context, "bank")
             QuizRepository.setRememberPracticeSettingsEnabled(context, true)
-            QuizRepository.rememberPracticeSettings(context, orderMode = orderMode, practiceMode = practiceMode)
-            QuizRepository.setPracticeInlineAnswerSettingsEnabled(context, true)
-            QuizRepository.setPracticeReciteModeEnabled(context, false)
+            QuizRepository.rememberPracticeSettings(context, orderMode = orderMode)
+            QuizRepository.setPreferredPracticeMode(context, practiceMode)
+            QuizRepository.setPracticeReciteModeEnabled(context, practiceMode == "recite")
             QuizRepository.setShirohaModeEnabled(context, true)
+            QuizRepository.setCardAnimationEnabled(context, false)
             QuizRepository.setPracticeBatchAutoNextEnabled(context, false)
             composeView.setParentCompositionContext(recomposer)
             controller.get().setContentView(composeView)
             composeView.setContent {
-                ShirohaQuizTheme(darkTheme = true) {
-                    Box { PracticeScreen(chapterSelection = ChapterPracticeScope("bank", "chapter")) }
+                ShirohaQuizTheme(darkTheme = !useAppShell) {
+                    if (useAppShell) ShirohaAppShell()
+                    else Box { PracticeScreen(chapterSelection = if (chapter) ChapterPracticeScope("bank", "chapter") else null) }
                 }
             }
-            // App content area after status and navigation bars on a tall portrait window.
             val width = 393
-            val height = 732
-            repeat(5) {
+            fun frame() {
                 looper.idleFor(Duration.ofMillis(16))
                 Snapshot.sendApplyNotifications()
                 dispatcher.scheduler.runCurrent()
@@ -107,17 +142,58 @@ class PracticeSetupLayoutTest {
                 composeView.layout(0, 0, width, height)
                 root(composeView)?.measureAndLayoutForTest()
             }
-            val semantics = requireNotNull(root(composeView)).semanticsOwner.rootSemanticsNode
             fun nodes(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::nodes)
-            val all = nodes(semantics)
+            fun currentNodes() = nodes(requireNotNull(root(composeView)).semanticsOwner.rootSemanticsNode)
+            repeat(5) { frame() }
+            if (useAppShell) {
+                val tabTitle = if (openImport) "导入" else "练习"
+                val practiceTab = currentNodes().first {
+                    it.config.getOrNull(SemanticsProperties.Text).orEmpty().any { text -> text.text == tabTitle } &&
+                        it.config.getOrNull(SemanticsActions.OnClick) != null
+                }
+                assertTrue(practiceTab.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() == true)
+                repeat(25) { frame() }
+            }
+            val all = currentNodes().filter { it.layoutInfo.isPlaced }
+            if (openImport) {
+                val viewport = all.single { it.config.getOrNull(SemanticsProperties.TestTag) == "import_viewport" }
+                val card = all.single { it.config.getOrNull(SemanticsProperties.TestTag) == "import_editor_card" }
+                val scroll = all.mapNotNull { it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) }.single()
+                val gap = viewport.positionInRoot.y + viewport.size.height + scroll.maxValue() - card.positionInRoot.y - card.size.height
+                assertEquals("导入页整张末卡底距", 24f, gap, 1f)
+                return card.size.height to scroll.maxValue()
+            }
             val scroll = all.mapNotNull { it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) }.single()
-            assertEquals(0f, scroll.maxValue(), 0f)
+            val card = all.single { it.config.getOrNull(SemanticsProperties.TestTag) == "practice_setup_panel" }
+            val scrollable = scroll.maxValue()
+            val viewport = all.single { it.config.getOrNull(SemanticsProperties.TestTag) == "practice_viewport" }
+            val gap = viewport.positionInRoot.y + viewport.size.height + scrollable - card.positionInRoot.y - card.size.height
+            assertEquals("练习整张末卡底距", 24f, gap, 1f)
+            fun labels(node: SemanticsNode) =
+                node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+                    node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
             val visible = all.filter { it.boundsInRoot.height > 0f && it.boundsInRoot.bottom <= height }
-                .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }
-                .map { it.text }
+                .flatMap(::labels)
+            val reachable = all.filter { it.size.height > 0 && it.positionInRoot.y + it.size.height <= height + scrollable }
+                .flatMap(::labels)
+            expectedShortcut?.let {
+                assertEquals("刷题设置入口与可用高度不匹配：$reachable", it, "刷题设置" in reachable)
+                assertEquals(!it, "提交后才能切到下一题" in reachable)
+            }
+            val modeLabels = when (practiceMode) {
+                "recite" -> listOf("本轮不计成绩")
+                QuizRepository.PRACTICE_MODE_BATCH -> listOf("每组", "选后自动切题")
+                else -> if ("刷题设置" in reachable) listOf("刷题设置")
+                    else listOf("选后立即判题", "答对后自动下一题", "提交后才能切到下一题")
+            }
+            val orderLabel = if (orderMode == QuizRepository.PRACTICE_ORDER_RANDOM) "优先未做题" else "继续上次"
+            val chapterLabels = if (chapter) listOf("章节范围", if (useAppShell) "全部章节" else "第二章 极限与连续") else emptyList()
             for (label in listOf("切换考试", "开始练习", "顺序刷题", "随机抽题", "即时反馈", "批量做题", "背题",
-                "题型", "题量", "章节范围", "第二章 极限与连续") + modeLabels) {
+                "题型", "题量", "记录结果") + chapterLabels) {
                 assertTrue("缺少可见入口：$label，实际文案：$visible", visible.any { label in it })
+            }
+            for (label in modeLabels + orderLabel) {
+                assertTrue("无法到达 $label，实际文案：$reachable", reachable.any { label in it })
             }
             if (practiceMode == QuizRepository.PRACTICE_MODE_BATCH) {
                 assertTrue("批量做题不展示即时判题开关", visible.none { "选后立即判题" in it })
@@ -128,6 +204,7 @@ class PracticeSetupLayoutTest {
                 assertTrue(autoNextSwitch.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() == true)
                 assertTrue(QuizRepository.practiceBatchAutoNextEnabled)
             }
+            return card.size.height to scrollable
         } finally {
             composeView.disposeComposition()
             recomposer.cancel()

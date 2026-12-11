@@ -88,6 +88,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -936,7 +937,8 @@ internal fun ImportScreen(
     val importScrollState = rememberScrollState()
     var importViewportHeightPx by remember { mutableIntStateOf(0) }
     var importTopContentHeightPx by remember { mutableIntStateOf(0) }
-    var importEditorHeaderHeightPx by remember { mutableIntStateOf(0) }
+    var importEditorCardHeightPx by remember { mutableIntStateOf(0) }
+    var importEditorFieldHeightPx by remember { mutableIntStateOf(0) }
     val importLayoutDensity = LocalDensity.current
     val isAiBatchActive = aiBatchState?.status == AiImportBatchStatus.RUNNING ||
         aiBatchState?.status == AiImportBatchStatus.STOPPING
@@ -949,17 +951,14 @@ internal fun ImportScreen(
         useAdaptiveInitialEditorHeight &&
         importViewportHeightPx > 0 &&
         importTopContentHeightPx > 0 &&
-        importEditorHeaderHeightPx > 0
+        importEditorCardHeightPx > 0 &&
+        importEditorFieldHeightPx > 0
     ) {
         with(importLayoutDensity) {
-            (importViewportHeightPx - importTopContentHeightPx - importEditorHeaderHeightPx).toDp()
-                .minus(ShirohaSpacing.Sm)
-                .minus(ShirohaSpacing.Xxl)
-                .minus(ShirohaSpacing.Lg)
-                .minus(ShirohaSpacing.Xl)
-                .minus(ShirohaSpacing.Xl)
-                .minus(12.dp)
-                .coerceAtLeast(104.dp)
+            val targetCardHeight = importViewportHeightPx - importTopContentHeightPx -
+                ShirohaSpacing.Sm.roundToPx() - ShirohaSpacing.Xxl.roundToPx() - ShirohaSpacing.Lg.roundToPx()
+            val cardOutsideField = importEditorCardHeightPx - importEditorFieldHeightPx
+            (targetCardHeight - cardOutsideField).coerceAtLeast(104.dp.roundToPx()).toDp()
         }
     } else {
         104.dp
@@ -968,6 +967,7 @@ internal fun ImportScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .testTag("import_viewport")
             .onSizeChanged { importViewportHeightPx = it.height }
             .verticalScroll(importScrollState)
             .padding(
@@ -1143,7 +1143,7 @@ internal fun ImportScreen(
                 )
             }
         } else {
-            GlassCard {
+            GlassCard(modifier = Modifier.testTag("import_editor_card").onSizeChanged { importEditorCardHeightPx = it.height }) {
                 val hasRawText = rawText.isNotBlank()
                 val hasSelectedFile = selectedFileName != "未选择文件"
                 val rawTextTitle = when {
@@ -1159,9 +1159,7 @@ internal fun ImportScreen(
                 val rawTextActionButtonWidth = 128.dp
                 val rawTextActionButtonHeight = ShirohaDimens.ActionButtonMinHeight
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onSizeChanged { importEditorHeaderHeightPx = it.height },
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -1213,6 +1211,7 @@ internal fun ImportScreen(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .onSizeChanged { importEditorFieldHeightPx = it.height }
                             .height(
                                 when {
                                     useDualImport -> 160.dp
