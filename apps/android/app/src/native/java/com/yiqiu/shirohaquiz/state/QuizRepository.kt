@@ -1300,6 +1300,33 @@ object QuizRepository {
         return (startIndex + 1) to (endIndex + 1)
     }
 
+    fun startRandomPracticeRangeSession(
+        range: IntRange,
+        allowedTypes: Set<QuestionType>,
+        practiceMode: String = PRACTICE_MODE_INSTANT,
+        batchGroupSize: Int = preferredPracticeBatchGroupSize(),
+        chapter: ChapterPracticeScope? = null,
+        sourceLabel: String = currentPracticeScopeLabel(),
+        reciteMode: Boolean = practiceReciteModeEnabled
+    ): Boolean {
+        // Match the 1-based order used by sequential practice after scope and type filtering.
+        val source = sequentialPracticeSource(null, allowedTypes, chapter)
+        if (range.isEmpty() || range.first < 1 || range.last > source.size) return false
+        val candidates = source.subList(range.first - 1, range.last)
+        return startPracticeSession(
+            questionCount = candidates.size,
+            allowedTypes = allowedTypes,
+            sourceItems = candidates,
+            sourceLabel = sourceLabel,
+            randomize = true,
+            practiceMode = practiceMode,
+            batchGroupSize = batchGroupSize.coerceIn(1, candidates.size),
+            sessionScopeType = practiceScopeType,
+            sessionScopeName = sourceLabel,
+            reciteMode = reciteMode
+        )
+    }
+
     fun startSequentialPracticeSession(
         questionCount: Int,
         allowedTypes: Set<QuestionType>,

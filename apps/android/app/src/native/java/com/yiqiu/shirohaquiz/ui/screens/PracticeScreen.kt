@@ -226,6 +226,7 @@ fun PracticeScreen(
             }
         )
     }
+    var randomRangeText by rememberSaveable(practiceScopeKey, settingsRoundKey) { mutableStateOf<String?>(null) }
     var sequentialStartMode by rememberSaveable(practiceScopeKey) {
         mutableStateOf(QuizRepository.SEQUENTIAL_START_LAST)
     }
@@ -288,21 +289,39 @@ fun PracticeScreen(
         val range = if (start == end) "本次范围：第 ${start} 题" else "本次范围：第 ${start} - ${end} 题"
         if (setupReciteMode) "背题进度：第 ${sequentialProgressStartNumber} 题 · $range" else range
     }
-    val effectiveQuestionCount = if (practiceOrderMode == QuizRepository.PRACTICE_ORDER_SEQUENTIAL) {
-        sequentialRangePreview?.let { (start, end) -> end - start + 1 } ?: 0
-    } else selectedQuestionCount.takeIf { selectedAvailable > 0 } ?: 0
+    val activeRandomRangeText = randomRangeText.takeIf { practiceOrderMode == QuizRepository.PRACTICE_ORDER_RANDOM }
+    val activeRandomRange = activeRandomRangeText?.let { parsePracticeQuestionRange(it, selectedAvailable) }
+    val effectiveQuestionCount = when {
+        practiceOrderMode == QuizRepository.PRACTICE_ORDER_SEQUENTIAL ->
+            sequentialRangePreview?.let { (start, end) -> end - start + 1 } ?: 0
+        activeRandomRangeText != null -> activeRandomRange?.let { it.last - it.first + 1 } ?: 0
+        else -> selectedQuestionCount.takeIf { selectedAvailable > 0 } ?: 0
+    }
     val configuredQuestionCount = when (selectedQuestionCountMode) {
         "50" -> 50
         "100" -> 100
         "custom" -> requestedQuestionCount
         else -> selectedQuestionCount
     }
-    val startPracticeWithSettings = {
-        val safeTypes = selectedTypes.ifEmpty { QuizRepository.objectiveQuestionTypes() }
+    val startPracticeWithSettings: () -> Unit = {
+        val safeTypes = effectiveSelectedTypes
         val liveCandidates = chapter?.let { QuizRepository.chapterPracticeSources(it).map { source -> source.question } }
             ?: QuizRepository.activePracticePoolQuestions()
         val available = liveCandidates.count { it.type in safeTypes }
-        if (available > 0) {
+        if (activeRandomRangeText != null) {
+            parsePracticeQuestionRange(activeRandomRangeText, available)?.let { range ->
+                val count = range.last - range.first + 1
+                QuizRepository.startRandomPracticeRangeSession(
+                    range = range,
+                    allowedTypes = safeTypes,
+                    practiceMode = if (setupReciteMode) QuizRepository.PRACTICE_MODE_INSTANT else selectedPracticeMode,
+                    batchGroupSize = selectedBatchGroupSize.coerceIn(1, count),
+                    reciteMode = setupReciteMode,
+                    chapter = chapter,
+                    sourceLabel = practiceSourceLabel
+                )
+            }
+        } else if (available > 0) {
             val count = selectedQuestionCount.coerceIn(1, available)
             QuizRepository.rememberPracticeSettings(
                 context = context,
@@ -495,6 +514,7 @@ fun PracticeScreen(
                 sequentialCustomStartNumber = sequentialCustomStartNumber,
                 sequentialRangeText = sequentialRangeText,
                 sequentialRangePreviewStart = sequentialRangePreview?.first,
+                randomRangeText = activeRandomRangeText,
                 selectedPracticeMode = selectedPracticeMode,
                 selectedBatchGroupSize = selectedBatchGroupSize.coerceIn(1, effectiveQuestionCount.coerceAtLeast(1)),
                 selectedBatchGroupSizeMode = selectedBatchGroupSizeMode,
@@ -522,6 +542,7 @@ fun PracticeScreen(
                     )
                 },
                 onSelectQuestionCount = { count, mode ->
+                    if (practiceOrderMode == QuizRepository.PRACTICE_ORDER_RANDOM) randomRangeText = null
                     requestedQuestionCount = count
                     selectedQuestionCountMode = mode
                     QuizRepository.rememberPracticeSettings(
@@ -529,6 +550,18 @@ fun PracticeScreen(
                         questionCountMode = mode,
                         customQuestionCount = if (mode == "custom") count else null
                     )
+                },
+                onSelectQuestionRange = { range ->
+                    if (practiceOrderMode == QuizRepository.PRACTICE_ORDER_SEQUENTIAL) {
+                        sequentialCustomStartNumber = range.first
+                        sequentialStartMode = QuizRepository.SEQUENTIAL_START_CUSTOM
+                        requestedQuestionCount = range.last - range.first + 1
+                        selectedQuestionCountMode = "custom"
+                        QuizRepository.rememberPracticeSettings(context, questionCountMode = "custom",
+                            customQuestionCount = requestedQuestionCount)
+                    } else {
+                        randomRangeText = "${range.first}-${range.last}"
+                    }
                 },
                 onSelectBatchGroupSize = { count, mode ->
                     QuizRepository.setPreferredPracticeBatchSize(context, mode, customSize = count.takeIf { mode == "custom" })
@@ -2006,6 +2039,7 @@ private fun PracticeSetupPanel(
     sequentialCustomStartNumber: Int,
     sequentialRangeText: String?,
     sequentialRangePreviewStart: Int?,
+    randomRangeText: String?,
     selectedPracticeMode: String,
     selectedBatchGroupSize: Int,
     selectedBatchGroupSizeMode: String,
@@ -2017,6 +2051,7 @@ private fun PracticeSetupPanel(
     onSelectSequentialCustomStart: (Int) -> Unit,
     onSelectTypes: (Set<QuestionType>) -> Unit,
     onSelectQuestionCount: (Int, String) -> Unit,
+    onSelectQuestionRange: (IntRange) -> Unit,
     onSelectBatchGroupSize: (Int, String) -> Unit,
     onStartPractice: () -> Unit
 ) {
@@ -2062,9 +2097,9 @@ private fun PracticeSetupPanel(
                         ActionPillButton(
                             icon = Icons.Rounded.PlayArrow,
                             text = "开始练习",
-                            enabled = selectedAvailable > 0,
+                            enabled = selectedQuestionCount > 0,
                             modifier = Modifier.heightIn(min = 48.dp),
-                            onClick = { if (selectedAvailable > 0) onStartPractice() }
+                            onClick = { if (selectedQuestionCount > 0) onStartPractice() }
                         )
                     }
                 }
@@ -2109,7 +2144,12 @@ private fun PracticeSetupPanel(
                         PracticeParameterField("题型 · $typeCount 类", Modifier.weight(1f)) {
                             setupDialog = PracticeSetupSetting.TYPES
                         }
-                        val countLabel = if (selectedAvailable > 0) "$selectedQuestionCount / $selectedAvailable 题" else "0 题"
+                        val countLabel = when {
+                            randomRangeText != null && selectedQuestionCount == 0 -> "范围超出"
+                            randomRangeText != null -> randomRangeText
+                            selectedAvailable > 0 -> "$selectedQuestionCount / $selectedAvailable 题"
+                            else -> "0 题"
+                        }
                         PracticeParameterField("题量 · $countLabel", Modifier.weight(1f)) {
                             setupDialog = PracticeSetupSetting.COUNT
                         }
@@ -2190,7 +2230,7 @@ private fun PracticeSetupPanel(
 
     setupDialog?.let { setting ->
         val initialMode = when (setting) {
-            PracticeSetupSetting.COUNT -> selectedQuestionCountMode
+            PracticeSetupSetting.COUNT -> if (randomRangeText != null) "custom" else selectedQuestionCountMode
             PracticeSetupSetting.START -> sequentialStartMode
             PracticeSetupSetting.BATCH_OPTIONS -> selectedBatchGroupSizeMode
             else -> ""
@@ -2201,7 +2241,7 @@ private fun PracticeSetupPanel(
         val max = if (setting == PracticeSetupSetting.BATCH_OPTIONS) selectedQuestionCount else selectedAvailable
         var customText by remember(setting) {
             mutableStateOf(
-                when (setting) {
+                if (setting == PracticeSetupSetting.COUNT && randomRangeText != null) randomRangeText else when (setting) {
                     PracticeSetupSetting.START -> sequentialCustomStartNumber.coerceIn(1, max.coerceAtLeast(1))
                     PracticeSetupSetting.BATCH_OPTIONS -> selectedBatchGroupSize.coerceAtLeast(1)
                     else -> requestedQuestionCount.takeIf { initialMode == "custom" } ?: selectedQuestionCount.coerceAtLeast(1)
@@ -2222,8 +2262,11 @@ private fun PracticeSetupPanel(
         }
         val customMode = if (setting == PracticeSetupSetting.START) QuizRepository.SEQUENTIAL_START_CUSTOM else "custom"
         val customSelected = draftMode == customMode
-        val inputValue = customText.toIntOrNull()?.takeIf { it in 1..max }
-        val countValue = if (customSelected) inputValue else
+        val inputValue = customText.trim().toIntOrNull()?.takeIf { it in 1..max }
+        val inputRange = if (setting == PracticeSetupSetting.COUNT && customSelected) {
+            parsePracticeQuestionRange(customText, max)
+        } else null
+        val countValue = if (customSelected) inputRange?.let { it.last - it.first + 1 } ?: inputValue else
             presets.firstOrNull { it.mode == draftMode && it.value <= max }?.value
         val canApply = when (setting) {
             PracticeSetupSetting.TYPES -> draftTypes.isNotEmpty()
@@ -2242,7 +2285,9 @@ private fun PracticeSetupPanel(
                 Button(enabled = canApply, onClick = {
                     when (setting) {
                         PracticeSetupSetting.TYPES -> onSelectTypes(draftTypes)
-                        PracticeSetupSetting.COUNT -> countValue?.let { onSelectQuestionCount(it, draftMode) }
+                        PracticeSetupSetting.COUNT -> if (inputRange != null) {
+                            onSelectQuestionRange(inputRange)
+                        } else countValue?.let { onSelectQuestionCount(it, draftMode) }
                         PracticeSetupSetting.START -> if (customSelected) {
                             inputValue?.let(onSelectSequentialCustomStart)
                         } else {
@@ -2300,19 +2345,41 @@ private fun PracticeSetupPanel(
                     if (customSelected && setting != PracticeSetupSetting.TYPES && setting != PracticeSetupSetting.INSTANT_OPTIONS) {
                         OutlinedTextField(
                             value = customText,
-                            onValueChange = { customText = it.take(10) },
+                            onValueChange = { customText = it.take(if (setting == PracticeSetupSetting.COUNT) 32 else 10) },
                             modifier = Modifier.fillMaxWidth(),
-                            label = { Text(if (setting == PracticeSetupSetting.START) "题号" else "题量") },
-                            supportingText = { Text("可输入 1–$max") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                            label = { Text(when (setting) {
+                                PracticeSetupSetting.START -> "题号"
+                                PracticeSetupSetting.COUNT -> "题量或题号范围"
+                                else -> "题量"
+                            }) },
+                            supportingText = {
+                                Text(when {
+                                    inputRange != null -> "第 ${inputRange.first}–${inputRange.last} 题 · 共 $countValue 道"
+                                    setting == PracticeSetupSetting.COUNT -> "按当前题型和范围编号（1–$max），如 50 或 51-100"
+                                    else -> "请输入 1–$max"
+                                })
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = if (setting == PracticeSetupSetting.COUNT) KeyboardType.Text else KeyboardType.Number,
+                                imeAction = ImeAction.Done
+                            ),
                             singleLine = true,
-                            isError = inputValue == null
+                            isError = inputValue == null && inputRange == null
                         )
                     }
                 }
             }
         )
     }
+}
+
+private val practiceQuestionRangePattern = Regex("""([0-9]+)\s*(?:[-–—－至]|[~～]{1,2})\s*([0-9]+)""")
+
+internal fun parsePracticeQuestionRange(text: String, maximum: Int): IntRange? {
+    val match = practiceQuestionRangePattern.matchEntire(text.trim()) ?: return null
+    val start = match.groupValues[1].toIntOrNull() ?: return null
+    val end = match.groupValues[2].toIntOrNull() ?: return null
+    return if (start >= 1 && end >= start && end <= maximum) start..end else null
 }
 
 private enum class PracticeSetupSetting(val title: String) {

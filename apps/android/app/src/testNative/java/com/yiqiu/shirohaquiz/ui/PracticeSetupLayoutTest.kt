@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import com.yiqiu.shirohaquiz.importer.model.Option
 import com.yiqiu.shirohaquiz.importer.model.Question
 import com.yiqiu.shirohaquiz.importer.model.QuestionType
@@ -37,6 +38,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
@@ -84,6 +86,16 @@ class PracticeSetupLayoutTest {
             heights.getValue("chapter=false/random/${QuizRepository.PRACTICE_MODE_INSTANT}").first)
     }
 
+    @Test fun inputRangeInSequentialPracticeUpdatesStartingQuestionAndActualSession() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
+            QuizRepository.PRACTICE_MODE_INSTANT, height = 1050, customRangeEntry = "51~~100")
+    }
+
+    @Test fun inputRangeInRandomPracticeLimitsActualSession() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
+            QuizRepository.PRACTICE_MODE_INSTANT, height = 1050, customRangeEntry = "51-100")
+    }
+
     @Test fun shortPracticeQuestionKeepsExitNearTheQuestion() {
         assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
             QuizRepository.PRACTICE_MODE_INSTANT, height = 1050, answerStem = "这是一道短题。")
@@ -105,7 +117,8 @@ class PracticeSetupLayoutTest {
         useAppShell: Boolean = false,
         openImport: Boolean = false,
         answerStem: String? = null,
-        expectAnswerScroll: Boolean = false
+        expectAnswerScroll: Boolean = false,
+        customRangeEntry: String? = null
     ): Pair<Int, Float> {
         QuizRepository.resetForTesting()
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
@@ -121,7 +134,10 @@ class PracticeSetupLayoutTest {
                 id = "bank",
                 name = "高等数学练习题库",
                 chapters = if (chapter) listOf(BankChapter("chapter", "第二章 极限与连续")) else emptyList(),
-                questions = QuestionType.entries.map {
+                questions = if (customRangeEntry != null) (1..120).map { index ->
+                    Question(id = "range-$index", type = QuestionType.SINGLE, question = "范围测试 $index",
+                        options = listOf(Option("A", "正确"), Option("B", "错误")), answer = listOf("A"))
+                } else QuestionType.entries.map {
                     Question(type = it, question = "测试题", chapterId = if (chapter) "chapter" else "")
                 }
             )
@@ -173,6 +189,45 @@ class PracticeSetupLayoutTest {
                 }
                 assertTrue(practiceTab.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() == true)
                 repeat(25) { frame() }
+            }
+            if (customRangeEntry != null) {
+                fun SemanticsNode.hasLabel(prefix: String) =
+                    (config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+                        config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()).any { it.startsWith(prefix) }
+                fun click(scope: List<SemanticsNode>, prefix: String) {
+                    val target = scope.first { it.hasLabel(prefix) && it.config.getOrNull(SemanticsActions.OnClick) != null }
+                    assertTrue("按钮无法点击：$prefix", target.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() == true)
+                }
+                click(currentNodes(), "题量 ·")
+                repeat(8) { frame() }
+                val decor = requireNotNull(ShadowDialog.getLatestDialog()?.window?.decorView)
+                fun dialogNodes(): List<SemanticsNode> {
+                    decor.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
+                    decor.layout(0, 0, width, decor.measuredHeight)
+                    val dialogRoot = requireNotNull(root(decor))
+                    dialogRoot.measureAndLayoutForTest()
+                    return nodes(dialogRoot.semanticsOwner.rootSemanticsNode)
+                }
+                if (dialogNodes().none { it.config.getOrNull(SemanticsActions.SetText) != null }) {
+                    click(dialogNodes(), "自定义")
+                    repeat(6) { frame() }
+                }
+                val field = dialogNodes().single { it.config.getOrNull(SemanticsActions.SetText) != null }
+                assertTrue(field.config.getOrNull(SemanticsActions.SetText)?.action?.invoke(AnnotatedString(customRangeEntry)) == true)
+                repeat(6) { frame() }
+                click(dialogNodes(), "确定")
+                repeat(6) { frame() }
+                val sequential = orderMode == QuizRepository.PRACTICE_ORDER_SEQUENTIAL
+                val expectedLabel = if (sequential) "从第 51 题开始" else "题量 · 51-100"
+                assertTrue("范围没有同步回设置页：$expectedLabel", currentNodes().any { it.hasLabel(expectedLabel) })
+                click(currentNodes(), "开始练习")
+                repeat(6) { frame() }
+                val actual = QuizRepository.practiceQuestions.map { it.id }
+                val expected = (51..100).map { "range-$it" }
+                assertEquals(50, actual.size)
+                if (sequential) assertEquals(expected, actual) else assertEquals(expected.toSet(), actual.toSet())
+                return actual.size to 0f
             }
             val all = currentNodes().filter { it.layoutInfo.isPlaced }
             if (answerStem != null) {
