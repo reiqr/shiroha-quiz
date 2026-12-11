@@ -8299,7 +8299,42 @@ function syncHomeVersionPromptV586(){
     });
   }catch(e){}
 }
-function init(){upgradeState();ensureAiImportStateV99();ensureDefaultBank();ensureBankGroupUiV58();bindNav();bindEvents();bindMultiBlankEditorV58914();bindV25ToV28Events();ensureV25ToV28Panels();setupSidebarCollapse();renderBankSelect();renderAll();setupEnhancedDataToolsV23();updateShellLayoutByView();syncHomeVersionPromptV586();setTimeout(syncHomeVersionPromptV586,80);setTimeout(syncHomeVersionPromptV586,300);}
+function initWebSplashV3(){
+  const stage=document.querySelector('.app-splash');
+  const app=document.querySelector('.app');
+  if(!stage||!app)return;
+  // CSS owns the first paint and also dismisses the overlay if JavaScript fails.
+  if(getComputedStyle(stage).visibility==='hidden'){stage.hidden=true;return;}
+  const wasInert=app.inert;
+  app.inert=true;
+  const skip=stage.querySelector('.app-splash-skip');
+  const fallback=setTimeout(finish,3500);
+  function finish(){
+    clearTimeout(fallback);
+    stage.removeEventListener('animationend',onEnded);
+    skip?.removeEventListener('click',finish);
+    const restoreFocus=stage.contains(document.activeElement);
+    stage.hidden=true;
+    app.inert=wasInert;
+    if(restoreFocus&&!wasInert){
+      const main=app.querySelector('main');
+      if(main){
+        const originalTabIndex=main.getAttribute('tabindex');
+        if(originalTabIndex===null){
+          main.setAttribute('tabindex','-1');
+          main.addEventListener('blur',()=>main.removeAttribute('tabindex'),{once:true});
+        }
+        main.focus({preventScroll:true});
+      }
+    }
+  }
+  function onEnded(event){
+    if(event.target===stage&&event.animationName==='splashFadeOut')finish();
+  }
+  stage.addEventListener('animationend',onEnded);
+  skip?.addEventListener('click',finish,{once:true});
+}
+function init(){initWebSplashV3();upgradeState();ensureAiImportStateV99();ensureDefaultBank();ensureBankGroupUiV58();bindNav();bindEvents();bindMultiBlankEditorV58914();bindV25ToV28Events();ensureV25ToV28Panels();setupSidebarCollapse();renderBankSelect();renderAll();setupEnhancedDataToolsV23();updateShellLayoutByView();syncHomeVersionPromptV586();setTimeout(syncHomeVersionPromptV586,80);setTimeout(syncHomeVersionPromptV586,300);}
 function defaultBank(){
   const qb=window.questionBank||{meta:{title:'内置题库（按需加载）'},questions:[]};
   const qs=Array.isArray(qb.questions)?qb.questions:[];

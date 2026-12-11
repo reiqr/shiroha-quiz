@@ -3670,47 +3670,41 @@ body.exam-focus #exam-card{
    同步 App 端开屏动画；桌面端导航收窄并与主体布局解耦，
    收起导航时不再改变中心内容宽度，避免画面跳动。 */
 .app-splash{
-  position:fixed;
-  inset:0;
-  z-index:9999;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  padding:clamp(12px,3vw,32px);
-  background:#fff;
-  color-scheme:light;
-  animation:splashFadeOut .38s ease 1.45s both;
-  pointer-events:none;
+  --splash-ease:cubic-bezier(.22,1,.36,1);
+  position:fixed;inset:0;z-index:9999;
+  overflow:hidden;isolation:isolate;
+  background:#fff;color:#28578b;color-scheme:light;
+  font-family:Inter,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  animation:splashFadeOut .46s ease 2.85s both;
 }
-.app-splash-layout{
-  display:grid;
-  grid-template-columns:1fr 1fr;
-  align-items:center;
-  justify-items:center;
-  width:min(100%,1000px);
-  gap:clamp(24px,5vw,80px);
-}
-.app-splash-art{
-  display:block;
-  width:min(100%,51vh,476px);
-  height:min(74vh,690px);
-  object-fit:contain;
-}
-.app-splash-title{
-  font-family:Inter,"Segoe UI",system-ui,sans-serif;
-  font-size:clamp(42px,5.4vw,76px);
-  line-height:1.04;
-  font-weight:720;
-  letter-spacing:-.065em;
-  color:#3d6096;
-  white-space:nowrap;
-}
-.app-splash-title span{color:#df8ca9}
-@keyframes splashFadeOut{
-  0%{opacity:1;visibility:visible}
-  92%{opacity:0;visibility:visible}
-  100%{opacity:0;visibility:hidden}
-}
+.app-splash[hidden]{display:none}
+.app-splash-scene{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+.app-splash-orbit{position:absolute;inset:0;width:100%;height:100%;opacity:.38}
+.app-splash-trace{stroke-dasharray:1400;stroke-dashoffset:1400;animation:splashTrace 1.65s .04s var(--splash-ease) forwards}
+.app-splash-corner,.app-splash-edition,.app-splash-footer{position:absolute;font-size:10px;letter-spacing:.19em}
+.app-splash-corner{top:max(24px,env(safe-area-inset-top));left:max(32px,env(safe-area-inset-left));display:flex;align-items:center;gap:10px;color:#7898b8;font-weight:650}
+.app-splash-mark{width:29px;height:29px;border:1px solid #d4e5f4;background:#ffffffac;border-radius:9px;display:grid;place-items:center;color:#6d9bd3}
+.app-splash-mark svg{width:19px;height:19px}
+.app-splash-edition{right:max(32px,env(safe-area-inset-right));top:max(32px,env(safe-area-inset-top));color:#90a8c0}
+.app-splash-footer{bottom:max(24px,env(safe-area-inset-bottom));width:100%;text-align:center;color:#a2b7cb;letter-spacing:.24em}
+.app-splash-layout{position:relative;width:min(90vw,1000px);padding:0 20px;display:flex;flex-direction:row-reverse;align-items:center;justify-content:space-between;gap:clamp(24px,5vw,86px);text-align:center}
+.app-splash-art{display:block;flex:0 0 auto;width:min(51vw,51.02vh,475.72px);max-width:51%;height:min(74vh,690px);object-fit:contain;filter:none;mix-blend-mode:normal;animation:splashArtIn .8s .06s var(--splash-ease) both}
+.app-splash-words{display:flex;flex:1;min-width:0;flex-direction:column;align-items:center}
+.app-splash-eyebrow{margin:0 0 8px;color:#8b9eb4;font-size:10px;letter-spacing:.31em;font-weight:650;animation:splashRise .7s .2s var(--splash-ease) both}
+.app-splash-title{margin:0;font-size:clamp(42px,5.4vw,76px);line-height:1.03;font-weight:760;letter-spacing:-.055em;white-space:nowrap;animation:splashRise .75s .25s var(--splash-ease) both}
+.app-splash-title span{color:#e288a9;margin-left:.16em}
+.app-splash-tagline{margin:16px 0 0;color:#75869a;font-size:clamp(12px,2.2vw,15px);letter-spacing:.11em;animation:splashRise .7s .4s var(--splash-ease) both}
+.app-splash-loading{width:min(224px,57vw);margin:35px auto 0;animation:splashRise .7s .58s var(--splash-ease) both}
+.app-splash-bar{height:5px;background:#edf0f5;border-radius:30px;position:relative;overflow:hidden}
+.app-splash-bar::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#a8c3e4,#e9a9c2);transform-origin:left;border-radius:inherit;animation:splashLoad 1.88s .36s var(--splash-ease) both}
+.app-splash-load-label{margin-top:12px;color:#8595a6;font-size:10px;letter-spacing:.22em}
+.app-splash-skip{position:absolute;z-index:1;right:max(28px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));border:1px solid #dbe6f2;border-radius:100px;background:#ffffffdb;padding:9px 15px;color:#527395;font:inherit;font-size:11px;cursor:pointer}
+.app-splash-skip:focus-visible{outline:3px solid #82b2ed;outline-offset:4px}
+@keyframes splashTrace{to{stroke-dashoffset:0}}
+@keyframes splashArtIn{from{transform:translateY(12px) scale(.98)}to{transform:translateY(0) scale(1)}}
+@keyframes splashRise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes splashLoad{0%{transform:scaleX(.02)}45%{transform:scaleX(.64)}100%{transform:scaleX(1)}}
+@keyframes splashFadeOut{from{opacity:1;visibility:visible}99%{opacity:0;visibility:visible}to{opacity:0;visibility:hidden}}
 
 @media (min-width:721px){
   :root{
@@ -3818,13 +3812,34 @@ body.exam-focus #exam-card{
 }
 
 @media(max-width:759px){
-  .app-splash-layout{grid-template-columns:1fr;gap:clamp(12px,3vh,24px)}
-  .app-splash-art{grid-row:1;width:min(88vw,36.54vh,331px);height:min(53vh,480px)}
-  .app-splash-title{font-size:clamp(34px,10vw,58px);letter-spacing:-.055em}
+  .app-splash-layout{width:100%;padding:0 12px;flex-direction:column;justify-content:center;gap:0}
+  .app-splash-words{flex:0 0 auto}
+  .app-splash-art{width:min(88vw,36.54vh,330.94px);max-width:88vw;height:min(53vh,480px);margin-bottom:14px}
+  .app-splash-title{font-size:clamp(36px,10vw,58px)}
+  .app-splash-tagline{margin-top:12px;letter-spacing:.045em}
+  .app-splash-loading{margin-top:22px}
+  .app-splash-corner{top:max(18px,env(safe-area-inset-top));left:max(19px,env(safe-area-inset-left));font-size:9px}
+  .app-splash-edition{top:max(25px,env(safe-area-inset-top));right:max(19px,env(safe-area-inset-right));font-size:9px}
+  .app-splash-footer{bottom:max(26px,env(safe-area-inset-bottom));font-size:9px;letter-spacing:.14em}
+  .app-splash-skip{right:max(14px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));padding:7px 11px}
+  .app-splash-orbit{opacity:.46}
 }
-
+@media(max-width:759px) and (max-height:640px){
+  .app-splash-art{width:min(88vw,24.82vh);height:36vh;margin-bottom:10px}
+  .app-splash-loading{margin-top:14px}
+  .app-splash-tagline{margin-top:8px}
+  .app-splash-title{font-size:36px}
+  .app-splash-footer{display:none}
+}
+@media(min-width:760px) and (max-height:500px){
+  .app-splash-art{width:min(51vw,48.26vh);height:70vh}
+  .app-splash-loading{margin-top:14px}
+  .app-splash-tagline{margin-top:8px}
+}
 @media(prefers-reduced-motion:reduce){
   .app-splash{animation:splashFadeOut .15s linear .5s both}
+  .app-splash-scene *,.app-splash-bar::before{animation:none}
+  .app-splash-trace{stroke-dashoffset:0}
 }
 /* SHIROHA_WEB_V28_4_SPLASH_AND_STABLE_CENTER_END */
 
