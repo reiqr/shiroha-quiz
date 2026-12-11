@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import com.yiqiu.shirohaquiz.importer.model.Option
 import com.yiqiu.shirohaquiz.importer.model.Question
 import com.yiqiu.shirohaquiz.importer.model.QuestionType
 import com.yiqiu.shirohaquiz.state.BankChapter
@@ -83,6 +84,17 @@ class PracticeSetupLayoutTest {
             heights.getValue("chapter=false/random/${QuizRepository.PRACTICE_MODE_INSTANT}").first)
     }
 
+    @Test fun shortPracticeQuestionKeepsExitNearTheQuestion() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
+            QuizRepository.PRACTICE_MODE_INSTANT, height = 1050, answerStem = "这是一道短题。")
+    }
+
+    @Test fun longPracticeQuestionKeepsExitReachableByScrolling() {
+        val stem = (1..55).joinToString("\n") { "第 $it 行题干，用来验证长题滚动。" }
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
+            QuizRepository.PRACTICE_MODE_INSTANT, height = 732, answerStem = stem, expectAnswerScroll = true)
+    }
+
     @OptIn(ExperimentalComposeUiApi::class)
     private fun assertChapterSetupFits(
         chapter: Boolean,
@@ -91,7 +103,9 @@ class PracticeSetupLayoutTest {
         height: Int = 732,
         expectedShortcut: Boolean? = null,
         useAppShell: Boolean = false,
-        openImport: Boolean = false
+        openImport: Boolean = false,
+        answerStem: String? = null,
+        expectAnswerScroll: Boolean = false
     ): Pair<Int, Float> {
         QuizRepository.resetForTesting()
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
@@ -121,6 +135,12 @@ class PracticeSetupLayoutTest {
             QuizRepository.setShirohaModeEnabled(context, true)
             QuizRepository.setCardAnimationEnabled(context, false)
             QuizRepository.setPracticeBatchAutoNextEnabled(context, false)
+            if (answerStem != null) {
+                val question = Question(type = QuestionType.SINGLE, question = answerStem,
+                    options = listOf(Option("A", "正确"), Option("B", "错误")), answer = listOf("A"))
+                assertTrue(QuizRepository.startPracticeSession(1, setOf(QuestionType.SINGLE),
+                    sourceQuestions = listOf(question), randomize = false))
+            }
             composeView.setParentCompositionContext(recomposer)
             controller.get().setContentView(composeView)
             composeView.setContent {
@@ -155,6 +175,22 @@ class PracticeSetupLayoutTest {
                 repeat(25) { frame() }
             }
             val all = currentNodes().filter { it.layoutInfo.isPlaced }
+            if (answerStem != null) {
+                val viewport = all.single { it.config.getOrNull(SemanticsProperties.TestTag) == "practice_viewport" }
+                val exit = all.first { "退出练习" in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
+                val scroll = all.mapNotNull { it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) }.single()
+                val exitBottom = exit.positionInRoot.y + exit.size.height
+                val viewportBottom = viewport.positionInRoot.y + viewport.size.height
+                val scrollable = scroll.maxValue()
+                if (expectAnswerScroll) {
+                    assertTrue("长题仍应可滚动", scrollable > 0f)
+                    assertTrue("退出按钮应能通过滚动到达", exitBottom <= viewportBottom + scrollable + 1f)
+                } else {
+                    assertEquals("短题不应产生滚动", 0f, scrollable, 1f)
+                    assertTrue("退出按钮不应被拉到屏幕最底端", viewportBottom - exitBottom > 100f)
+                }
+                return exit.size.height to scrollable
+            }
             if (openImport) {
                 val viewport = all.single { it.config.getOrNull(SemanticsProperties.TestTag) == "import_viewport" }
                 val card = all.single { it.config.getOrNull(SemanticsProperties.TestTag) == "import_editor_card" }

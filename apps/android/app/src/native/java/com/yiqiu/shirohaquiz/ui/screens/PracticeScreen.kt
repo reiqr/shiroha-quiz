@@ -405,15 +405,13 @@ fun PracticeScreen(
             .testTag("practice_viewport")
             .onSizeChanged { practiceViewportHeight = it.height }
             .verticalScroll(screenScrollState)
-            .heightIn(min = if (isPracticeRunning) with(LocalDensity.current) { practiceViewportHeight.toDp() } else 0.dp)
             .padding(
                 start = ShirohaSpacing.Xl,
                 top = ShirohaSpacing.Sm,
                 end = ShirohaSpacing.Xl,
                 bottom = ShirohaSpacing.Xxl
             ),
-        verticalArrangement = if (isPracticeRunning) PracticeBottomRowArrangement
-            else Arrangement.spacedBy(ShirohaSpacing.Lg)
+        verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().onSizeChanged { practiceHeaderHeight = it.height },
@@ -2314,19 +2312,6 @@ private fun PracticeSetupPanel(
                 }
             }
         )
-    }
-}
-
-private object PracticeBottomRowArrangement : Arrangement.Vertical {
-    override val spacing: Dp get() = ShirohaSpacing.Lg
-
-    override fun Density.arrange(totalSize: Int, sizes: IntArray, outPositions: IntArray) {
-        val gap = spacing.roundToPx()
-        var offset = 0
-        sizes.forEachIndexed { index, size ->
-            outPositions[index] = if (index == sizes.lastIndex) maxOf(offset, totalSize - size) else offset
-            offset += size + gap
-        }
     }
 }
 
