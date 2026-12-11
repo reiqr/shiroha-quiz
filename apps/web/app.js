@@ -1,5 +1,5 @@
 (function(){
-const APP_VERSION='V38：单题AI解析与追问版';
+const APP_VERSION='V39：新版开屏与解析修复版';
 const RICH_CONTENT_VERSION_V57='shiroha-web-rich-v1';
 const BANK_DEFAULT_GROUP_V58='未分组';
 const CURRENT_SCHEMA_VERSION=1;
@@ -227,7 +227,7 @@ function restoreStudyConfigs(){
 }
 function ensureStudyPreferencesUi(){
   if(!$('#study-preferences')){
-    const actions=$('#settings .settings-main-actions-v611');if(!actions)return;
+    const mount=$('#settings-preferences-mount-v39');if(!mount)return;
     const groups=[['练习设置',[
       ['autoSubmit','选择后立即判题','仅单选、判断题生效，其他题型仍需提交。'],
       ['autoNext','答对后自动下一题','判对后稍作停留再切题；答错、看答案或最后一题停留。'],
@@ -238,7 +238,7 @@ function ensureStudyPreferencesUi(){
       ['rememberExam','记住上次考试设置','记住题量、时长、分值和抽题方式等配置。'],
       ['shuffleExam','考试打乱选项','仅单选、多选；下次开始考试生效，原题和记录不变。']
     ]]];
-    actions.insertAdjacentHTML('beforebegin',`<div id="study-preferences">${groups.map(([title,rows])=>`<div class="data-tools-v23"><h3>${title}</h3>${rows.map(([key,title,desc])=>`<label class="check-line-v23"><input type="checkbox" data-study-setting="${key}" /><span><b>${title}</b><br><span class="muted">${desc}</span></span></label>`).join('')}</div>`).join('')}</div>`);
+    mount.insertAdjacentHTML('beforeend',`<div id="study-preferences">${groups.map(([title,rows])=>`<div class="data-tools-v23"><h3>${title}</h3>${rows.map(([key,title,desc])=>`<label class="study-setting-row-v39"><span><b>${title}</b><small>${desc}</small></span><input type="checkbox" role="switch" data-study-setting="${key}" /></label>`).join('')}</div>`).join('')}</div>`);
     $$('#study-preferences [data-study-setting]').forEach(el=>el.onchange=()=>{
       const prefs=studyPreferences(),key=el.dataset.studySetting;
       const saved=saveStudyPreferences({...prefs,[key]:el.checked});
@@ -8131,23 +8131,25 @@ function ensureBankManageExportPanelV23(){
 function ensureImportBackupPanelV23(){/* v28.4.4: 导入配置 / 备份 JSON 入口已移动到设置/导出页，不再插入导入题库页。 */}
 function ensureSettingsBackupPanelV23(){
   if($('#settings-backup-panel-v23'))return;
-  const settingsCard=$('#settings .card');if(!settingsCard)return;
-  settingsCard.insertAdjacentHTML('beforeend',`<div id="settings-backup-panel-v23" class="data-tools-v23">
+  const backupMount=$('#settings-backup-mount-v39'),cloudMount=$('#settings-cloud-mount-v39');
+  if(!backupMount||!cloudMount)return;
+  backupMount.insertAdjacentHTML('afterbegin',`<div id="settings-backup-panel-v23" class="data-tools-v23">
     <h2>备份与恢复</h2>
-    <p class="muted">设置页只处理完整数据备份：包含题库、错题本、收藏夹、练习记录和设置。单个题库或选中题库 JSON 请到“题库管理”页导出。</p>
+    <p class="settings-backup-tip-v39">数据保存在当前浏览器。换浏览器或清缓存前，请先备份。</p>
+    <div class="settings-backup-types-v39"><div><b>Web 完整备份（JSON）</b><p>用于在 Web 端恢复题库、学习数据和设置。</p></div><div><b>Android 原生备份（ZIP）</b><p>用于把兼容数据导入 Android 原生版。</p></div></div>
     <div class="form-grid">
       <label>恢复方式<select id="settings-backup-mode-v23"><option value="merge">合并导入：保留当前数据，新增备份中的题库</option><option value="overwrite" selected>覆盖恢复：用备份替换当前本地数据</option></select></label>
       <label>备份范围<input disabled value="全部题库、错题本、收藏夹、记录、设置" /></label>
     </div>
-    <div class="actions wrap-v23">
+    <div class="actions wrap-v23 settings-backup-actions-v39">
       <button class="ghost" id="settings-export-native-backup-v611" type="button">导出 Android 原生 ZIP</button>
       <button class="ghost" id="settings-import-backup-v23" type="button">导入备份 JSON/ZIP</button>
       <button class="ghost" id="settings-copy-all-backup-v23" type="button">复制 Web 备份文本</button>
     </div>
-    <p class="muted">提示：顶部“导出 Web 完整备份”用于 Web 端完整恢复；“Android 原生 ZIP”更适合导入 Android 原生版；复制文本只作为浏览器下载失败时的兜底。覆盖恢复会替换本机数据；合并导入遇到同名题库会自动追加“_导入”。</p>
+    <p class="settings-backup-tip-v39">覆盖恢复会替换本地数据；合并导入遇到同名题库会追加「_导入」。单个题库请到「题库管理」导出。</p>
     <details class="asset-reference-details"><summary>角色基准素材预览</summary><img src="./media/mascot_character_sheet.webp" alt="角色基准素材" /></details>
   </div>`);
-  settingsCard.insertAdjacentHTML('beforeend',`<div id="webdav-panel-v378" class="data-tools-v23 webdav-card-v378">
+  cloudMount.insertAdjacentHTML('beforeend',`<div id="webdav-panel-v378" class="data-tools-v23 webdav-card-v378">
     <div class="webdav-head-v378"><div><h2>WebDAV 云备份</h2><p class="muted">手动上传和恢复 Web 完整备份。不会自动同步，也不会自动删除远端文件。</p></div><span id="webdav-status-chip-v378" class="webdav-chip-v378">未配置</span></div>
     <div class="form-grid webdav-form-v378">
       <label>WebDAV 地址<input id="webdav-endpoint-v378" type="url" inputmode="url" autocomplete="url" placeholder="https://dav.example.com/remote.php/dav/files/用户名" /></label>
@@ -8182,7 +8184,7 @@ function ensureSettingsBackupPanelV23(){
   $('#settings-export-native-backup-v611').onclick=exportNativeCompatibleBackupZipV611;
   $('#settings-copy-all-backup-v23').onclick=copyAllBackupJsonV23;
   $('#settings-import-backup-v23').onclick=()=>{backupImportModeV23=$('#settings-backup-mode-v23')?.value||'overwrite';$('#backup-json-file-v23').click()};
-  const oldAll=$('#export-all-btn');if(oldAll)oldAll.onclick=exportAllBackupV23;
+  const oldAll=$('#export-all-btn');if(oldAll){$('.settings-backup-actions-v39').prepend(oldAll);oldAll.onclick=exportAllBackupV23;}
   bindWebdavPanelV378();
   renderWebdavPanelV378(true);
 }
@@ -8282,22 +8284,9 @@ function setBackupPreviewV23(text){const out=$('#export-output');if(out)out.valu
 
 /* SHIROHA_WEB_V58_9_12_1_HOME_VERSION_SYNC_FIX */
 function syncHomeVersionPromptV586(){
-  const label=APP_VERSION;
-  try{
-    const root=document.querySelector('#dashboard')||document.body||document;
-    document.title=`Shiroha Quiz - ${label}`;
-    const homeVersionLabel=document.querySelector('#home-version-label');
-    if(homeVersionLabel)homeVersionLabel.textContent=label;
-    const nodes=[...root.querySelectorAll('h1,h2,h3,h4,b,strong,span,p,div')];
-    nodes.forEach(el=>{
-      if(!el||/^(SCRIPT|STYLE|INPUT|TEXTAREA|SELECT|OPTION)$/i.test(el.tagName||''))return;
-      const txt=(el.textContent||'').trim();
-      if(!txt)return;
-      const leaf=el.children.length===0;
-      if(leaf && /^V\s*29\s*[:：]?\s*基本完成版$/.test(txt))el.textContent=label;
-      else if(leaf && /^V\s*\d+\s*[:：]\s*基本完成版$/.test(txt))el.textContent=label;
-    });
-  }catch(e){}
+  const build=document.querySelector('#web-build-note');
+  const sourceId=APP_VERSION.match(/^V\d+/)?.[0]||APP_VERSION;
+  if(build)build.textContent='Web 构建标识 · '+sourceId;
 }
 function initWebSplashV3(){
   const stage=document.querySelector('.app-splash');

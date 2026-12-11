@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#F6F7FB" />
-  <title>Shiroha Quiz - V38：单题AI解析与追问版</title>
+  <title>Shiroha Quiz · V39 首页体验更新</title>
   <link rel="icon" type="image/png" href="./app-icon.png" />
   <link rel="apple-touch-icon" href="./app-icon.png" />
   <link rel="preload" as="image" href="./media/peeking.webp" />
@@ -69,21 +69,21 @@
       <section id="dashboard" class="view active">
         <div class="hero-card dashboard-home-hero">
           <div class="dashboard-home-main">
-            <p class="kicker">当前版本</p>
-            <h2 id="home-version-label">V38：单题AI解析与追问版</h2>
-            <p class="dashboard-home-desc">新增按题型分层的单题 AI 解析，追问产出可独立保存到题库的完整解析草稿；AI 导入改为结构化优先。</p><div id="home-practice-scope-v8916" class="practice-scope-summary-v8916 home-practice-scope-v8916"></div>
+            <p class="kicker home-edition">V39 预览</p>
+            <h2>首页体验更新</h2>
+            <p class="dashboard-home-desc">继续刷题，或从导入一份新题库开始。</p><div id="home-practice-scope-v8916" class="practice-scope-summary-v8916 home-practice-scope-v8916"></div>
             <div class="dashboard-action-grid" aria-label="首页快捷入口">
               <button type="button" class="dashboard-action-card blue" onclick="var n=document.querySelector('.nav[data-view=&quot;practice&quot;]');if(n)n.click();">
-                <span>开始刷题</span><small>顺序练习</small>
+                <span class="home-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="m8 5 12 7-12 7z"/></svg></span><span>开始刷题</span><small>进入练习设置</small>
               </button>
               <button type="button" class="dashboard-action-card green" onclick="var n=document.querySelector('.nav[data-view=&quot;import&quot;]');if(n)n.click();">
-                <span>导入题库</span><small>题库导入</small>
+                <span class="home-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4m-4 4 4-4 4 4M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4"/></svg></span><span>导入题库</span><small>添加新题库</small>
               </button>
               <button type="button" class="dashboard-action-card violet" onclick="var n=document.querySelector('.nav[data-view=&quot;banks&quot;]');if(n)n.click();">
-                <span>管理题库</span><small>查看管理</small>
+                <span class="home-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h7l2 2h9v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 8V6a2 2 0 0 1 2-2h6l2 2h5a2 2 0 0 1 2 2v2"/></svg></span><span>管理题库</span><small>查看和整理</small>
               </button>
               <button type="button" class="dashboard-action-card amber" onclick="var n=document.querySelector('.nav[data-view=&quot;settings&quot;]');if(n)n.click();">
-                <span>设置导出</span><small>数据备份</small>
+                <span class="home-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span><span>设置导出</span><small>保存与恢复</small>
               </button>
             </div>
           </div>
@@ -101,15 +101,15 @@
 
         <div class="dashboard-lower-grid">
           <div class="card dashboard-panel">
-            <div class="section-head compact"><div><p class="kicker">Practice</p><h3>学习建议</h3></div></div>
+            <div class="section-head compact"><div><h3>学习建议</h3></div></div>
             <ul class="dashboard-tips">
-              <li>先顺序练习建立题感，再用随机练习检查薄弱点。</li>
-              <li>错题会自动进入错题本，建议每天集中复习一次。</li>
-              <li>考试前用模拟考试确认限时状态和正确率。</li>
+              <li><span class="dashboard-tip-number" aria-hidden="true">01</span><strong>顺序练</strong><span>先熟悉题型</span></li>
+              <li><span class="dashboard-tip-number" aria-hidden="true">02</span><strong>随机练</strong><span>找出薄弱点</span></li>
+              <li><span class="dashboard-tip-number" aria-hidden="true">03</span><strong>复习错题</strong><span>考前做限时模拟</span></li>
             </ul>
           </div>
           <div class="card dashboard-panel">
-            <div class="section-head compact"><div><p class="kicker">Stat</p><h3>学习统计</h3></div></div>
+            <div class="section-head compact"><div><h3>学习统计</h3></div></div>
             <div class="dashboard-stats-row learning-stats-v42" aria-label="学习统计">
               <div class="learning-stat-tile-v42">
                 <span>今日练习</span>
@@ -129,10 +129,10 @@
               </div>
             </div>
           </div>
-          <div class="card dashboard-panel">
-            <div class="section-head compact"><div><p class="kicker">Data</p><h3>数据备份</h3></div></div>
-            <p class="muted">题库和练习记录保存在浏览器本地。更换浏览器、清理缓存或重装 App 前，请先导出全部数据 JSON。</p>
-            <div class="actions dashboard-card-actions"><button type="button" class="ghost" onclick="var n=document.querySelector('.nav[data-view=&quot;settings&quot;]');if(n)n.click();">去设置/导出</button></div>
+          <div class="card dashboard-panel dashboard-backup-panel">
+            <div class="section-head compact"><div><h3>数据备份</h3></div></div>
+            <p class="muted dashboard-backup-note">换浏览器或清缓存前，先导出备份。</p>
+            <div class="actions dashboard-card-actions"><button type="button" class="ghost" onclick="var n=document.querySelector('.nav[data-view=&quot;settings&quot;]');if(n)n.click();">管理备份</button></div>
           </div>
         </div>
       </section>
@@ -434,7 +434,28 @@ C. 判断题
           </div>
         </div>
       </section>
-      <section id="settings" class="view"><div class="card"><h2>设置与导出</h2><div class="page-art-strip settings-art-strip"><div><b>定期导出备份，避免本地数据丢失</b><span>设置页只导出完整数据备份；单个题库或选中题库 JSON 请到题库管理页导出。</span></div><img src="./media/loading_waiting_hourglass.webp" alt="加载等待素材" /></div><p>数据保存在浏览器 localStorage 中。更换浏览器或清理缓存会丢失数据，请定期导出。Web 完整备份适合 Web 端恢复；Android 原生 ZIP 更适合跨端导入。</p><div class="actions settings-main-actions-v611"><button id="export-all-btn" class="primary">导出 Web 完整备份</button><button id="reset-data-btn" class="danger">清除全部本地数据</button></div><textarea id="export-output" readonly placeholder="导出内容会显示在这里，也会自动下载文件。"></textarea></div></section>
+      <section id="settings" class="view">
+        <div class="card settings-page-v39">
+          <header class="settings-header-v39">
+            <div><h2>设置与导出</h2><p>管理备份，以及练习和考试的默认设置。</p></div>
+            <img src="./media/loading_waiting_hourglass.webp" alt="" />
+          </header>
+          <div id="settings-backup-mount-v39">
+            <button id="export-all-btn" class="primary" type="button">导出 Web 完整备份</button>
+            <details class="settings-backup-text-v39">
+              <summary>查看备份文本</summary>
+              <textarea id="export-output" readonly aria-label="备份文本" placeholder="导出的 JSON 会显示在这里。"></textarea>
+            </details>
+          </div>
+          <div id="settings-preferences-mount-v39"></div>
+          <div id="settings-cloud-mount-v39"></div>
+          <section class="settings-danger-v39" aria-labelledby="settings-danger-title-v39">
+            <div><h3 id="settings-danger-title-v39">清除本地数据</h3><p>操作不可撤销。建议先导出备份。</p></div>
+            <button id="reset-data-btn" class="ghost danger" type="button">清除全部本地数据</button>
+          </section>
+          <p class="home-web-build-note" id="web-build-note">Web 构建信息</p>
+        </div>
+      </section>
     </main>
   </div>
 
