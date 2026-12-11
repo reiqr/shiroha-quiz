@@ -14,7 +14,7 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 当前主要有两条公开使用线：
 
 - **Web 版**：适合电脑整理题库，支持导入、练习、考试、错题、备份、AI 与 OCR。
-- **Android 原生版**：当前主推，Kotlin + Compose 原生实现，支持多章节练习、错题按章复习、AI 补解析、背题、斩题和图片题。
+- **Android 原生版**：当前主推，Kotlin + Compose 原生实现，支持多章节练习、题量范围、错题按章复习、AI 补解析、背题、斩题和图片题。
 
 <img src="assets/shiroha_quiz_ui_assets_v2_cutout/illus_me_settings.webp" width="150" align="right" alt="看板娘" />
 
@@ -23,6 +23,7 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 >
 > - Android 原生 [`v0.9.20-native`](https://github.com/reiqr/shiroha-quiz/releases/tag/v0.9.20-native) 单独提供 APK，支持多章节练习、错题按章筛选、导入分组选择和练习设置折叠。
 > - Windows Web 下载版为 `v0.8.11-alpha`，ZIP 在 [`v2.8.14-beta`](https://github.com/reiqr/shiroha-quiz/releases/tag/v2.8.14-beta) 的附件中。
+> - 下一版原生 `v0.9.21-native`、Web `v0.8.11.1-alpha` 与统一版 `v2.8.15-beta` 待发布，附件上线后更新入口。
 
 <br clear="right">
 
@@ -77,6 +78,7 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 - **多章节练习**：在练习参数页的「章节范围」勾选一个或多个章节，也可切回「全部章节」。整库、单章和多章组合各自保存顺序练习进度。
 - **错题筛选**：支持全部题库和单题库范围，并可按掌握状态筛选。选中有章节的题库后，可以勾选要复习的章节。
 - **练习设置折叠**：即时练习在可用高度不足时收起答题开关，通过「刷题设置」入口调整；高度充足时完整展示。
+- **题量范围**：题量可输入单个数字或 `51-100` 这样的题号范围，顺序练习按范围连续出题，随机练习在范围内随机排序。
 - **考试细化设置**：可按题型设置题量、分值和时长，并支持滑动切题。
 
 **Web 版额外 / 实现不同**
