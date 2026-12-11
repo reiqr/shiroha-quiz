@@ -21,9 +21,8 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 > [!IMPORTANT]
 > **当前公开版本**
 >
-> - Android 原生 [`v0.9.20-native`](https://github.com/reiqr/shiroha-quiz/releases/tag/v0.9.20-native) 单独提供 APK，支持多章节练习、错题按章筛选、导入分组选择和练习设置折叠。
-> - Windows Web 下载版为 `v0.8.11-alpha`，ZIP 在 [`v2.8.14-beta`](https://github.com/reiqr/shiroha-quiz/releases/tag/v2.8.14-beta) 的附件中。
-> - 下一版原生 `v0.9.21-native`、Web `v0.8.12-alpha` 与统一版 `v2.8.15-beta` 待发布，附件上线后更新入口。
+> - Android 原生 [`v0.9.21-native`](https://github.com/reiqr/shiroha-quiz/releases/tag/v0.9.21-native) 单独提供 APK，支持多章节练习、错题按章筛选、导入分组选择、练习设置折叠和题量范围选择。
+> - Windows Web 下载版为 `v0.8.12-alpha`，ZIP 在 [`v2.8.15-beta`](https://github.com/reiqr/shiroha-quiz/releases/tag/v2.8.15-beta) 的附件中。
 
 <br clear="right">
 
@@ -33,8 +32,8 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 
 | 你的情况 | 下载什么 | 入口 |
 | --- | --- | --- |
-| Android 手机 | 下载 Android APK，支持 Android 8.0+ 和离线 KaTeX 公式排版 | [下载原生 APK](https://github.com/reiqr/shiroha-quiz/releases/tag/v0.9.20-native) |
-| Windows 电脑 | 下载 Web ZIP，解压后双击 `打开Shiroha Quiz.cmd` | [下载 Windows Web ZIP](https://github.com/reiqr/shiroha-quiz/releases/tag/v2.8.14-beta) |
+| Android 手机 | 下载 Android APK，支持 Android 8.0+ 和离线 KaTeX 公式排版 | [下载原生 APK](https://github.com/reiqr/shiroha-quiz/releases/tag/v0.9.21-native) |
+| Windows 电脑 | 下载 Web ZIP，解压后双击 `打开Shiroha Quiz.cmd` | [下载 Windows Web ZIP](https://github.com/reiqr/shiroha-quiz/releases/tag/v2.8.15-beta) |
 | 先体验一下 | 在线版，免安装 | [打开在线版](https://reiqr.github.io/shiroha-quiz) |
 
 > 原生版和 Web 版使用独立版本号。在线 Web 版由 `main` 的 Web 源码部署，各下载包见对应的 [Release 附件](https://github.com/reiqr/shiroha-quiz/releases)。
@@ -183,7 +182,7 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 
 ### Web 版
 
-1. 从 [Web 下载页](https://github.com/reiqr/shiroha-quiz/releases/tag/v2.8.14-beta) 下载 Web ZIP 并解压。
+1. 从 [Web 下载页](https://github.com/reiqr/shiroha-quiz/releases/tag/v2.8.15-beta) 下载 Web ZIP 并解压。
 2. 双击 `打开Shiroha Quiz.cmd`，脚本会启动本地服务并打开浏览器，无需预装 Python。
 3. 在 **导入题库** 中粘贴文本或上传文件。
 4. 在 **识别预览** 中核对题型、答案和解析后导入。
@@ -193,7 +192,7 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 
 ### Android 原生版
 
-1. 从 [Android 下载页](https://github.com/reiqr/shiroha-quiz/releases/tag/v0.9.20-native) 下载并安装 `*-native-release.apk`。
+1. 从 [Android 下载页](https://github.com/reiqr/shiroha-quiz/releases/tag/v0.9.21-native) 下载并安装 `*-native-release.apk`。
 2. 在 **导入** 页面选择文件或粘贴文本。
 3. 在 **核对页** 检查识别结果，必要时手动修正或使用 AI 辅助。选「新建题库」后，可在「一级分组」选择已有分组。
 4. 进入 **练习**。有章节的题库可在「章节范围」勾选要练的章节，也可选「全部章节」练整库。还能切换考试或在答题方式中选择背题。
@@ -237,8 +236,8 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 
 ## 下载与更新
 
-- [Android 原生 APK](https://github.com/reiqr/shiroha-quiz/releases/tag/v0.9.20-native)
-- [Windows Web ZIP](https://github.com/reiqr/shiroha-quiz/releases/tag/v2.8.14-beta)
+- [Android 原生 APK](https://github.com/reiqr/shiroha-quiz/releases/tag/v0.9.21-native)
+- [Windows Web ZIP](https://github.com/reiqr/shiroha-quiz/releases/tag/v2.8.15-beta)
 - [全部 Releases](https://github.com/reiqr/shiroha-quiz/releases)
 - [在线体验](https://reiqr.github.io/shiroha-quiz)
 - [CHANGELOG](./CHANGELOG.md)
