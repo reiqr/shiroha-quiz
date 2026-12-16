@@ -8,6 +8,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -149,6 +154,43 @@ fun ShirohaHeader(
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+// 先为末卡留出剩余空间，内容较长时按自然高度滚动，底部间距随内容一起滚动。
+@Composable
+internal fun RootTabSections(
+    scroll: ScrollState,
+    sections: @Composable ColumnScope.() -> Unit,
+    lastCard: @Composable (Dp) -> Unit
+) {
+    val density = LocalDensity.current
+    val gap = ShirohaSpacing.Lg
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val viewportHeight = constraints.maxHeight
+        val wide = maxWidth >= 680.dp
+        val bodyHeight = remember { mutableIntStateOf(0) }
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(scroll).padding(
+                start = ShirohaDimens.PageHorizontalPadding,
+                end = ShirohaDimens.PageHorizontalPadding,
+                top = ShirohaDimens.PageVerticalPadding,
+                bottom = ShirohaDimens.PageBottomPadding
+            ),
+            verticalArrangement = Arrangement.spacedBy(gap)
+        ) {
+            Column(
+                Modifier.onSizeChanged { bodyHeight.intValue = it.height },
+                verticalArrangement = Arrangement.spacedBy(gap),
+                content = sections
+            )
+            val remaining = with(density) {
+                (viewportHeight - bodyHeight.intValue - gap.roundToPx() -
+                    ShirohaDimens.PageVerticalPadding.roundToPx() -
+                    ShirohaDimens.PageBottomPadding.roundToPx()).coerceAtLeast(0).toDp()
+            }
+            lastCard(if (bodyHeight.intValue == 0 || wide) 0.dp else remaining)
         }
     }
 }

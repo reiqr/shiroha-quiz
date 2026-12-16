@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.rememberScrollState
 import com.yiqiu.shirohaquiz.ui.components.shirohaNoRippleClickable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -95,7 +96,12 @@ fun HomeScreen(
         }
         Column(
             modifier = homeContentModifier
-                .padding(horizontal = ShirohaSpacing.Xl, vertical = ShirohaSpacing.Sm)
+                .padding(
+                    start = ShirohaDimens.PageHorizontalPadding,
+                    end = ShirohaDimens.PageHorizontalPadding,
+                    top = ShirohaDimens.PageVerticalPadding,
+                    bottom = ShirohaDimens.PageBottomPadding
+                )
         ) {
             ShirohaHeader(
                 kicker = "Shiroha Quiz",
@@ -151,7 +157,6 @@ fun HomeScreen(
                     Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .padding(bottom = homeSectionGap)
                         .onSizeChanged { size ->
                             val gridHeight = with(density) { size.height.toDp() }
                             if (gridHeight < shortcutGridMinHeight) {
@@ -160,10 +165,6 @@ fun HomeScreen(
                         }
                 }
             )
-
-            if (compactHomeLayout) {
-                Spacer(Modifier.height(homeSectionGap))
-            }
         }
     }
 }
@@ -324,7 +325,7 @@ private fun HomeShortcutGrid(
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier,
+        modifier = modifier.testTag("home_shortcuts"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(

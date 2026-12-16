@@ -415,7 +415,7 @@ fun PracticeScreen(
     var practiceHeaderHeight by remember { mutableIntStateOf(0) }
     val practiceCardBudget = with(LocalDensity.current) {
         practiceViewportHeight - practiceHeaderHeight -
-            (ShirohaSpacing.Sm + ShirohaSpacing.Lg + ShirohaSpacing.Xxl).roundToPx()
+            ShirohaSpacing.Sm.roundToPx() - ShirohaSpacing.Lg.roundToPx() - ShirohaDimens.PageBottomPadding.roundToPx()
     }
     LaunchedEffect(isPracticeRunning, practiceScopeKey) {
         if (!isPracticeRunning) {
@@ -433,7 +433,7 @@ fun PracticeScreen(
                 start = ShirohaSpacing.Xl,
                 top = ShirohaSpacing.Sm,
                 end = ShirohaSpacing.Xl,
-                bottom = ShirohaSpacing.Xxl
+                bottom = ShirohaDimens.PageBottomPadding
             ),
         verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
     ) {
@@ -2097,7 +2097,7 @@ private fun PracticeSetupPanel(
     val batch = !reciteMode && selectedPracticeMode == QuizRepository.PRACTICE_MODE_BATCH
     val density = LocalDensity.current
     val verticalPadding = ShirohaSpacing.Lg
-    val contentBudgetPx = cardBudgetPx?.minus(with(density) { (verticalPadding * 2).roundToPx() })
+    val contentBudgetPx = cardBudgetPx?.minus(with(density) { verticalPadding.roundToPx() * 2 })
 
     GlassCard(modifier = modifier, contentPadding = 0.dp) {
         PracticeSetupGroups(

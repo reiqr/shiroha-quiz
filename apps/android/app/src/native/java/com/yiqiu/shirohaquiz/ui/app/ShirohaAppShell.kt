@@ -16,6 +16,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -282,6 +283,7 @@ fun ShirohaAppShell() {
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                             onOpen = { navigateTo(MainTab.CloudBackup) })
                         BottomAppBar(
+                            modifier = Modifier.testTag("root_bottom_bar"),
                             containerColor = ShirohaColors.BottomBar,
                             tonalElevation = 0.dp
                         ) {

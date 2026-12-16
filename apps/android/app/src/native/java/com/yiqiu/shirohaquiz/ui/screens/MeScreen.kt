@@ -6,6 +6,8 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.platform.testTag
+import com.yiqiu.shirohaquiz.ui.components.RootTabSections
 import com.yiqiu.shirohaquiz.ui.components.shirohaNoRippleClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -95,17 +97,7 @@ fun MeScreen(
 ) {
     val context = LocalContext.current
 
-    Column(
-        modifier = Modifier
-            .verticalScroll(rememberScrollState())
-            .padding(
-                start = ShirohaSpacing.Xl,
-                top = ShirohaSpacing.Sm,
-                end = ShirohaSpacing.Xl,
-                bottom = ShirohaSpacing.Xxl
-            ),
-        verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
-    ) {
+    RootTabSections(rememberScrollState(), sections = {
         Column(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = "Me",
@@ -147,64 +139,69 @@ fun MeScreen(
             modifier = Modifier.height(ShirohaDimens.HeroCardHeight),
             imageSize = ShirohaDimens.HeroImageSize
         )
-
-        GlassCard {
-            Text(
-                text = "功能与档案",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(12.dp))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.DarkMode,
-                title = "外观偏好",
-                desc = "主题、动画、开屏图和图标。",
-                onClick = onOpenAppearancePreference
-            )
-            Spacer(Modifier.height(10.dp))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.Tune,
-                title = "刷题偏好",
-                desc = "答题方式、组题与切题设置。",
-                onClick = onOpenPracticePreference
-            )
-            Spacer(Modifier.height(10.dp))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.FactCheck,
-                title = "错题本",
-                desc = "错题收录、掌握与智能复习。",
-                onClick = onOpenWrongBookPreference
-            )
-            Spacer(Modifier.height(10.dp))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.AutoAwesome,
-                title = "AI 设置",
-                desc = "接口配置、导入辅助与题目分析。",
-                onClick = onOpenAiSettings
-            )
-            Spacer(Modifier.height(10.dp))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.Save,
-                title = "数据管理",
-                desc = "题库导入导出、备份与清理。",
-                onClick = onOpenDataManagement
-            )
-            Spacer(Modifier.height(10.dp))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.Article,
-                title = "标准导入格式",
-                desc = "查看题库、答案与解析格式。",
-                onClick = onOpenStandardFormat
-            )
-            Spacer(Modifier.height(10.dp))
-            FeaturePlanStrip(
-                icon = Icons.Rounded.Description,
-                title = "关于 Shiroha Quiz",
-                desc = "版本、项目与开源信息。",
-                onClick = onOpenAbout
-            )
+    }) { remaining ->
+        GlassCard(modifier = Modifier.testTag("me_features"), contentPadding = 0.dp) {
+            Column(
+                Modifier.heightIn(min = remaining).padding(ShirohaSpacing.Xl),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "功能与档案",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(ShirohaSpacing.Sm))
+                FeaturePlanStrip(
+                    icon = Icons.Rounded.DarkMode,
+                    title = "外观偏好",
+                    desc = "主题、动画、开屏图和图标。",
+                    onClick = onOpenAppearancePreference
+                )
+                Spacer(Modifier.height(ShirohaSpacing.Xs))
+                FeaturePlanStrip(
+                    icon = Icons.Rounded.Tune,
+                    title = "刷题偏好",
+                    desc = "答题方式、组题与切题设置。",
+                    onClick = onOpenPracticePreference
+                )
+                Spacer(Modifier.height(ShirohaSpacing.Xs))
+                FeaturePlanStrip(
+                    icon = Icons.Rounded.FactCheck,
+                    title = "错题本",
+                    desc = "错题收录、掌握与智能复习。",
+                    onClick = onOpenWrongBookPreference
+                )
+                Spacer(Modifier.height(ShirohaSpacing.Xs))
+                FeaturePlanStrip(
+                    icon = Icons.Rounded.AutoAwesome,
+                    title = "AI 设置",
+                    desc = "接口配置、导入辅助与题目分析。",
+                    onClick = onOpenAiSettings
+                )
+                Spacer(Modifier.height(ShirohaSpacing.Xs))
+                FeaturePlanStrip(
+                    icon = Icons.Rounded.Save,
+                    title = "数据管理",
+                    desc = "题库导入导出、备份与清理。",
+                    onClick = onOpenDataManagement
+                )
+                Spacer(Modifier.height(ShirohaSpacing.Xs))
+                FeaturePlanStrip(
+                    icon = Icons.Rounded.Article,
+                    title = "标准导入格式",
+                    desc = "查看题库、答案与解析格式。",
+                    onClick = onOpenStandardFormat
+                )
+                Spacer(Modifier.height(ShirohaSpacing.Xs))
+                FeaturePlanStrip(
+                    icon = Icons.Rounded.Description,
+                    title = "关于 Shiroha Quiz",
+                    desc = "版本、项目与开源信息。",
+                    onClick = onOpenAbout
+                )
+            }
         }
     }
 }

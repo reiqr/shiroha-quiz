@@ -956,9 +956,9 @@ internal fun ImportScreen(
     ) {
         with(importLayoutDensity) {
             val targetCardHeight = importViewportHeightPx - importTopContentHeightPx -
-                ShirohaSpacing.Sm.roundToPx() - ShirohaSpacing.Xxl.roundToPx() - ShirohaSpacing.Lg.roundToPx()
+                ShirohaSpacing.Sm.roundToPx() - ShirohaDimens.PageBottomPadding.roundToPx() - ShirohaSpacing.Lg.roundToPx()
             val cardOutsideField = importEditorCardHeightPx - importEditorFieldHeightPx
-            (targetCardHeight - cardOutsideField).coerceAtLeast(104.dp.roundToPx()).toDp()
+            (targetCardHeight - cardOutsideField).coerceAtLeast(84.dp.roundToPx()).toDp()
         }
     } else {
         104.dp
@@ -974,7 +974,7 @@ internal fun ImportScreen(
                 start = ShirohaSpacing.Xl,
                 top = ShirohaSpacing.Sm,
                 end = ShirohaSpacing.Xl,
-                bottom = ShirohaSpacing.Xxl
+                bottom = ShirohaDimens.PageBottomPadding
             ),
         verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
     ) {
@@ -1223,7 +1223,7 @@ internal fun ImportScreen(
                         minLines = when {
                             useDualImport -> 7
                             hasRawText || hasSelectedFile -> 9
-                            else -> 4
+                            else -> 2
                         },
                         textStyle = MaterialTheme.typography.bodyMedium,
                         placeholder = { Text("把标准题库文本粘贴到这里，或通过上方选择文件导入。") }

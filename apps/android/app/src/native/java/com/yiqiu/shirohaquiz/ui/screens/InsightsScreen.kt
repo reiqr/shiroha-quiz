@@ -6,6 +6,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
+import com.yiqiu.shirohaquiz.ui.components.RootTabSections
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.yiqiu.shirohaquiz.state.*
@@ -73,7 +75,7 @@ internal fun InsightsScreen(
     }
     val tasks: @Composable () -> Unit = {
         GlassCard(contentPadding = 0.dp) {
-            Column(Modifier.padding(horizontal = ShirohaSpacing.Lg, vertical = 12.dp)) {
+            Column(Modifier.padding(horizontal = ShirohaSpacing.Lg, vertical = ShirohaSpacing.Sm)) {
                 val ready = Quiz.practiceQuestions.isEmpty()
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("今日待办", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
@@ -115,10 +117,7 @@ internal fun InsightsScreen(
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 680.dp
-        Column(Modifier.verticalScroll(homeScroll).padding(
-            start = ShirohaSpacing.Xl, end = ShirohaSpacing.Xl, top = ShirohaSpacing.Sm, bottom = 24.dp
-        ),
-            verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)) {
+        RootTabSections(homeScroll, sections = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ShirohaHeader("Insights", "学习分析", "", Modifier.weight(1f))
                 Text("${banks.size} 库 · ${keys.size} 题", color = MaterialTheme.colorScheme.primary)
@@ -157,7 +156,9 @@ internal fun InsightsScreen(
                 tasks()
                 Distribution(slices) { report = 10 + it }
             }
-            StudyMetrics(banks.map { it.id }.toSet(), if (conditional) keys else null, range == 2) { report = it }
+        }) { remaining ->
+            StudyMetrics(banks.map { it.id }.toSet(), if (conditional) keys else null, range == 2,
+                remaining) { report = it }
         }
     }
 }
@@ -191,8 +192,8 @@ private fun TaskRow(icon: ImageVector, label: String, count: Int, ready: Boolean
 private fun Distribution(counts: IntArray, open: (Int) -> Unit) {
     val total = counts.sum()
     val colors = listOf(MaterialTheme.colorScheme.primary, Color(0xff43ae91), Color(0xffe9a547), Color(0xffe86e80), MaterialTheme.colorScheme.onSurface.copy(alpha = .12f))
-    GlassCard(contentPadding = 16.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    GlassCard(contentPadding = ShirohaSpacing.Md) {
+        Row(Modifier.padding(horizontal = ShirohaSpacing.Xs), verticalAlignment = Alignment.CenterVertically) {
             Text("题目分布", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             if (total > 0) Text("覆盖率 %.1f%%".format(100.0 * (total - counts.last()) / total), style = MaterialTheme.typography.bodySmall)
         }
@@ -226,7 +227,7 @@ private fun Distribution(counts: IntArray, open: (Int) -> Unit) {
 }
 
 @Composable
-private fun StudyMetrics(ids: Set<String>, keys: Set<Pair<String, String>>?, all: Boolean, open: (Int) -> Unit) {
+private fun StudyMetrics(ids: Set<String>, keys: Set<Pair<String, String>>?, all: Boolean, remaining: androidx.compose.ui.unit.Dp, open: (Int) -> Unit) {
     val stats = remember(ids, keys, all, Quiz.studyRecords.toList()) { studyMetrics(Quiz.studyRecords, ids, keys, all) }
     val seconds = stats.timeMs / 1000
     val time = when {
@@ -236,8 +237,12 @@ private fun StudyMetrics(ids: Set<String>, keys: Set<Pair<String, String>>?, all
         else -> "${seconds / 3600}时${seconds / 60 % 60}分"
     }
 
-    GlassCard(modifier = Modifier.clickable { open(0) }, contentPadding = 12.dp) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    GlassCard(modifier = Modifier.testTag("study_metrics").clickable { open(0) }, contentPadding = 0.dp) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = remaining)
+                .padding(horizontal = ShirohaSpacing.Md, vertical = ShirohaSpacing.Sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             listOf("累计学习" to time, "练习" to "${stats.practice} 次", "考试" to "${stats.exams} 次",
                 "平均用时" to (stats.meanMs?.let { "%.1f 秒".format(it / 1000) } ?: "—")
             ).forEachIndexed { index, (label, value) ->

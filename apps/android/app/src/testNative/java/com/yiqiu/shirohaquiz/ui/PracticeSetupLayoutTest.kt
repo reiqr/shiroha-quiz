@@ -7,6 +7,10 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import com.yiqiu.shirohaquiz.state.WrongQuestionEntry
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -56,6 +60,22 @@ class PracticeSetupLayoutTest {
             expectedShortcut = false,
             useAppShell = true
         )
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "zh-rCN-w412dp-h881dp-normal-port-496dpi")
+    @Test fun rootTabsAlignOnFirstFrameAfterLayout() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
+            QuizRepository.PRACTICE_MODE_INSTANT, width = 1280, height = 2732,
+            useAppShell = true, verifyTabs = true)
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "zh-rCN-w360dp-h680dp-normal-port-xhdpi")
+    @Test fun compactRootTabsScrollToLastCardAtLargeFont() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
+            QuizRepository.PRACTICE_MODE_INSTANT, width = 720, height = 1360,
+            useAppShell = true, verifyTabs = true, fontScale = 1.3f)
     }
 
     @Test fun chapterPracticeCoreActionsAreVisibleInsideFullTwentyByNineAppShell() {
@@ -133,6 +153,8 @@ class PracticeSetupLayoutTest {
         openImport: Boolean = false,
         answerStem: String? = null,
         expectAnswerScroll: Boolean = false,
+        verifyTabs: Boolean = false,
+        fontScale: Float = 1f,
         customRangeEntry: String? = null
     ): Pair<Int, Float> {
         QuizRepository.resetForTesting()
@@ -172,11 +194,18 @@ class PracticeSetupLayoutTest {
                 assertTrue(QuizRepository.startPracticeSession(1, setOf(QuestionType.SINGLE),
                     sourceQuestions = listOf(question), randomize = false))
             }
+            if (verifyTabs) {
+                val bank = QuizRepository.banks.first()
+                QuizRepository.wrongBook.add(WrongQuestionEntry(bank.id, bank.name,
+                    bank.questions.first(), listOf("B"), "练习", 1L, reviewed = null))
+            }
             composeView.setParentCompositionContext(recomposer)
             controller.get().setContentView(composeView)
             composeView.setContent {
                 ShirohaQuizTheme(darkTheme = !useAppShell) {
-                    if (useAppShell) ShirohaAppShell()
+                    if (useAppShell) CompositionLocalProvider(
+                        LocalDensity provides Density(LocalDensity.current.density, fontScale)
+                    ) { ShirohaAppShell() }
                     else Box { PracticeScreen(chapterSelection = if (chapter) ChapterPracticeScope("bank", "chapter") else null) }
                 }
             }
@@ -195,6 +224,38 @@ class PracticeSetupLayoutTest {
             fun nodes(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::nodes)
             fun currentNodes() = nodes(requireNotNull(root(composeView)).semanticsOwner.rootSemanticsNode)
             repeat(5) { frame() }
+            if (verifyTabs) {
+                val gaps = mutableMapOf<String, Float>()
+                val density = context.resources.displayMetrics.density
+                for ((label, tag) in listOf("首页" to "home_shortcuts", "练习" to "practice_setup_panel",
+                    "导入" to "import_editor_card", "分析" to "study_metrics", "我的" to "me_features")) {
+                    if (label != "首页") {
+                        val tab = currentNodes().first { node ->
+                            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label } &&
+                                node.config.getOrNull(SemanticsActions.OnClick) != null
+                        }
+                        assertTrue(tab.config[SemanticsActions.OnClick].action!!.invoke())
+                        repeat(28) { frame() }
+                    }
+                    fun tagged(id: String) = currentNodes().single { it.config.getOrNull(SemanticsProperties.TestTag) == id }
+                    val bar = tagged("root_bottom_bar")
+                    if (fontScale > 1f) {
+                        val scroll = currentNodes().firstOrNull {
+                            it.config.getOrNull(SemanticsActions.ScrollBy) != null &&
+                                it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null
+                        }
+                        if (scroll != null) {
+                            assertTrue(scroll.config[SemanticsActions.ScrollBy].action!!.invoke(0f, height.toFloat() * 2))
+                            repeat(50) { frame() }
+                        }
+                    }
+                    val bottom = tagged(tag)
+                    gaps[label] = bar.positionInRoot.y - bottom.positionInRoot.y - bottom.size.height
+                }
+                println("Root gaps px (density=$density, scale=$fontScale): $gaps")
+                gaps.forEach { (label, gap) -> assertEquals("$label / $gaps", 24f * density, gap, 2f) }
+                return 0 to 0f
+            }
             if (useAppShell) {
                 val tabTitle = if (openImport) "导入" else "练习"
                 val practiceTab = currentNodes().first {

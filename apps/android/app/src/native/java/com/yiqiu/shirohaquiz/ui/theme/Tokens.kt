@@ -108,6 +108,7 @@ object ShirohaDimens {
     val Hairline = 1.dp
     val PageHorizontalPadding = ShirohaSpacing.Xl
     val PageVerticalPadding = ShirohaSpacing.Sm
+    val PageBottomPadding = ShirohaSpacing.Xxl
 
     val HeroCardHeight = 132.dp
     val HeroImageSize = 92.dp
