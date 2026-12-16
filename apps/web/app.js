@@ -200,6 +200,8 @@ function studyPreferences(){
   const raw=state.settings?.webStudy||{};
   const result={};
   for(const key of ['autoSubmit','autoNext','nextRequiresResult','rememberPractice','shufflePractice','rememberExam','shuffleExam'])result[key]=raw[key]===true;
+  const threshold=raw.masteryThreshold;
+  result.masteryThreshold=Number.isInteger(threshold)&&threshold>=1&&threshold<=8?threshold:2;
   return {...result,lastPractice:raw.lastPractice||null,lastExam:raw.lastExam||null};
 }
 function saveStudyPreferences(next){
@@ -248,6 +250,13 @@ function ensureStudyPreferencesUi(){
       ['shuffleExam','考试打乱选项','仅单选、多选；下次开始考试生效，原题和记录不变。']
     ]]];
     mount.insertAdjacentHTML('beforeend',`<div id="study-preferences">${groups.map(([title,rows])=>`<div class="data-tools-v23"><h3>${title}</h3>${rows.map(([key,title,desc])=>`<label class="study-setting-row-v39"><span><b>${title}</b><small>${desc}</small></span><input type="checkbox" role="switch" data-study-setting="${key}" /></label>`).join('')}</div>`).join('')}</div>`);
+    $('#study-preferences').insertAdjacentHTML('beforeend',`<div class="data-tools-v23"><h3>错题设置</h3>
+      <label class="study-setting-row-v39"><span><b>连续答对几次算掌握</b><small>从下次作答生效，已掌握的题目保留状态。</small></span>
+      <select id="mastery-threshold" style="width:auto">${Array.from({length:8},(_,i)=>`<option value="${i+1}">${i+1} 次${i===1?'（默认）':''}</option>`).join('')}</select></label></div>`);
+    $('#mastery-threshold').onchange=event=>{
+      if(saveStudyPreferences({...studyPreferences(),masteryThreshold:Number(event.target.value)}))toast('设置已保存。','ok');
+      syncStudyPreferencesUi();
+    };
     $$('#study-preferences [data-study-setting]').forEach(el=>el.onchange=()=>{
       const prefs=studyPreferences(),key=el.dataset.studySetting;
       const saved=saveStudyPreferences({...prefs,[key]:el.checked});
@@ -259,6 +268,8 @@ function ensureStudyPreferencesUi(){
 }
 function syncStudyPreferencesUi(){
   const prefs=studyPreferences();
+  const threshold=$('#mastery-threshold');
+  if(threshold)threshold.value=String(prefs.masteryThreshold);
   $$('#study-preferences [data-study-setting]').forEach(el=>el.checked=prefs[el.dataset.studySetting]);
 }
 function resetStudyPracticeForm(){
@@ -8059,7 +8070,7 @@ function getWrongEntries(bid=activeBank().id){const v=state.wrongBook[bid]||[];i
 function setWrongEntries(entries,bid=activeBank().id){state.wrongBook[bid]=entries}
 function nextWrongReviewIsoV24(level,base=Date.now()){const days=[1,1,3,7,14,30,60][Math.max(0,Math.min(6,Number(level||0)))]||1;return new Date(base+days*86400000).toISOString()}
 function addWrong(id,bid=activeBank().id,answered=true){const arr=getWrongEntries(bid);let e=arr.find(x=>x.id===id);if(e&&answered)e.reviewed=true;if(!e){e={id,reviewed:false,wrongCount:0,rightCount:0,reviewRightCount:0,streakCorrectCount:0,lastWrongAt:'',lastCorrectAt:'',lastReviewedAt:'',nextReviewAt:'',reviewLevel:0,lastAnswer:[],source:'web',timestamp:0,status:'未掌握'};arr.push(e)}const ts=Date.now();e.wrongCount++;e.rightCount=0;e.reviewRightCount=0;e.streakCorrectCount=0;e.reviewLevel=0;e.lastWrongAt=new Date(ts).toISOString();e.lastReviewedAt=e.lastWrongAt;e.nextReviewAt=nextWrongReviewIsoV24(0,ts);e.timestamp=ts;e.source='web';e.status='未掌握';setWrongEntries(arr,bid)}
-function markRight(id,bid=activeBank().id){const arr=getWrongEntries(bid);let e=arr.find(x=>x.id===id);if(!e)return;const ts=Date.now();e.reviewed=true;e.rightCount++;e.reviewRightCount=Number(e.reviewRightCount||0)+1;e.streakCorrectCount=Number(e.streakCorrectCount||0)+1;const mastered=e.streakCorrectCount>=2;e.reviewLevel=mastered?Math.max(2,Number(e.reviewLevel||0)+1):Math.max(1,Number(e.reviewLevel||0));e.lastCorrectAt=new Date(ts).toISOString();e.lastReviewedAt=e.lastCorrectAt;e.nextReviewAt=nextWrongReviewIsoV24(e.reviewLevel,ts);e.timestamp=ts;e.status=mastered?'已掌握':'复习中';setWrongEntries(arr,bid)}
+function markRight(id,bid=activeBank().id){const arr=getWrongEntries(bid);let e=arr.find(x=>x.id===id);if(!e)return;const ts=Date.now();e.reviewed=true;e.rightCount++;e.reviewRightCount=Number(e.reviewRightCount||0)+1;e.streakCorrectCount=Number(e.streakCorrectCount||0)+1;const mastered=e.status==='已掌握'||e.streakCorrectCount>=studyPreferences().masteryThreshold;e.reviewLevel=mastered?Math.max(2,Number(e.reviewLevel||0)+1):Math.max(1,Number(e.reviewLevel||0));e.lastCorrectAt=new Date(ts).toISOString();e.lastReviewedAt=e.lastCorrectAt;e.nextReviewAt=nextWrongReviewIsoV24(e.reviewLevel,ts);e.timestamp=ts;e.status=mastered?'已掌握':'复习中';setWrongEntries(arr,bid)}
 function removeWrong(id){const bid=activeBank().id;setWrongEntries(getWrongEntries(bid).filter(x=>x.id!==id),bid)}
 function makeAnswerDetail(item,chosen,ok,score,totalScore){const q=practiceQuestionV8916(item);const values=Array.isArray(chosen)?[...chosen]:[];const detail={questionId:q.id,question:short(q.question,120),type:q.type,category:q.category||'',chosen:values,userAnswer:[...values],answer:[...q.answer],correct:!!ok,score:ok?score:0,fullScore:score,time:now(),sourceBankId:practiceItemBankIdV8916(item),sourceBankName:practiceItemBankNameV8916(item),nativeQuestion:JSON.parse(JSON.stringify(q))};if(isMultiBlankQuestionV58914(q)){detail.blankAnswers=cloneBlankAnswersV58914(q.blankAnswers);detail.userBlankAnswers=[...values]}return detail}
 function finishPractice(exited=false){

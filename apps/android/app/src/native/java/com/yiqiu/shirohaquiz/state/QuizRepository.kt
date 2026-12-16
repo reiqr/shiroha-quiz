@@ -209,6 +209,7 @@ object QuizRepository {
     private const val KEY_SCREEN_READER_ASSIST_ENABLED = "screen_reader_assist_enabled"
     private const val KEY_EXAM_AUTO_NEXT_ENABLED = "exam_auto_next_enabled"
     private const val KEY_EXAM_OPTION_SHUFFLE_ENABLED = "exam_option_shuffle_enabled"
+    private const val KEY_MASTERY_THRESHOLD = "wrong_mastery_threshold"
     private const val KEY_WRONG_BOOK_SMART_REVIEW_ENABLED = "wrong_book_smart_review_enabled"
     private const val KEY_WRONG_BOOK_SCOPE_MODE = "wrong_book_scope_mode"
     private const val KEY_WRONG_BOOK_ADVANCED_REVIEW_SETTINGS_ENABLED = "wrong_book_advanced_review_settings_enabled"
@@ -319,6 +320,15 @@ object QuizRepository {
         private set
     var examOptionShuffleEnabled by mutableStateOf(false)
         private set
+    var masteryThreshold by mutableStateOf(2)
+        private set
+
+    fun updateMasteryThreshold(value: Int) {
+        require(value in 1..8)
+        masteryThreshold = value
+        persist()
+    }
+
     var wrongBookSmartReviewEnabled by mutableStateOf(false)
         private set
     var wrongBookScopeMode by mutableStateOf(WRONG_BOOK_SCOPE_ALL_BANKS)
@@ -572,6 +582,7 @@ object QuizRepository {
         screenReaderAssistEnabled = prefs.getBoolean(KEY_SCREEN_READER_ASSIST_ENABLED, false)
         examAutoNextEnabled = prefs.getBoolean(KEY_EXAM_AUTO_NEXT_ENABLED, false)
         examOptionShuffleEnabled = prefs.getBoolean(KEY_EXAM_OPTION_SHUFFLE_ENABLED, false)
+        masteryThreshold = prefs.getInt(KEY_MASTERY_THRESHOLD, 2).takeIf { it in 1..8 } ?: 2
         wrongBookSmartReviewEnabled = prefs.getBoolean(KEY_WRONG_BOOK_SMART_REVIEW_ENABLED, false)
         wrongBookScopeMode = normalizeWrongBookScopeMode(
             prefs.getString(KEY_WRONG_BOOK_SCOPE_MODE, WRONG_BOOK_SCOPE_ALL_BANKS) ?: WRONG_BOOK_SCOPE_ALL_BANKS
@@ -1874,7 +1885,6 @@ object QuizRepository {
             val nextReviewLevel = current.reviewLevel.coerceAtLeast(2)
             current.copy(
                 status = WrongStatus.MASTERED.label,
-                streakCorrectCount = current.streakCorrectCount.coerceAtLeast(2),
                 lastCorrectAt = now,
                 lastReviewedAt = now,
                 reviewLevel = nextReviewLevel,
@@ -4855,6 +4865,7 @@ object QuizRepository {
     }
 
     internal fun resetForTesting() {
+        masteryThreshold = 2
         progressFilter = 0
         banks.clear()
         wrongBook.clear()
@@ -5229,19 +5240,14 @@ object QuizRepository {
         val normalizedStatus = WrongStatus.normalize(entry.status)
         val normalizedReviewRightCount = entry.reviewRightCount.coerceAtLeast(0)
         val normalizedStreakCorrectCount = entry.streakCorrectCount.coerceAtLeast(0)
-        val sanitizedStatus = when {
-            normalizedStatus == WrongStatus.MASTERED.label -> WrongStatus.MASTERED.label
-            isWrongEntryMastered(normalizedReviewRightCount, normalizedStreakCorrectCount) -> WrongStatus.MASTERED.label
-            else -> normalizedStatus
-        }
         return entry.copy(
             question = sanitizeQuestion(entry.question),
             wrongCount = entry.wrongCount.coerceAtLeast(0),
             rightCount = entry.rightCount.coerceAtLeast(0),
-            reviewRightCount = if (sanitizedStatus == WrongStatus.MASTERED.label && normalizedReviewRightCount == 0 && normalizedStreakCorrectCount == 0) 2 else normalizedReviewRightCount,
-            streakCorrectCount = if (sanitizedStatus == WrongStatus.MASTERED.label && normalizedReviewRightCount == 0 && normalizedStreakCorrectCount == 0) 2 else normalizedStreakCorrectCount,
+            reviewRightCount = normalizedReviewRightCount,
+            streakCorrectCount = normalizedStreakCorrectCount,
             lastWrongAt = if (entry.lastWrongAt > 0L) entry.lastWrongAt else entry.timestamp,
-            status = sanitizedStatus,
+            status = normalizedStatus,
             lastReviewedAt = entry.lastReviewedAt?.takeIf { it > 0L },
             nextReviewAt = entry.nextReviewAt?.takeIf { it > 0L },
             reviewLevel = entry.reviewLevel.coerceIn(0, 5)
@@ -5615,7 +5621,7 @@ object QuizRepository {
         val nextRightCount = current.rightCount + 1
         val nextReviewRightCount = current.reviewRightCount + 1
         val nextStreakCorrectCount = current.streakCorrectCount + 1
-        val mastered = isWrongEntryMastered(nextReviewRightCount, nextStreakCorrectCount)
+        val mastered = current.status == WrongStatus.MASTERED.label || nextStreakCorrectCount >= masteryThreshold
         val nextStatus = if (mastered) WrongStatus.MASTERED.label else WrongStatus.REVIEWING.label
         val nextReviewLevel = nextReviewLevelAfterCorrect(current, mastered)
         wrongBook[index] = current.copy(
@@ -5631,10 +5637,6 @@ object QuizRepository {
             reviewLevel = nextReviewLevel,
             nextReviewAt = nextReviewTimeForLevel(now, nextReviewLevel)
         )
-    }
-
-    private fun isWrongEntryMastered(reviewRightCount: Int, streakCorrectCount: Int): Boolean {
-        return streakCorrectCount >= 2
     }
 
     private fun clampGroupSequentialProgress(groupName: String) {
@@ -5986,6 +5988,7 @@ object QuizRepository {
             .putBoolean(KEY_SCREEN_READER_ASSIST_ENABLED, screenReaderAssistEnabled)
             .putBoolean(KEY_EXAM_AUTO_NEXT_ENABLED, examAutoNextEnabled)
             .putBoolean(KEY_EXAM_OPTION_SHUFFLE_ENABLED, examOptionShuffleEnabled)
+            .putInt(KEY_MASTERY_THRESHOLD, masteryThreshold)
             .putBoolean(KEY_WRONG_BOOK_SMART_REVIEW_ENABLED, wrongBookSmartReviewEnabled)
             .putString(KEY_WRONG_BOOK_SCOPE_MODE, wrongBookScopeMode)
             .putBoolean(KEY_WRONG_BOOK_ADVANCED_REVIEW_SETTINGS_ENABLED, wrongBookAdvancedReviewSettingsEnabled)

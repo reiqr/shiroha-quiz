@@ -42,6 +42,18 @@ assert.equal(entry().status,'复习中');
 api.toggleWrongMastery(entry());
 assert.equal(entry().rightCount,3);
 assert.equal(entry().status,'已掌握');
+assert.equal(api.studyPreferences().masteryThreshold,2);
+for(const threshold of [1,3,8]){
+ api.saveStudyPreferences({...api.studyPreferences(),masteryThreshold:threshold});
+ assert.equal(JSON.parse(api.serializeState()).settings.webStudy.masteryThreshold,threshold);
+ api.addWrong('q','bank');
+ for(let i=1;i<=threshold;i++){
+   api.markRight('q','bank');
+   assert.equal(entry().status,i===threshold?'已掌握':'复习中');
+ }
+}
+api.state.settings.webStudy.masteryThreshold=9;
+assert.equal(api.studyPreferences().masteryThreshold,2);
 const plain=value=>JSON.parse(JSON.stringify(value));
 assert.equal(api.studyPreferences().autoSubmit,false);
 assert.equal(api.studyPreferences().rememberExam,false);

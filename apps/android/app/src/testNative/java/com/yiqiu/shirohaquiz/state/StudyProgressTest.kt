@@ -31,6 +31,32 @@ class StudyProgressTest {
         quiz.selectBanks(listOf("a", "b"))
     }
 
+    @Test fun customMasteryAppliesToNewAnswersAndCancellationResetsTheStreak() {
+        seed()
+        assertEquals(2, quiz.masteryThreshold)
+        quiz.updateMasteryThreshold(3)
+        fun answer(value: String) {
+            assertTrue(quiz.startExam(2, 10))
+            quiz.toggleExamAnswer(value, false)
+            quiz.nextExamQuestion()
+            quiz.toggleExamAnswer("A", false)
+            quiz.submitExam()
+        }
+        answer("B")
+        repeat(2) { answer("A") }
+        assertEquals("复习中", quiz.wrongBook.single().status)
+        answer("A")
+        assertEquals("已掌握", quiz.wrongBook.single().status)
+        quiz.updateMasteryThreshold(8)
+        answer("A")
+        assertEquals("已掌握", quiz.wrongBook.single().status)
+        quiz.markWrongQuestionMastered(quiz.wrongBook.single(), false)
+        assertEquals(0, quiz.wrongBook.single().streakCorrectCount)
+        quiz.updateMasteryThreshold(1)
+        answer("A")
+        assertEquals("已掌握", quiz.wrongBook.single().status)
+    }
+
     @Test fun crossGroupAnswersStayIndependentAndSurviveHistoryDeletion() {
         seed()
         assertEquals("c", quiz.activeBankId)

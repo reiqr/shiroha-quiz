@@ -671,7 +671,7 @@ fun WrongBookPreferenceScreen(
             title = "默认错题本逻辑",
             paragraphs = listOf(
                 "练习、考试和错题复习中答错的题会自动收录，并累计答错、答对次数。",
-                "连续答对 2 次标记为已掌握；再次答错则回到未掌握。背题不计入，斩题不等于已掌握。"
+                "连续答对 ${QuizRepository.masteryThreshold} 次标记为已掌握，再次答错则回到未掌握。背题不计入，斩题不等于已掌握。"
             )
         )
 
@@ -682,6 +682,27 @@ fun WrongBookPreferenceScreen(
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(Modifier.height(12.dp))
+            var showThreshold by remember { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("连续答对几次算掌握", modifier = Modifier.weight(1f))
+                androidx.compose.foundation.layout.Box {
+                    TextButton(onClick = { showThreshold = true }) {
+                        Text("${QuizRepository.masteryThreshold} 次  ▾")
+                    }
+                    androidx.compose.material3.DropdownMenu(expanded = showThreshold, onDismissRequest = { showThreshold = false }) {
+                        (1..8).forEach { n ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(if (n == 2) "2 次（默认）" else "$n 次") },
+                                onClick = {
+                                    QuizRepository.updateMasteryThreshold(n)
+                                    showThreshold = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             PreferenceSwitchRow(
                 title = "错题练习高级设置",
                 desc = "开启后可筛选题型和题量；关闭后默认练习当前范围内全部可用错题。",
