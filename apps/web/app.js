@@ -8001,7 +8001,9 @@ function shouldUseDefaultImageOptions(question,options,answer,type,group=''){
   return hasQuestionImageContent(context)||/图形|图表|纸盒|折叠|问号|资料分析|材料分析/.test(context);
 }
 function questionHtml(q,examMode,idx=0,optionOrder=null){
-  const meta=`<div class="qmeta"><span class="pill">${label(q.type)}</span><span class="pill">${esc(q.category||'未分类')}</span>${examMode?`<span class="pill">${scoreOf(q)}分</span>`:''}</div><div class="question-title">${examMode?idx+'. ':''}${renderQuestionBodyV83(q)}</div>`;
+  const category=String(q.category||'').trim();
+  const categoryTag=category===label(q.type)?'':`<span class="pill">${esc(category||'未分类')}</span>`;
+  const meta=`<div class="qmeta"><span class="pill">${label(q.type)}</span>${categoryTag}${examMode?`<span class="pill">${scoreOf(q)}分</span>`:''}</div><div class="question-title">${examMode?idx+'. ':''}${renderQuestionBodyV83(q)}</div>`;
   if(q.type==='cloze'){
     const groups=(q.clozeItems||[]).map((item,index)=>`<div class="cloze-item-v391" data-cloze-index="${index}"><b>第${esc(item.number)}空</b><div class="options">${(item.options||[]).map(option=>`<label class="option" data-key="${esc(option.key)}"><input type="radio" name="q_${esc(q.id)}_${index}" value="${esc(option.key)}"><span class="option-key">${esc(option.key)}.</span><span class="option-text">${renderQuestionContent(option.text)}</span></label>`).join('')}</div></div>`).join('');
     return meta+`<div class="cloze-list-v391">${groups||'<div class="notice warn">完形填空缺少空位，请先在题库核对中补全。</div>'}</div>`;
