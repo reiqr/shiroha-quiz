@@ -151,6 +151,7 @@ import kotlin.math.abs
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PracticeScreen(
+    onOpenAnalysis: (List<com.yiqiu.shirohaquiz.state.PracticeQuestionSource>) -> Unit = {},
     onGoExam: () -> Unit = {},
     onOpenRecords: () -> Unit = {},
     onOpenQuickEdit: () -> Unit = {},
@@ -180,10 +181,10 @@ fun PracticeScreen(
     val result = QuizRepository.practiceLastResult
     val isReciteMode = QuizRepository.practiceSessionReciteMode
     val slashedVersion = QuizRepository.slashedQuestions.joinToString("|") { "${it.bankId}:${it.questionKey}" }
-    val practiceCandidateQuestions = remember(practiceScopeKey, QuizRepository.banks.toList(), slashedVersion) {
-        chapter?.let { QuizRepository.chapterPracticeSources(it).map { source -> source.question } }
-            ?: QuizRepository.activePracticePoolQuestions()
+    val sources = remember(practiceScopeKey, QuizRepository.banks.toList(), slashedVersion) {
+        chapter?.let(QuizRepository::chapterPracticeSources) ?: QuizRepository.activePracticePoolSources()
     }
+    val practiceCandidateQuestions = remember(sources) { sources.map { it.question } }
     val practiceScopeSummary = QuizRepository.currentPracticeScopeSummary()
     val availableCounts = remember(practiceCandidateQuestions) {
         QuizRepository.questionTypeCounts(practiceCandidateQuestions)
@@ -226,7 +227,7 @@ fun PracticeScreen(
             }
         )
     }
-    var randomRangeText by rememberSaveable(practiceScopeKey, settingsRoundKey) { mutableStateOf<String?>(null) }
+    var randomRangeText by rememberSaveable(practiceScopeKey, settingsRoundKey, QuizRepository.progressFilter) { mutableStateOf<String?>(null) }
     var sequentialStartMode by rememberSaveable(practiceScopeKey) {
         mutableStateOf(QuizRepository.SEQUENTIAL_START_LAST)
     }
@@ -238,8 +239,13 @@ fun PracticeScreen(
     val selectedBatchGroupSize = QuizRepository.preferredPracticeBatchGroupSize()
 
     val effectiveSelectedTypes = selectedTypes.ifEmpty { defaultPracticeTypes }
-    val selectedAvailable = remember(availableCounts, effectiveSelectedTypes) {
-        availableCounts.entries.sumOf { (type, count) -> if (type in effectiveSelectedTypes) count else 0 }
+    val filter = QuizRepository.progressFilter
+    val eligible = remember(sources, effectiveSelectedTypes) { sources.filter { it.question.type in effectiveSelectedTypes } }
+    val seenCount = remember(eligible, QuizRepository.banks.toList()) { QuizRepository.filterProgress(eligible, 2).size }
+    val selectedAvailable = when (filter) {
+        1 -> eligible.size - seenCount
+        2 -> seenCount
+        else -> eligible.size
     }
     val selectedQuestionCount = resolvePracticeQuestionCount(
         mode = selectedQuestionCountMode,
@@ -252,7 +258,7 @@ fun PracticeScreen(
         reciteMode = setupReciteMode
     )
     val sequentialProgressStartNumber = remember(
-        practiceScopeKey,
+        practiceScopeKey, filter,
         selectedTypes,
         selectedAvailable,
         sequentialProgressSnapshot,
@@ -266,7 +272,7 @@ fun PracticeScreen(
         ) + 1
     }
     val sequentialRangePreview = remember(
-        practiceScopeKey,
+        practiceScopeKey, filter,
         selectedQuestionCount,
         selectedTypes,
         sequentialStartMode,
@@ -305,9 +311,7 @@ fun PracticeScreen(
     }
     val startPracticeWithSettings: () -> Unit = {
         val safeTypes = effectiveSelectedTypes
-        val liveCandidates = chapter?.let { QuizRepository.chapterPracticeSources(it).map { source -> source.question } }
-            ?: QuizRepository.activePracticePoolQuestions()
-        val available = liveCandidates.count { it.type in safeTypes }
+        val available = selectedAvailable
         if (activeRandomRangeText != null) {
             parsePracticeQuestionRange(activeRandomRangeText, available)?.let { range ->
                 val count = range.last - range.first + 1
@@ -347,7 +351,8 @@ fun PracticeScreen(
                     questionCount = count,
                     allowedTypes = safeTypes,
                     sourceLabel = practiceSourceLabel,
-                    sourceItems = chapter?.let(QuizRepository::chapterPracticeSources),
+                    sourceItems = QuizRepository.filterProgress(eligible),
+                    sessionScopeType = QuizRepository.practiceScopeType,
                     sessionScopeName = chapterTitle?.let { practiceSourceLabel },
                     randomize = true,
                     practiceMode = if (QuizRepository.practiceReciteModeEnabled) QuizRepository.PRACTICE_MODE_INSTANT else selectedPracticeMode,
@@ -495,6 +500,8 @@ fun PracticeScreen(
 
         if (QuizRepository.practiceQuestions.isEmpty()) {
             PracticeSetupPanel(
+                seenCount = seenCount, poolSize = eligible.size, selectedAvailable = selectedAvailable,
+                onAnalysis = { onOpenAnalysis(eligible) },
                 modifier = Modifier.fillMaxWidth().testTag("practice_setup_panel"),
                 cardBudgetPx = practiceCardBudget.takeIf { practiceViewportHeight > 0 },
                 bankName = practiceScopeLabel,
@@ -589,6 +596,8 @@ fun PracticeScreen(
             )
         }
         val isSubmitted = effectiveResult != null
+        val timeKey = QuizRepository.currentPracticeSessionKey()
+        var asking by remember(timeKey) { mutableStateOf(false) }
         val isBatchPractice = QuizRepository.practiceMode == QuizRepository.PRACTICE_MODE_BATCH
         val isBatchSubmitted = isBatchPractice && QuizRepository.practiceBatchSubmitted
         val isBatchBeforeSubmit = isBatchPractice && !QuizRepository.practiceBatchSubmitted
@@ -623,6 +632,7 @@ fun PracticeScreen(
         var showBatchSubmitConfirm by rememberSaveable(practiceQuestions.size, QuizRepository.practiceBatchSubmitted, batchGroupStart) { mutableStateOf(false) }
         var batchMissingAnswerAiRunning by rememberSaveable(practiceQuestions.size, QuizRepository.practiceBatchSubmitted, batchGroupStart) { mutableStateOf(false) }
         var showExitPracticeConfirm by rememberSaveable(practiceQuestions.size) { mutableStateOf(false) }
+        TrackTime(QuizRepository.practiceTime, timeKey?.takeUnless { asking || isSubmitted || isReciteMode || showPracticeAnswerSheet || showExitPracticeConfirm || QuizRepository.practiceBatchSubmitted })
         var showUnsubmittedCompleteConfirm by rememberSaveable(practiceQuestions.size) { mutableStateOf(false) }
         var isUnsubmittedReviewMode by rememberSaveable(practiceQuestions.size) { mutableStateOf(false) }
 
@@ -1100,12 +1110,12 @@ fun PracticeScreen(
             }
         }
 
-        val showInkOnDevice = LocalConfiguration.current.smallestScreenWidthDp >= 600 ||
-            QuizRepository.phoneInkAnnotationsEnabled
+        val showInkOnDevice = QuizRepository.phoneInkAnnotationsEnabled
         val questionInk = rememberQuestionInkController(question) { strokes ->
             QuizRepository.saveQuestionInkAnnotations(question, strokes, fromExam = false)
         }
         LaunchedEffect(showInkOnDevice, questionInk) {
+            questionInk.visible = showInkOnDevice
             if (!showInkOnDevice) questionInk.changeEnabled(false)
         }
         val questionCardModifier = if (QuizRepository.swipeNavigationEnabled && !questionInk.enabled) {
@@ -1741,9 +1751,11 @@ fun PracticeScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (!isReciteMode) {
-                PracticeAnswerSheetShortcut(
-                    onClick = { showPracticeAnswerSheet = true }
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    PracticeAnswerSheetShortcut(onClick = { showPracticeAnswerSheet = true })
+                    androidx.compose.material3.TextButton(onClick = { asking = true }) { Text("问", fontWeight = FontWeight.Bold) }
+                }
+                if (asking) AskDialog(question, isSubmitted || isBatchSubmitted) { asking = false }
             }
             QuizSessionExitIconButton(
                 contentDescription = "退出练习",
@@ -2020,6 +2032,10 @@ fun PracticeQuickEditScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PracticeSetupPanel(
+    seenCount: Int,
+    poolSize: Int,
+    selectedAvailable: Int,
+    onAnalysis: () -> Unit,
     modifier: Modifier = Modifier,
     cardBudgetPx: Int?,
     bankName: String,
@@ -2056,8 +2072,26 @@ private fun PracticeSetupPanel(
     onStartPractice: () -> Unit
 ) {
     val context = LocalContext.current
-    val selectedAvailable = availableCounts.entries.sumOf { (type, count) -> if (type in selectedTypes) count else 0 }
     var setupDialog by remember { mutableStateOf<PracticeSetupSetting?>(null) }
+    var showProgress by remember { mutableStateOf(false) }
+    if (showProgress) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showProgress = false },
+            title = { Text("练习进度与筛选") },
+            text = {
+                Column {
+                    Text(bankName, style = MaterialTheme.typography.titleMedium)
+                    ProgressChoices(seenCount, poolSize) {
+                        showProgress = false
+                        onAnalysis()
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { showProgress = false }) { Text("完成") }
+            }
+        )
+    }
 
     val sequential = practiceOrderMode == QuizRepository.PRACTICE_ORDER_SEQUENTIAL
     val batch = !reciteMode && selectedPracticeMode == QuizRepository.PRACTICE_MODE_BATCH
@@ -2077,7 +2111,9 @@ private fun PracticeSetupPanel(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.Top
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).then(
+                            if (compactSpacing) Modifier.clickable { showProgress = true } else Modifier
+                        )) {
                             Text(
                                 text = bankName,
                                 style = MaterialTheme.typography.titleLarge,
@@ -2086,17 +2122,29 @@ private fun PracticeSetupPanel(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(Modifier.height(2.dp))
+                            val filterLabel = when (QuizRepository.progressFilter) {
+                                1 -> "只练未做"
+                                2 -> "只练已做"
+                                else -> "筛选"
+                            }
                             Text(
-                                text = scopeSummary,
+                                text = if (compactSpacing) "已练 $seenCount / $poolSize · $filterLabel ›" else scopeSummary,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (compactSpacing) {
+                                androidx.compose.material3.LinearProgressIndicator(
+                                    progress = { seenCount.toFloat() / poolSize.coerceAtLeast(1) },
+                                    modifier = Modifier.fillMaxWidth().height(3.dp),
+                                    trackColor = ShirohaColors.BrandPrimarySoft
+                                )
+                            }
                         }
                         ActionPillButton(
                             icon = Icons.Rounded.PlayArrow,
-                            text = "开始练习",
+                            text = if (selectedQuestionCount > 0) "开始练习" else "暂无题目",
                             enabled = selectedQuestionCount > 0,
                             modifier = Modifier.heightIn(min = 48.dp),
                             onClick = { if (selectedQuestionCount > 0) onStartPractice() }
@@ -2104,7 +2152,8 @@ private fun PracticeSetupPanel(
                     }
                 }
                 Column {
-                    Spacer(Modifier.height(ShirohaSpacing.Sm))
+                    Spacer(Modifier.height(if (compactSpacing) ShirohaSpacing.Xs else ShirohaSpacing.Sm))
+                    if (!compactSpacing) ProgressChoices(seenCount, poolSize, onAnalysis)
                     Text("练习方式", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(ShirohaSpacing.Xs))
                     Row(
@@ -2200,7 +2249,7 @@ private fun PracticeSetupPanel(
                             }
                             Spacer(Modifier.height(ShirohaSpacing.Sm))
                         }
-                        PracticeSetupSwitch("优先未做题", QuizRepository.practicePreferUnseenEnabled) {
+                        if (QuizRepository.progressFilter == 0) PracticeSetupSwitch("优先未做题", QuizRepository.practicePreferUnseenEnabled) {
                             QuizRepository.setPracticePreferUnseenEnabled(context, it)
                         }
                     }

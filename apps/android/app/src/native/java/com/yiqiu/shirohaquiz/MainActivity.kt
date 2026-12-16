@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
         LauncherIconSwitcher.applyShirohaMode(applicationContext, QuizRepository.shirohaModeEnabled)
         applyStatusBarTheme(QuizRepository.darkThemeEnabled)
         setContent {
-            val darkTheme = QuizRepository.darkThemeEnabled
+            val darkTheme = if (QuizRepository.followSystem) androidx.compose.foundation.isSystemInDarkTheme() else QuizRepository.darkThemeEnabled
             SideEffect {
                 applyStatusBarTheme(darkTheme)
             }

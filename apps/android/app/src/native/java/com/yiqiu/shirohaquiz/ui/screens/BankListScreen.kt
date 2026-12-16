@@ -1,6 +1,5 @@
 package com.yiqiu.shirohaquiz.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,20 +16,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Done
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,7 +35,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,6 +44,7 @@ import com.yiqiu.shirohaquiz.BuildConfig
 import com.yiqiu.shirohaquiz.importer.model.QuestionType
 import com.yiqiu.shirohaquiz.state.DEFAULT_BANK_GROUP_NAME
 import com.yiqiu.shirohaquiz.state.QuizBank
+import com.yiqiu.shirohaquiz.state.loadTrialBanks
 import com.yiqiu.shirohaquiz.state.QuizRepository
 import com.yiqiu.shirohaquiz.ui.components.ActionPillButton
 import com.yiqiu.shirohaquiz.ui.components.GlassCard
@@ -58,11 +52,9 @@ import com.yiqiu.shirohaquiz.ui.components.IllustrationHeroCard
 import com.yiqiu.shirohaquiz.ui.components.NoticeCard
 import com.yiqiu.shirohaquiz.ui.components.ShirohaDangerConfirmDialog
 import com.yiqiu.shirohaquiz.ui.components.ShirohaHeader
-import com.yiqiu.shirohaquiz.ui.components.StatusChip
 import com.yiqiu.shirohaquiz.ui.components.shirohaNoRippleClickable
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaColors
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaDimens
-import com.yiqiu.shirohaquiz.ui.theme.ShirohaRadius
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaSpacing
 import com.yiqiu.shirohaquiz.ui.util.bankDisplayPath
 
@@ -81,7 +73,22 @@ fun BankListScreen(
     var moveTarget by remember { mutableStateOf<QuizBank?>(null) }
     var moveGroupText by remember { mutableStateOf(DEFAULT_BANK_GROUP_NAME) }
     var deleteTarget by remember { mutableStateOf<QuizBank?>(null) }
-    var collapsedGroups by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    var expandedGroups by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    val chosen = QuizRepository.currentPracticeScopeBanks().map { it.id }
+    var draft by rememberSaveable(chosen, practiceScopeType) { mutableStateOf<List<String>?>(null) }
+    val checked = (draft ?: chosen).toSet()
+    val count = QuizRepository.banks.filter { it.id in checked }.sumOf { it.questions.size }
+    var samples by remember { mutableStateOf(false) }
+    if (samples) AlertDialog(
+        onDismissRequest = { samples = false },
+        title = { Text("载入示例题库") },
+        text = { Text("基础运算、生活数学共 4 库 80 题。将切换到示例练习范围，已有同一示例不会覆盖。可附带近 30 天模拟记录，旧版示例可补入历史趋势。") },
+        confirmButton = { TextButton(onClick = { QuizRepository.loadTrialBanks(true); samples = false }) { Text("附带模拟记录") } },
+        dismissButton = { TextButton(onClick = { QuizRepository.loadTrialBanks(false); samples = false }) { Text("仅载入题库") } }
+    )
+    fun toggle(ids: List<String>) {
+        draft = (if (checked.containsAll(ids)) checked - ids.toSet() else checked + ids).toList()
+    }
     var sampleLoadFailed by remember { mutableStateOf(false) }
 
     if (editTarget != null) {
@@ -173,347 +180,268 @@ fun BankListScreen(
         .entries
         .sortedBy { entry -> if (entry.key == DEFAULT_BANK_GROUP_NAME) "" else entry.key }
 
-    Column(
-        modifier = Modifier
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = ShirohaSpacing.Xl, vertical = ShirohaSpacing.Sm),
-        verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
-    ) {
-        ShirohaHeader(
-            kicker = "Banks",
-            title = "题库管理",
-            subtitle = ""
-        )
-
-        IllustrationHeroCard(
-            title = "整理题库",
-            subtitle = "管理题库和练习范围。",
-            imageRes = R.drawable.illus_bank_manage_hint_webp,
-            modifier = Modifier.height(ShirohaDimens.HeroCardHeight),
-            imageSize = ShirohaDimens.HeroImageSize
-        )
-
-        if (BuildConfig.PRACTICE_SAMPLE_ENABLED) {
-            ActionPillButton(
-                icon = Icons.Rounded.AutoStories,
-                text = "载入章节练习示例",
-                primary = false,
-                onClick = {
-                    val bankId = QuizRepository.loadChapterPracticeSample(context)
-                    sampleLoadFailed = bankId == null
-                    bankId?.let(onOpenBankDetail)
+    Column(Modifier.fillMaxWidth()) {
+        if (draft != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${checked.size} 库 · $count 题", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+                androidx.compose.material3.TextButton(onClick = { draft = null }) { Text("取消") }
+                androidx.compose.material3.Button(onClick = { QuizRepository.selectBanks(checked); draft = null }) {
+                    Text(if (checked.isEmpty()) "恢复当前题库" else "应用范围")
                 }
-            )
-            if (sampleLoadFailed) NoticeCard("未能保存章节练习示例。", warning = true)
-        }
-
-        GlassCard(contentPadding = 16.dp) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "当前题库：${QuizRepository.currentPracticeScopeLabel()}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "练习范围：${QuizRepository.currentPracticeScopeLabel()} · ${QuizRepository.currentPracticeScopeSummary()}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
 
-        GlassCard(
-            modifier = Modifier.shirohaNoRippleClickable(onClick = onOpenQuestionSearch),
-            contentPadding = 18.dp
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = ShirohaSpacing.Xl, vertical = ShirohaSpacing.Sm),
+            verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = "搜索题目",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp)
+            ShirohaHeader(
+                kicker = "Banks",
+                title = "题库管理",
+                subtitle = ""
+            )
+
+            IllustrationHeroCard(
+                title = "整理题库",
+                subtitle = "管理题库和练习范围。",
+                imageRes = R.drawable.illus_bank_manage_hint_webp,
+                modifier = Modifier.height(ShirohaDimens.HeroCardHeight),
+                imageSize = ShirohaDimens.HeroImageSize
+            )
+
+            if (BuildConfig.PRACTICE_SAMPLE_ENABLED) {
+                ActionPillButton(
+                    icon = Icons.Rounded.AutoStories,
+                    text = "载入章节练习示例",
+                    primary = false,
+                    onClick = {
+                        val bankId = QuizRepository.loadChapterPracticeSample(context)
+                        sampleLoadFailed = bankId == null
+                        bankId?.let(onOpenBankDetail)
+                    }
                 )
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                if (sampleLoadFailed) NoticeCard("未能保存章节练习示例。", warning = true)
+            }
+
+            GlassCard(contentPadding = 16.dp) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "搜索题目",
-                        style = MaterialTheme.typography.titleMedium,
+                        text = "当前题库：${activeBank?.name ?: "未选择"}",
+                        style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "搜题干、选项、答案或解析",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = if (draft != null) (if (checked.isEmpty()) "应用后恢复当前题库" else "待应用：${checked.size} 库 · $count 题") else "练习范围：${QuizRepository.currentPracticeScopeLabel()} · ${QuizRepository.currentPracticeScopeSummary()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = "进入题目搜索",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
-                )
+
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    androidx.compose.material3.TextButton(onClick = { draft = QuizRepository.banks.map { it.id } }) { Text("全选") }
+                    androidx.compose.material3.TextButton(onClick = { draft = emptyList() }) { Text("清除多选") }
+                    androidx.compose.material3.TextButton(onClick = {
+                        expandedGroups = if (expandedGroups.isEmpty()) groupedBanks.map { it.key } else emptyList()
+                    }) { Text(if (expandedGroups.isEmpty()) "展开全部" else "收起全部") }
+                }
             }
-        }
 
-        groupedBanks.forEach { entry ->
-            val groupName = entry.key
-            val banksInGroup = entry.value
-            val isExpanded = groupName !in collapsedGroups
-            val totalQuestions = banksInGroup.sumOf { it.questions.size }
-
-            GlassCard {
+            GlassCard(
+                modifier = Modifier.shirohaNoRippleClickable(onClick = onOpenQuestionSearch),
+                contentPadding = 18.dp
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .shirohaNoRippleClickable {
-                                collapsedGroups = if (isExpanded) {
-                                    (collapsedGroups + groupName).distinct()
-                                } else {
-                                    collapsedGroups - groupName
-                                }
-                            },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (isExpanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
-                            contentDescription = if (isExpanded) "收起分组" else "展开分组",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = "搜索题目",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "搜索题目",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = groupName,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${banksInGroup.size} 个题库 · $totalQuestions 题",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "搜题干、选项、答案或解析",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    CompactBankStateChip(
-                        text = if (practiceScopeType == QuizRepository.PRACTICE_SCOPE_GROUP && practiceScopeValue == groupName) "当前练习范围" else "设为练习范围",
-                        selected = practiceScopeType == QuizRepository.PRACTICE_SCOPE_GROUP && practiceScopeValue == groupName,
-                        onClick = {
-                            if (!(practiceScopeType == QuizRepository.PRACTICE_SCOPE_GROUP && practiceScopeValue == groupName)) {
-                                QuizRepository.setPracticeGroupScope(context, groupName)
-                            }
-                        }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = "进入题目搜索",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
+            }
 
-                if (isExpanded) {
-                    Spacer(Modifier.height(12.dp))
-                    banksInGroup.forEach { bank ->
-                        BankCard(
-                            bank = bank,
-                            isActive = bank.id == activeBank?.id,
-                            isPracticeScope = practiceScopeType == QuizRepository.PRACTICE_SCOPE_BANK && practiceScopeValue == bank.id,
-                            onOpenBankDetail = onOpenBankDetail,
-                            onSetActive = { QuizRepository.setActiveBank(context, bank.id) },
-                            onEdit = {
-                                editTarget = bank
-                                editNameText = bank.name
-                            },
-                            onMove = {
-                                moveTarget = bank
-                                moveGroupText = bank.groupName.ifBlank { DEFAULT_BANK_GROUP_NAME }
-                            },
-                            onDelete = {
-                                if (bank.id != "demo-bank") {
-                                    deleteTarget = bank
+            groupedBanks.forEach { entry ->
+                val groupName = entry.key
+                val banksInGroup = entry.value
+                val ids = banksInGroup.map { it.id }
+                val picked = ids.count { it in checked }
+                val isExpanded = groupName in expandedGroups
+                val totalQuestions = banksInGroup.sumOf { it.questions.size }
+
+                GlassCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .shirohaNoRippleClickable {
+                                    expandedGroups = if (isExpanded) expandedGroups - groupName else expandedGroups + groupName
+                                },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (isExpanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
+                                contentDescription = if (isExpanded) "收起分组" else "展开分组",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = groupName,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${banksInGroup.size} 库 · $totalQuestions 题 · 已选 $picked",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        androidx.compose.material3.TriStateCheckbox(
+                            state = when (picked) {
+                                0 -> androidx.compose.ui.state.ToggleableState.Off
+                                ids.size -> androidx.compose.ui.state.ToggleableState.On
+                                else -> androidx.compose.ui.state.ToggleableState.Indeterminate
+                            }, onClick = { toggle(ids) }
+                        )
+                        if (draft == null) {
+                            var menu by remember(groupName) { mutableStateOf(false) }
+                            Box {
+                                androidx.compose.material3.IconButton(onClick = { menu = true }) {
+                                    Icon(Icons.Rounded.MoreVert, "分组操作")
+                                }
+                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    val current = practiceScopeType == QuizRepository.PRACTICE_SCOPE_GROUP && practiceScopeValue == groupName
+                                    DropdownMenuItem(text = { Text(if (current) "当前练习组" else "练整组") },
+                                        enabled = !current, onClick = {
+                                            menu = false
+                                            QuizRepository.setPracticeGroupScope(context, groupName)
+                                        })
                                 }
                             }
-                        )
+                        }
+                    }
+
+                    if (isExpanded) {
                         Spacer(Modifier.height(12.dp))
+                        banksInGroup.forEach { bank ->
+                            BankCard(
+                                bank = bank,
+                                selecting = draft != null,
+                                isActive = bank.id == activeBank?.id,
+                                isPracticeScope = bank.id in checked,
+                                onToggle = { toggle(listOf(bank.id)) },
+                                onOpenBankDetail = onOpenBankDetail,
+                                onSetActive = { QuizRepository.setActiveBank(context, bank.id) },
+                                onEdit = {
+                                    editTarget = bank
+                                    editNameText = bank.name
+                                },
+                                onMove = {
+                                    moveTarget = bank
+                                    moveGroupText = bank.groupName.ifBlank { DEFAULT_BANK_GROUP_NAME }
+                                },
+                                onDelete = {
+                                    if (bank.id != "demo-bank") {
+                                        deleteTarget = bank
+                                    }
+                                }
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        }
                     }
                 }
             }
-        }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Start
-        ) {
-            ActionPillButton(
-                icon = Icons.Rounded.ArrowBack,
-                text = "返回首页",
-                primary = false,
-                modifier = Modifier.height(44.dp),
-                onClick = onBack
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Start
+            ) {
+                ActionPillButton(
+                    icon = Icons.Rounded.ArrowBack,
+                    text = "返回首页",
+                    primary = false,
+                    modifier = Modifier.height(44.dp),
+                    onClick = onBack
+                )
+            }
+            if (BuildConfig.DEBUG && BuildConfig.APPLICATION_ID.endsWith(".trial") && draft == null) {
+                TextButton(onClick = { samples = true }) { Text("载入示例题库 · 4 库 80 题") }
+            }
+            Spacer(Modifier.height(ShirohaSpacing.Xl))
         }
-        Spacer(Modifier.height(ShirohaSpacing.Xl))
     }
 }
 
 @Composable
 private fun BankCard(
     bank: QuizBank,
+    selecting: Boolean,
     isActive: Boolean,
     isPracticeScope: Boolean,
+    onToggle: () -> Unit,
     onOpenBankDetail: (String) -> Unit,
     onSetActive: () -> Unit,
     onEdit: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val singleCount = bank.questions.count { it.type == QuestionType.SINGLE }
-    val multipleCount = bank.questions.count { it.type == QuestionType.MULTIPLE }
-    val judgeCount = bank.questions.count { it.type == QuestionType.JUDGE }
-    val subjectiveCount = bank.questions.count { it.type == QuestionType.BLANK || it.type == QuestionType.SHORT }
     var moreMenuExpanded by remember { mutableStateOf(false) }
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shirohaNoRippleClickable { onOpenBankDetail(bank.id) },
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(ShirohaRadius.Lg),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, ShirohaColors.LineSoft)
+    Row(
+        Modifier.fillMaxWidth().shirohaNoRippleClickable { if (selecting) onToggle() else onOpenBankDetail(bank.id) }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                StatusChip("${bank.questions.size} 题", selected = true)
-                if (isPracticeScope) {
-                    Spacer(Modifier.width(6.dp))
-                    StatusChip("练习范围", selected = true)
-                }
-                Spacer(Modifier.weight(1f))
-                CompactBankStateChip(
-                    text = if (isActive) "当前题库" else "设为当前",
-                    selected = isActive && isPracticeScope,
-                    onClick = {
-                        if (!isActive || !isPracticeScope) onSetActive()
-                    }
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = bank.name,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "单选 $singleCount · 多选 $multipleCount · 判断 $judgeCount · 主观 $subjectiveCount",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(14.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ActionPillButton(
-                    icon = Icons.Rounded.Visibility,
-                    text = "详情",
-                    primary = false,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp),
-                    fillWidthContent = true,
-                    onClick = { onOpenBankDetail(bank.id) }
-                )
-                ActionPillButton(
-                    icon = Icons.Rounded.Edit,
-                    text = "编辑",
-                    primary = false,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp),
-                    fillWidthContent = true,
-                    onClick = onEdit
-                )
-                Box(modifier = Modifier.weight(1f)) {
-                    ActionPillButton(
-                        icon = Icons.Rounded.MoreVert,
-                        text = "更多",
-                        primary = false,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(42.dp),
-                        fillWidthContent = true,
-                        onClick = { moreMenuExpanded = true }
-                    )
-                    DropdownMenu(
-                        expanded = moreMenuExpanded,
-                        onDismissRequest = { moreMenuExpanded = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("移动到分组") },
-                            leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                            onClick = {
-                                moreMenuExpanded = false
-                                onMove()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("删除题库") },
-                            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null) },
-                            onClick = {
-                                moreMenuExpanded = false
-                                onDelete()
-                            }
-                        )
-                    }
-                }
-            }
+        Column(Modifier.weight(1f)) {
+            Text(bank.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text("${bank.questions.size} 题" + if (isActive) "  ·  当前题库" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         }
-    }
-}
-
-@Composable
-private fun CompactBankStateChip(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier.shirohaNoRippleClickable(onClick = onClick),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(ShirohaRadius.Pill),
-        color = if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.84f),
-        border = if (selected) null else BorderStroke(1.dp, ShirohaColors.LineStrong)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Done,
-                contentDescription = text,
-                modifier = Modifier.size(14.dp),
-                tint = if (selected) Color.White else MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = text,
-                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1
-            )
+        androidx.compose.material3.Checkbox(checked = isPracticeScope, onCheckedChange = { onToggle() })
+        if (!selecting) Box {
+            androidx.compose.material3.IconButton(onClick = { moreMenuExpanded = true }) {
+                Icon(Icons.Rounded.MoreVert, "更多操作")
+            }
+            DropdownMenu(expanded = moreMenuExpanded, onDismissRequest = { moreMenuExpanded = false }) {
+                DropdownMenuItem(text = { Text("题库详情") }, onClick = { moreMenuExpanded = false; onOpenBankDetail(bank.id) })
+                DropdownMenuItem(text = { Text("设为当前并单独练习") }, onClick = { moreMenuExpanded = false; onSetActive() })
+                DropdownMenuItem(text = { Text("编辑名称") }, onClick = { moreMenuExpanded = false; onEdit() })
+                DropdownMenuItem(text = { Text("移动到分组") }, onClick = { moreMenuExpanded = false; onMove() })
+                DropdownMenuItem(text = { Text("删除题库", color = MaterialTheme.colorScheme.error) },
+                    onClick = { moreMenuExpanded = false; onDelete() })
+            }
         }
     }
 }

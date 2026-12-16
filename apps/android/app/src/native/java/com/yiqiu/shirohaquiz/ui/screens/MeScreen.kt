@@ -129,11 +129,11 @@ fun MeScreen(
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(
-                    onClick = { QuizRepository.setDarkThemeEnabled(context, !QuizRepository.darkThemeEnabled) }
+                    onClick = { QuizRepository.setDarkThemeEnabled(context, !ShirohaColors.isDarkMode) }
                 ) {
                     Icon(
-                        imageVector = if (QuizRepository.darkThemeEnabled) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                        contentDescription = if (QuizRepository.darkThemeEnabled) "切换浅色模式" else "切换暗夜模式",
+                        imageVector = if (ShirohaColors.isDarkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                        contentDescription = if (ShirohaColors.isDarkMode) "切换浅色模式" else "切换暗夜模式",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(24.dp)
                     )
@@ -522,10 +522,7 @@ fun AppearancePreferenceScreen(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(12.dp))
-            ThemeChoiceRow(
-                darkThemeEnabled = QuizRepository.darkThemeEnabled,
-                onThemeChange = { enabled -> QuizRepository.setDarkThemeEnabled(context, enabled) }
-            )
+            AppearanceChoices()
             Spacer(Modifier.height(12.dp))
             PreferenceSwitchRow(
                 title = "卡片动画",
@@ -558,8 +555,8 @@ fun AppearancePreferenceScreen(
             )
             Spacer(Modifier.height(12.dp))
             PreferenceSwitchRow(
-                title = "手机批注入口",
-                desc = "平板默认显示批注入口；手机需要时可手动开启。",
+                title = "手写批注",
+                desc = "练习和考试中显示工具与笔迹，关闭后保留已有批注。",
                 checked = QuizRepository.phoneInkAnnotationsEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setPhoneInkAnnotationsEnabled(context, enabled) }
             )
@@ -1280,32 +1277,6 @@ private fun shouldReplaceAiModel(value: String): Boolean {
     return clean.isBlank() || clean in setOf("deepseek-chat", "gpt-4o-mini")
 }
 
-
-@Composable
-private fun ThemeChoiceRow(
-    darkThemeEnabled: Boolean,
-    onThemeChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(ShirohaSpacing.Sm)
-    ) {
-        ThemeChoiceTile(
-            icon = Icons.Rounded.LightMode,
-            title = "浅色模式",
-            selected = !darkThemeEnabled,
-            modifier = Modifier.weight(1f),
-            onClick = { onThemeChange(false) }
-        )
-        ThemeChoiceTile(
-            icon = Icons.Rounded.DarkMode,
-            title = "暗夜模式",
-            selected = darkThemeEnabled,
-            modifier = Modifier.weight(1f),
-            onClick = { onThemeChange(true) }
-        )
-    }
-}
 
 @Composable
 private fun ThemeChoiceTile(

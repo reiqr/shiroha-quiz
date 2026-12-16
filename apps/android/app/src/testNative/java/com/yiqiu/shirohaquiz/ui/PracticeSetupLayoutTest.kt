@@ -44,6 +44,20 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "mdpi")
 class PracticeSetupLayoutTest {
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "zh-rCN-w412dp-h873dp-normal-port-496dpi")
+    @Test fun phonePracticeKeepsProgressAndInstantSettingsOnScreen() {
+        assertChapterSetupFits(
+            chapter = false,
+            orderMode = QuizRepository.PRACTICE_ORDER_RANDOM,
+            practiceMode = QuizRepository.PRACTICE_MODE_INSTANT,
+            height = 2706,
+            width = 1280,
+            expectedShortcut = false,
+            useAppShell = true
+        )
+    }
+
     @Test fun chapterPracticeCoreActionsAreVisibleInsideFullTwentyByNineAppShell() {
         assertChapterSetupFits(
             chapter = true,
@@ -113,6 +127,7 @@ class PracticeSetupLayoutTest {
         orderMode: String,
         practiceMode: String,
         height: Int = 732,
+        width: Int = 393,
         expectedShortcut: Boolean? = null,
         useAppShell: Boolean = false,
         openImport: Boolean = false,
@@ -165,7 +180,6 @@ class PracticeSetupLayoutTest {
                     else Box { PracticeScreen(chapterSelection = if (chapter) ChapterPracticeScope("bank", "chapter") else null) }
                 }
             }
-            val width = 393
             fun frame() {
                 looper.idleFor(Duration.ofMillis(16))
                 Snapshot.sendApplyNotifications()
@@ -251,7 +265,7 @@ class PracticeSetupLayoutTest {
                 val card = all.single { it.config.getOrNull(SemanticsProperties.TestTag) == "import_editor_card" }
                 val scroll = all.mapNotNull { it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) }.single()
                 val gap = viewport.positionInRoot.y + viewport.size.height + scroll.maxValue() - card.positionInRoot.y - card.size.height
-                assertEquals("导入页整张末卡底距", 24f, gap, 1f)
+                assertEquals("导入页整张末卡底距", 24f * context.resources.displayMetrics.density, gap, 1f)
                 return card.size.height to scroll.maxValue()
             }
             val scroll = all.mapNotNull { it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) }.single()
@@ -259,7 +273,7 @@ class PracticeSetupLayoutTest {
             val scrollable = scroll.maxValue()
             val viewport = all.single { it.config.getOrNull(SemanticsProperties.TestTag) == "practice_viewport" }
             val gap = viewport.positionInRoot.y + viewport.size.height + scrollable - card.positionInRoot.y - card.size.height
-            assertEquals("练习整张末卡底距", 24f, gap, 1f)
+            assertEquals("练习整张末卡底距", 24f * context.resources.displayMetrics.density, gap, 1f)
             fun labels(node: SemanticsNode) =
                 node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
                     node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
@@ -267,6 +281,7 @@ class PracticeSetupLayoutTest {
                 .flatMap(::labels)
             val reachable = all.filter { it.size.height > 0 && it.positionInRoot.y + it.size.height <= height + scrollable }
                 .flatMap(::labels)
+            assertTrue("未显示已练进度：$visible", visible.any { it.startsWith("已练") })
             expectedShortcut?.let {
                 assertEquals("刷题设置入口与可用高度不匹配：$reachable", it, "刷题设置" in reachable)
                 assertEquals(!it, "提交后才能切到下一题" in reachable)

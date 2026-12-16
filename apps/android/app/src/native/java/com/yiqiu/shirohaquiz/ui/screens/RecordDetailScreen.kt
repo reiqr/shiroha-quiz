@@ -1,6 +1,11 @@
 package com.yiqiu.shirohaquiz.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import com.yiqiu.shirohaquiz.state.studyMetrics
+import com.yiqiu.shirohaquiz.state.hasAnswer
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,6 +50,7 @@ private enum class RecordQuestionFilter(val label: String) {
 
 @Composable
 fun RecordDetailScreen(
+    focusQuestion: Int = 0,
     recordId: String?,
     onBack: () -> Unit
 ) {
@@ -84,10 +90,15 @@ fun RecordDetailScreen(
     val indexedResults = remember(record.questionResults, questionFilter) {
         record.questionResults
             .mapIndexed { index, result -> index + 1 to result }
-            .filter { (_, result) -> questionFilter == RecordQuestionFilter.ALL || !result.correct }
+            .filter { (_, result) -> questionFilter == RecordQuestionFilter.ALL || (result.hasAnswer() && result.autoScored && !result.correct) }
     }
 
+    val list = androidx.compose.foundation.lazy.rememberLazyListState(
+        initialFirstVisibleItemIndex = if (focusQuestion > 0) focusQuestion + 3 else 0
+    )
+    val coroutineScope = rememberCoroutineScope()
     LazyColumn(
+        state = list,
         modifier = Modifier.padding(
             horizontal = ShirohaSpacing.Xl,
             vertical = ShirohaSpacing.Sm
@@ -102,7 +113,13 @@ fun RecordDetailScreen(
             )
         }
         item {
-            RecordSummaryCard(record = record, onBack = onBack)
+            RecordSummaryCard(record = record, onBack = onBack) { position ->
+                questionFilter = RecordQuestionFilter.ALL
+                coroutineScope.launch {
+                    androidx.compose.runtime.withFrameNanos { }
+                    list.scrollToItem(position + 3)
+                }
+            }
         }
 
         if (record.questionResults.isEmpty()) {
@@ -152,7 +169,7 @@ fun RecordDetailScreen(
                         "${result.sourceBankId.orEmpty()}#${result.question.id}#$index"
                     }
                 ) { (index, result) ->
-                    QuestionResultCard(index = index, result = result)
+                    QuestionResultCard(index = index, result = result, bank = result.sourceBankId ?: record.bankId)
                 }
             }
         }
@@ -162,10 +179,13 @@ fun RecordDetailScreen(
 @Composable
 private fun RecordSummaryCard(
     record: StudyRecord,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    jump: (Int) -> Unit
 ) {
-    val wrong = (record.total - record.correct).coerceAtLeast(0)
-    val accuracy = if (record.total == 0) 0 else record.correct * 100 / record.total
+    val graded = record.questionResults.filter { it.hasAnswer() && it.autoScored }
+    val correct = graded.count { it.correct }
+    val wrong = graded.size - correct
+    val accuracy = if (graded.isEmpty()) "—" else "%.1f%%".format(correct * 100.0 / graded.size)
     val startedAt = record.startedAt ?: record.durationSeconds?.let { record.timestamp - it * 1000L } ?: record.timestamp
 
     GlassCard {
@@ -201,8 +221,15 @@ private fun RecordSummaryCard(
         Text("完成时间：${formatRecordTime(record.timestamp)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(4.dp))
         Text("用时：${record.durationSeconds?.let(::formatDuration) ?: "未记录"}${if (record.autoSubmitted) " · 自动交卷" else ""}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val stats = remember(record) { studyMetrics(listOf(record), emptySet(), null, true) }
+        stats.longest?.let { item ->
+            Text("平均每题 %.1f 秒 · 最长第 %d 题 %.1f 秒 ›".format(
+                stats.meanMs!! / 1000, item.position, item.ms / 1000.0),
+                modifier = Modifier.clickable { jump(item.position) }.padding(vertical = 8.dp),
+                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+        }
         Spacer(Modifier.height(4.dp))
-        Text("正确：${record.correct} 题 · 错误：$wrong 题 · 正确率：$accuracy%", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (record.questionResults.isEmpty()) "正确：${record.correct} 题" else "正确 $correct · 错误 $wrong · 未答 ${record.questionResults.count { !it.hasAnswer() }} · 正确率 $accuracy", color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (record.totalScore != null && record.earnedScore != null) {
             Spacer(Modifier.height(4.dp))
             Text(
@@ -217,10 +244,11 @@ private fun RecordSummaryCard(
 @Composable
 private fun QuestionResultCard(
     index: Int,
-    result: StudyQuestionResult
+    result: StudyQuestionResult, bank: String?
 ) {
     val question = result.question
     GlassCard {
+        result.elapsedMs?.let { Text("作答用时 · ${"%.1f".format(it / 1000.0)} 秒", style = MaterialTheme.typography.labelMedium) }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -230,8 +258,9 @@ private fun QuestionResultCard(
                 StatusChip("第 $index 题", selected = true)
                 StatusChip(typeLabelForRecord(question.type))
             }
-            StatusChip(if (result.correct) "正确" else "错误", selected = result.correct)
+            StatusChip(when { !result.hasAnswer() -> "未答"; !result.autoScored -> "未判分"; result.correct -> "正确"; else -> "错误" }, selected = result.correct)
         }
+        HistoryLink(bank,question.id)
         result.sourceBankName?.takeIf { it.isNotBlank() }?.let { sourceBankName ->
             Spacer(Modifier.height(8.dp))
             Text(
@@ -314,7 +343,7 @@ private fun QuestionResultCard(
     }
 }
 
-private fun typeLabelForRecord(type: QuestionType): String = when (type) {
+internal fun typeLabelForRecord(type: QuestionType): String = when (type) {
     QuestionType.SINGLE -> "单选题"
     QuestionType.MULTIPLE -> "多选题"
     QuestionType.JUDGE -> "判断题"

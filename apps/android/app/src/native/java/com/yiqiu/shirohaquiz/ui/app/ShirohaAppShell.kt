@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.ImportExport
 import androidx.compose.material.icons.rounded.School
@@ -104,6 +105,7 @@ private enum class MainTab(
     Home("首页", Icons.Rounded.Dashboard),
     Practice("练习", Icons.Rounded.School),
     Import("导入", Icons.Rounded.ImportExport),
+    Insights("分析", Icons.Rounded.Insights),
     Me("我的", Icons.Rounded.Settings),
     Exam("考试", Icons.Rounded.School, showInBottomBar = false),
     BankList("题库管理", Icons.Rounded.Dashboard, showInBottomBar = false),
@@ -131,7 +133,7 @@ private fun MainTab.fallbackBackTarget(): MainTab? = when (this) {
     MainTab.Home,
     MainTab.Practice,
     MainTab.Import,
-    MainTab.Me -> null
+    MainTab.Insights, MainTab.Me -> null
 
     MainTab.Exam,
     MainTab.BankList,
@@ -189,6 +191,8 @@ fun ShirohaAppShell() {
     var detailBankId by rememberSaveable { mutableStateOf<String?>(null) }
     var chapterBankId by rememberSaveable { mutableStateOf<String?>(null) }
     var practiceChapterIds by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var analysisPool by remember { mutableStateOf<List<com.yiqiu.shirohaquiz.state.PracticeQuestionSource>?>(null) }
+    var focusQuestion by rememberSaveable { mutableStateOf(0) }
     var detailRecordId by rememberSaveable { mutableStateOf<String?>(null) }
     var routeBackStack by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var selectedRootTab by rememberSaveable { mutableStateOf(MainTab.Home) }
@@ -204,6 +208,7 @@ fun ShirohaAppShell() {
         bankId: String? = null,
         recordId: String? = null
     ) {
+        if (target == MainTab.RecordDetail) focusQuestion = 0
         val targetBankId = bankId ?: detailBankId
         val targetRecordId = recordId ?: detailRecordId
         if (
@@ -220,6 +225,7 @@ fun ShirohaAppShell() {
     }
 
     fun navigateRoot(target: MainTab) {
+        if (target == MainTab.Insights) analysisPool = null
         routeBackStack = emptyList()
         currentTab = target
         if (target.showInBottomBar) {
@@ -355,6 +361,11 @@ fun ShirohaAppShell() {
                     label = "main_tabs"
                 ) { tab ->
                     when (tab) {
+                        MainTab.Insights -> com.yiqiu.shirohaquiz.ui.screens.InsightsScreen(
+                            analysisPool, { navigateRoot(MainTab.Practice) },
+                            { navigateTo(MainTab.WrongBookPreference) },
+                            { navigateTo(MainTab.Exam) }
+                        )
                         MainTab.Home -> HomeScreen(
                             onGoImport = { navigateRoot(MainTab.Import) },
                             onGoPractice = { navigateRoot(MainTab.Practice) },
@@ -369,6 +380,7 @@ fun ShirohaAppShell() {
                         )
     
                         MainTab.Practice -> PracticeScreen(
+                            onOpenAnalysis = { navigateRoot(MainTab.Insights); analysisPool = it },
                             onGoExam = { navigateTo(MainTab.Exam) },
                             onOpenRecords = { navigateTo(MainTab.Records) },
                             onOpenQuickEdit = { navigateTo(MainTab.PracticeQuickEdit) },
@@ -464,6 +476,7 @@ fun ShirohaAppShell() {
                             }
                         )
                         MainTab.RecordDetail -> RecordDetailScreen(
+                            focusQuestion = focusQuestion,
                             recordId = detailRecordId,
                             onBack = { navigateBack() }
                         )

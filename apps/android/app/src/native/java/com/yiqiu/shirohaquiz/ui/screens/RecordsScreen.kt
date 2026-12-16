@@ -43,6 +43,8 @@ import com.yiqiu.shirohaquiz.R
 import com.yiqiu.shirohaquiz.state.DEFAULT_BANK_GROUP_NAME
 import com.yiqiu.shirohaquiz.state.QuizBank
 import com.yiqiu.shirohaquiz.state.QuizRepository
+import com.yiqiu.shirohaquiz.state.isExamRecord
+import com.yiqiu.shirohaquiz.state.hasAnswer
 import com.yiqiu.shirohaquiz.state.StudyRecord
 import com.yiqiu.shirohaquiz.ui.components.ActionPillButton
 import com.yiqiu.shirohaquiz.ui.components.EmptyStateIllustration
@@ -73,6 +75,8 @@ fun RecordsScreen(
     var showScopeDialog by remember { mutableStateOf(false) }
     var pendingDeleteRecord by remember { mutableStateOf<StudyRecord?>(null) }
 
+    val rangeBanks = QuizRepository.currentPracticeScopeBanks()
+    val inRange = selectedScopeKey == "practice"
     val selectedBankId = selectedScopeKey
         .takeIf { it.startsWith(RECORD_SCOPE_BANK_PREFIX) }
         ?.removePrefix(RECORD_SCOPE_BANK_PREFIX)
@@ -90,7 +94,26 @@ fun RecordsScreen(
     val visibleRecords = selectedBank?.let { bank ->
         val bankNameIsUnique = bankNameCounts[bank.name.trim()] == 1
         records.filter { record -> recordMatchesBank(record, bank, bankNameIsUnique) }
-    } ?: records
+    } ?: if (inRange) records.filter { r -> rangeBanks.any { recordMatchesBank(r, it, bankNameCounts[it.name.trim()] == 1) } } else records
+    var selecting by remember(selectedScopeKey) { mutableStateOf(false) }
+    var chosen by remember(selectedScopeKey) { mutableStateOf(emptySet<String>()) }
+    var confirm by remember { mutableStateOf(false) }
+    fun cancelSelection() { selecting = false; chosen = emptySet() }
+    androidx.activity.compose.BackHandler(selecting) { cancelSelection() }
+    val scopeIds = selectedBank?.let { setOf(it.id) } ?: if (inRange) rangeBanks.map { it.id }.toSet() else null
+    fun warning(items: List<StudyRecord>): String {
+        val mixed = if (scopeIds == null) 0 else items.count { r ->
+            r.questionResults.any { (it.sourceBankId ?: r.bankId) !in scopeIds }
+        }
+        return (if (mixed > 0) "其中 $mixed 条涉及其他题库，将一并删除整场作答。" else "") +
+            "删除后无法恢复。已练进度、错题和收藏保留，次数和时长重新计算。"
+    }
+    if (confirm) ShirohaDangerConfirmDialog(
+        title = "删除 ${chosen.size} 条完整记录？",
+        message = warning(visibleRecords.filter { it.id in chosen }),
+        confirmText = "删除", onDismiss = { confirm = false },
+        onConfirm = { QuizRepository.deleteRecords(chosen); confirm = false; cancelSelection() }
+    )
 
     if (showScopeDialog) {
         RecordScopeDialog(
@@ -109,7 +132,7 @@ fun RecordsScreen(
     pendingDeleteRecord?.let { targetRecord ->
         ShirohaDangerConfirmDialog(
             title = "删除这条学习记录？",
-            message = "删除后无法恢复，但不会影响题库、错题本和收藏夹。",
+            message = warning(listOf(targetRecord)),
             confirmText = "删除",
             onDismiss = { pendingDeleteRecord = null },
             onConfirm = {
@@ -119,124 +142,139 @@ fun RecordsScreen(
         )
     }
 
-    LazyColumn(
-        modifier = Modifier
-            .padding(horizontal = ShirohaSpacing.Xl, vertical = ShirohaSpacing.Sm),
-        verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
-    ) {
-        item {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
-            ) {
-        ShirohaHeader(
-            kicker = "Records",
-            title = "学习记录",
-            subtitle = ""
-        )
-
-        if (records.isEmpty()) {
-            EmptyStateIllustration(
-                title = "这里还没有学习记录",
-                message = "完成练习或考试后，记录会自动出现在这里。",
-                imageRes = R.drawable.illus_rest_state_webp,
-                action = { Spacer(Modifier.height(12.dp)) }
-            )
-            GlassCard {
-                ActionPillButton(
-                    icon = Icons.AutoMirrored.Rounded.Undo,
-                    text = "返回",
-                    primary = false,
-                    onClick = onBack
-                )
+    Column(Modifier.fillMaxWidth()) {
+        if (visibleRecords.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (selecting) "已选 ${chosen.size}" else "共 ${visibleRecords.size} 条", Modifier.weight(1f))
+            if (selecting) {
+                val all = chosen.size == visibleRecords.size
+                androidx.compose.material3.TextButton(onClick = { chosen = if (all) emptySet() else visibleRecords.map { it.id }.toSet() }) { Text(if (all) "全不选" else "全选") }
+                androidx.compose.material3.TextButton(enabled = chosen.isNotEmpty(), onClick = { confirm = true }) { Text("删除", color = MaterialTheme.colorScheme.error) }
             }
+            androidx.compose.material3.TextButton(onClick = { if (selecting) cancelSelection() else selecting = true }) { Text(if (selecting) "取消" else "选择") }
         }
-
-        if (records.isNotEmpty()) {
-            IllustrationHeroCard(
-            title = "学习记录会在这里积累",
-            subtitle = "练习和考试都会收录到这里。",
-            imageRes = R.drawable.illus_rest_state_webp,
-            imageSize = 88.dp
-        )
-
-        GlassCard {
-            Text(
-                text = "记录范围",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(8.dp))
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shirohaNoRippleClickable { showScopeDialog = true },
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(ShirohaRadius.Md),
-                color = ShirohaColors.CardWhite86,
-                border = BorderStroke(1.dp, ShirohaColors.LineStrong)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+        LazyColumn(
+            modifier = Modifier
+                .padding(horizontal = ShirohaSpacing.Xl, vertical = ShirohaSpacing.Sm),
+            verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
+        ) {
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = selectedBank?.name ?: "全部记录",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = selectedBank?.let { bank ->
-                                val groupName = bank.groupName.ifBlank { DEFAULT_BANK_GROUP_NAME }
-                                "$groupName · 显示 ${visibleRecords.size} / ${records.size} 条"
-                            } ?: "当前显示全部 ${records.size} 条学习记录",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
-                        contentDescription = "选择记录范围",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-            if (selectedBank != null) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "包括属于该题库的记录，以及跨题库练习中包含该题库题目的记录。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            ShirohaHeader(
+                kicker = "Records",
+                title = "学习记录",
+                subtitle = ""
+            )
+
+            if (records.isEmpty()) {
+                EmptyStateIllustration(
+                    title = "这里还没有学习记录",
+                    message = "完成练习或考试后，记录会自动出现在这里。",
+                    imageRes = R.drawable.illus_rest_state_webp,
+                    action = { Spacer(Modifier.height(12.dp)) }
                 )
+                GlassCard {
+                    ActionPillButton(
+                        icon = Icons.AutoMirrored.Rounded.Undo,
+                        text = "返回",
+                        primary = false,
+                        onClick = onBack
+                    )
+                }
             }
-        }
 
-            }
-            }
-        }
+            if (records.isNotEmpty()) {
+                IllustrationHeroCard(
+                title = "学习记录会在这里积累",
+                subtitle = "练习和考试都会收录到这里。",
+                imageRes = R.drawable.illus_rest_state_webp,
+                imageSize = 88.dp
+            )
 
-        if (records.isNotEmpty()) {
-            if (visibleRecords.isEmpty()) {
-                item {
-                    GlassCard {
-                        NoticeCard("该题库暂无学习记录。可以切换到其他题库或全部记录。")
+            GlassCard {
+                Text(
+                    text = "记录范围",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shirohaNoRippleClickable { showScopeDialog = true },
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(ShirohaRadius.Md),
+                    color = ShirohaColors.CardWhite86,
+                    border = BorderStroke(1.dp, ShirohaColors.LineStrong)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = selectedBank?.name ?: if (inRange) "当前练习范围" else "全部记录",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = selectedBank?.let { bank ->
+                                    val groupName = bank.groupName.ifBlank { DEFAULT_BANK_GROUP_NAME }
+                                    "$groupName · 显示 ${visibleRecords.size} / ${records.size} 条"
+                                } ?: if (inRange) "已筛选 ${visibleRecords.size} 条记录" else "当前显示全部 ${records.size} 条学习记录",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = "选择记录范围",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
-            } else {
-                items(
-                    items = visibleRecords,
-                    key = { record -> record.id }
-                ) { record ->
-                    RecordCard(
-                        record = record,
-                        onClick = { onOpenRecord(record.id) },
-                        onDelete = { pendingDeleteRecord = record }
+                if (selectedBank != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "包括属于该题库的记录，以及跨题库练习中包含该题库题目的记录。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+                }
+                }
+            }
+
+            if (records.isNotEmpty()) {
+                if (visibleRecords.isEmpty()) {
+                    item {
+                        GlassCard {
+                            NoticeCard("该题库暂无学习记录。可以切换到其他题库或全部记录。")
+                        }
+                    }
+                } else {
+                    items(
+                        items = visibleRecords,
+                        key = { record -> record.id }
+                    ) { record ->
+                        RecordCard(
+                            record = record,
+                            selected = if (selecting) record.id in chosen else null,
+                            onClick = {
+                                if (!selecting) onOpenRecord(record.id)
+                                else chosen = if (record.id in chosen) chosen - record.id else chosen + record.id
+                            },
+                            onDelete = { pendingDeleteRecord = record }
+                        )
+                    }
                 }
             }
         }
@@ -267,6 +305,20 @@ private fun RecordScopeDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                QuizRepository.activeBank()?.let { current ->
+                    RecordScopeOption(
+                        title = "当前题库 · ${current.name}",
+                        desc = "仅查看本题库",
+                        selected = selectedScopeKey == RECORD_SCOPE_BANK_PREFIX + current.id,
+                        onClick = { onSelect(RECORD_SCOPE_BANK_PREFIX + current.id) }
+                    )
+                }
+                RecordScopeOption(
+                    title = "当前练习范围",
+                    desc = QuizRepository.currentPracticeScopeSummary(),
+                    selected = selectedScopeKey == "practice",
+                    onClick = { onSelect("practice") }
+                )
                 RecordScopeOption(
                     title = "全部记录",
                     desc = "共 ${records.size} 条学习记录",
@@ -373,14 +425,17 @@ private fun recordMatchesBank(
 
 @Composable
 private fun RecordCard(
+    selected: Boolean?,
     record: StudyRecord,
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val wrong = (record.total - record.correct).coerceAtLeast(0)
-    val accuracy = if (record.total == 0) 0 else record.correct * 100 / record.total
+    val graded = record.questionResults.filter { it.hasAnswer() && it.autoScored }
+    val correct = graded.count { it.correct }
+    val wrong = graded.size - correct
+    val accuracy = if (graded.isEmpty()) "—" else "%.1f%%".format(correct * 100.0 / graded.size)
     val finishTime = record.timestamp
-    val isExam = record.source.contains("考试")
+    val isExam = record.isExamRecord
     val meaningfulTitle = meaningfulRecordTitle(record)
     val footerText = recordFooterText(record)
 
@@ -416,7 +471,7 @@ private fun RecordCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1
                 )
-                IconButton(
+                if (selected != null) androidx.compose.material3.Checkbox(selected, { onClick() }) else IconButton(
                     onClick = onDelete,
                     modifier = Modifier.size(40.dp)
                 ) {
@@ -444,7 +499,7 @@ private fun RecordCard(
         }
 
         Text(
-            text = "${record.total} 题 · 对 ${record.correct} · 错 $wrong",
+            text = if (record.questionResults.isEmpty()) "${record.total} 题 · 对 ${record.correct}" else "${record.total} 题 · 对 $correct · 错 $wrong · 未答 ${record.questionResults.count { !it.hasAnswer() }}",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 1,
@@ -470,7 +525,7 @@ private fun RecordCard(
                 text = if (isExam && record.totalScore != null && record.earnedScore != null) {
                     "${record.earnedScore.trimScore()} / ${record.totalScore.trimScore()} 分"
                 } else {
-                    "正确率 $accuracy%"
+                    "正确率 $accuracy"
                 },
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold,

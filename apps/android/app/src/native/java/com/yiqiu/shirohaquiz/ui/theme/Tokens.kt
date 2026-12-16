@@ -5,6 +5,8 @@ import androidx.compose.ui.unit.dp
 
 object ShirohaColors {
     var isDarkMode: Boolean = false
+    internal var accent: Color? = null
+    internal var accentSurface: Color? = null
 
     val BgApp: Color
         get() = if (isDarkMode) Color(0xFF0E1627) else Color(0xFFF4F6FB)
@@ -61,11 +63,11 @@ object ShirohaColors {
         get() = if (isDarkMode) Color(0xFFF4B348) else Color(0xFFE29A00)
 
     val BrandPrimary: Color
-        get() = if (isDarkMode) Color(0xFF89A7FF) else Color(0xFF4F7CFF)
+        get() = accent ?: if (isDarkMode) Color(0xFF89A7FF) else Color(0xFF4F7CFF)
     val BrandPrimarySoft: Color
-        get() = if (isDarkMode) Color(0xFF243A63) else Color(0xFFEAF0FF)
+        get() = accentSurface ?: if (isDarkMode) Color(0xFF243A63) else Color(0xFFEAF0FF)
     val BrandSecondary: Color
-        get() = if (isDarkMode) Color(0xFFB7C8FF) else Color(0xFF6C8EEA)
+        get() = accent ?: if (isDarkMode) Color(0xFFB7C8FF) else Color(0xFF6C8EEA)
 
     val OptionLabelIdle: Color
         get() = if (isDarkMode) Color(0xFF25324F) else Color(0xFFF3F5FA)

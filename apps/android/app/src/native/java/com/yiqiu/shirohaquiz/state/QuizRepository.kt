@@ -47,7 +47,8 @@ data class QuizBank(
     val name: String,
     val questions: List<Question>,
     val groupName: String = DEFAULT_BANK_GROUP_NAME,
-    val chapters: List<BankChapter> = emptyList()
+    val chapters: List<BankChapter> = emptyList(),
+    val practicedIds: Set<String> = emptySet()
 )
 
 data class ExamSummary(
@@ -77,7 +78,8 @@ data class WrongQuestionEntry(
     val status: String = WrongStatus.REVIEWING.label,
     val lastReviewedAt: Long? = null,
     val nextReviewAt: Long? = null,
-    val reviewLevel: Int = 0
+    val reviewLevel: Int = 0,
+    val reviewed: Boolean? = null
 )
 
 data class SlashedQuestionEntry(
@@ -121,7 +123,8 @@ data class StudyQuestionResult(
     val maxScore: Double? = null,
     val autoScored: Boolean = true,
     val sourceBankId: String? = null,
-    val sourceBankName: String? = null
+    val sourceBankName: String? = null,
+    val elapsedMs: Long? = null
 )
 
 data class PracticeQuestionSource(
@@ -159,6 +162,8 @@ data class QuestionCheckResult(
     val autoScored: Boolean = true
 )
 
+fun StudyQuestionResult.hasAnswer() = (userAnswer + userBlankAnswers).any { it.isNotBlank() }
+
 object QuizRepository {
     data class JsonImportPreview(
         val banks: List<QuizBank>,
@@ -177,6 +182,8 @@ object QuizRepository {
     const val WRONG_BOOK_SCOPE_CURRENT_BANK = "current_bank"
     const val WRONG_BOOK_SCOPE_ALL_BANKS = "all_banks"
     const val PRACTICE_SCOPE_BANK = "BANK"
+    const val MULTI = "MULTI"
+    var progressFilter by mutableStateOf(0)
     const val PRACTICE_SCOPE_GROUP = "GROUP"
 
     private const val PREFS_NAME = "shiroha_quiz_native"
@@ -358,6 +365,17 @@ object QuizRepository {
     private var preferredExamTypeScoresText by mutableStateOf("")
     var startupSplashEnabled by mutableStateOf(true)
         private set
+    var followSystem by mutableStateOf(false)
+        private set
+    var palette by mutableStateOf("default")
+        private set
+
+    fun setAppearance(system: Boolean = followSystem, color: String = palette) {
+        followSystem = system
+        palette = color
+        persist()
+    }
+
     var darkThemeEnabled by mutableStateOf(false)
         private set
     var cardAnimationEnabled by mutableStateOf(true)
@@ -440,6 +458,11 @@ object QuizRepository {
     var examOptionShuffleSessionEnabled by mutableStateOf(false)
         private set
     val examAnswers = mutableStateMapOf<String, List<String>>()
+    private val examKeys = java.util.IdentityHashMap<Question, String>()
+    fun examKey(question: Question) = examKeys[question] ?: question.id
+    internal val practiceTime = QuestionTime()
+    internal val examTime = QuestionTime()
+
     private val examQuestionBankIds = mutableStateMapOf<String, String>()
     private val examQuestionBankNames = mutableStateMapOf<String, String>()
     private var examSessionScopeType by mutableStateOf<String?>(null)
@@ -604,11 +627,13 @@ object QuizRepository {
         preferredExamTypeCountsText = prefs.getString(KEY_EXAM_PREFERRED_TYPE_COUNTS, "") ?: ""
         preferredExamTypeScoresText = prefs.getString(KEY_EXAM_PREFERRED_TYPE_SCORES, "") ?: ""
         startupSplashEnabled = prefs.getBoolean(KEY_STARTUP_SPLASH_ENABLED, true)
+        followSystem = prefs.getBoolean("followSystem", false)
+        palette = prefs.getString("palette", "default") ?: "default"
         darkThemeEnabled = prefs.getBoolean(KEY_DARK_THEME_ENABLED, false)
         cardAnimationEnabled = prefs.getBoolean(KEY_CARD_ANIMATION_ENABLED, true)
         shirohaModeEnabled = prefs.getBoolean(KEY_SHIROHA_MODE_ENABLED, true)
         tabletSideNavigationEnabled = prefs.getBoolean(KEY_TABLET_SIDE_NAVIGATION_ENABLED, false)
-        phoneInkAnnotationsEnabled = prefs.getBoolean(KEY_PHONE_INK_ANNOTATIONS_ENABLED, false)
+        phoneInkAnnotationsEnabled = prefs.getBoolean(KEY_PHONE_INK_ANNOTATIONS_ENABLED, context.resources.configuration.smallestScreenWidthDp >= 600)
         questionFontSizeMode = normalizeReadingSizeMode(prefs.getString(KEY_QUESTION_FONT_SIZE_MODE, "standard"))
         optionFontSizeMode = normalizeReadingSizeMode(prefs.getString(KEY_OPTION_FONT_SIZE_MODE, "standard"))
         compactOptionsEnabled = prefs.getBoolean(KEY_COMPACT_OPTIONS_ENABLED, false)
@@ -640,6 +665,7 @@ object QuizRepository {
         practiceSequentialProgress.putAll(sanitizeSequentialProgress(restoredSequentialProgress, sanitizedRestoredBanks))
         practiceReciteSequentialProgress.putAll(sanitizeSequentialProgress(restoredReciteSequentialProgress, sanitizedRestoredBanks))
         studyRecords.addAll(migratedStudyRecords)
+        rememberAttempts(migratedStudyRecords)
         val questionIdIntegrityChanged = needsQuestionIdIntegrityMigration && (
             restoredBankRepairs.any { it.idChanged } ||
                 migratedWrongBook != restoredWrongBook ||
@@ -1154,10 +1180,27 @@ object QuizRepository {
 
     fun activeBank(): QuizBank? = banks.firstOrNull { it.id == activeBankId } ?: banks.firstOrNull()
 
-    fun isGroupPracticeScope(): Boolean = practiceScopeType == PRACTICE_SCOPE_GROUP
+    fun isGroupPracticeScope(): Boolean = practiceScopeType != PRACTICE_SCOPE_BANK
+
+    private fun selectedIds(value: String = practiceScopeValue): Set<String> {
+        val ids = JSONArray(value)
+        return (0 until ids.length()).map { ids.getString(it) }.toSet()
+    }
+
+    fun selectBanks(ids: Collection<String>) {
+        val selected = banks.map { it.id }.filter { it in ids }
+        if (selected.isEmpty()) fallbackPracticeScopeToActiveBank()
+        else if (selected.size == 1 && selected.first() == activeBankId) fallbackPracticeScopeToActiveBank()
+        else {
+            practiceScopeType = MULTI
+            practiceScopeValue = JSONArray(selected).toString()
+        }
+        persist()
+    }
 
     fun currentPracticeScopeKey(): String {
         ensureValidPracticeScope()
+        if (practiceScopeType == MULTI) return "MULTI:$practiceScopeValue"
         return if (practiceScopeType == PRACTICE_SCOPE_GROUP) {
             "GROUP:${normalizeBankGroupName(practiceScopeValue)}"
         } else {
@@ -1167,6 +1210,7 @@ object QuizRepository {
 
     fun currentPracticeScopeLabel(): String {
         ensureValidPracticeScope()
+        if (practiceScopeType == MULTI) return "已选 ${selectedIds().size} 个题库"
         return if (practiceScopeType == PRACTICE_SCOPE_GROUP) {
             normalizeBankGroupName(practiceScopeValue)
         } else {
@@ -1186,6 +1230,7 @@ object QuizRepository {
 
     fun currentPracticeScopeBanks(): List<QuizBank> {
         ensureValidPracticeScope()
+        if (practiceScopeType == MULTI) return selectedIds().let { ids -> banks.filter { it.id in ids } }
         return if (practiceScopeType == PRACTICE_SCOPE_GROUP) {
             val cleanGroup = normalizeBankGroupName(practiceScopeValue)
             banks.filter { normalizeBankGroupName(it.groupName) == cleanGroup }
@@ -1272,7 +1317,7 @@ object QuizRepository {
         chapter: ChapterPracticeScope? = null
     ): Int {
         val sourceSize = sequentialPracticeSource(bank, allowedTypes, chapter).size
-        if (sourceSize <= 0) return 0
+        if (sourceSize <= 0 || progressFilter != 0) return 0
         val progressKey = chapter?.progressKey ?: sequentialProgressKey(bank)
         return sequentialPracticeProgressValue(progressKey, reciteMode).coerceIn(0, sourceSize - 1)
     }
@@ -1366,7 +1411,7 @@ object QuizRepository {
         )
         if (started) {
             val nextIndex = startIndex + selectedSources.size
-            practiceSequentialBankId = progressKey
+            practiceSequentialBankId = progressKey.takeIf { progressFilter == 0 }
             practiceSequentialStartIndex = startIndex
             practiceSequentialUsesReciteProgress = useReciteProgress
             practiceSequentialNextIndexAfterComplete = if (nextIndex >= source.size) 0 else nextIndex
@@ -1393,7 +1438,7 @@ object QuizRepository {
     ): List<PracticeQuestionSource> {
         val selectedTypes = allowedTypes.ifEmpty { objectiveQuestionTypes() }
         val pool = if (chapter == null) activePracticePoolSources(bank) else chapterPracticeSources(chapter)
-        return pool.filter { it.question.type in selectedTypes }
+        return filterProgress(pool).filter { it.question.type in selectedTypes }
     }
 
     private fun sequentialProgressKey(bank: QuizBank?): String {
@@ -1408,6 +1453,7 @@ object QuizRepository {
         reciteMode: Boolean
     ): Int {
         if (sourceSize <= 0) return 0
+        if (progressFilter != 0 && startMode == SEQUENTIAL_START_LAST) return 0
         return when (startMode) {
             SEQUENTIAL_START_FIRST -> 0
             SEQUENTIAL_START_CUSTOM -> (customStartNumber - 1).coerceIn(0, sourceSize - 1)
@@ -1450,9 +1496,9 @@ object QuizRepository {
         val count = questionCount.coerceIn(1, filteredItems.size)
         val selectedItems = if (randomize) {
             val randomizedItems = if (practicePreferUnseenEnabled) {
-                val practicedKeys = practicedQuestionKeys()
+                val practiced = banks.associate { it.id to it.practicedIds }
                 val (unseenItems, seenItems) = filteredItems.partition { item ->
-                    practiceHistoryKey(item.bankId, item.question.id) !in practicedKeys
+                    item.question.id !in practiced[item.bankId].orEmpty()
                 }
                 unseenItems.shuffled() + seenItems.shuffled()
             } else {
@@ -1488,12 +1534,13 @@ object QuizRepository {
             else -> null
         }
         practiceSessionScopeName = sessionScopeName?.takeIf { it.isNotBlank() } ?: when {
-            practiceSessionScopeType == PRACTICE_SCOPE_GROUP -> {
+            practiceSessionScopeType in listOf(PRACTICE_SCOPE_GROUP, MULTI) -> {
                 if (sourceItems == null && sourceQuestions == null) currentPracticeScopeLabel() else practiceSourceLabel
             }
             selectedItems.map { it.bankId }.distinct().size == 1 -> selectedItems.firstOrNull()?.bankName
             else -> practiceSourceLabel
         }
+        practiceTime.reset()
         practiceStartedAt = System.currentTimeMillis()
         practiceSequentialBankId = null
         practiceSequentialStartIndex = null
@@ -1504,15 +1551,28 @@ object QuizRepository {
 
     private fun practiceHistoryKey(bankId: String, questionId: String): String = "$bankId#$questionId"
 
-    private fun practicedQuestionKeys(): Set<String> = buildSet {
-        studyRecords.forEach { record ->
-            record.questionResults.forEach resultLoop@{ result ->
-                val sourceBankId = result.sourceBankId?.takeIf { it.isNotBlank() }
-                    ?: record.bankId?.takeIf { it.isNotBlank() }
-                    ?: return@resultLoop
-                add(practiceHistoryKey(sourceBankId, result.question.id))
+    fun filterProgress(items: List<PracticeQuestionSource>, filter: Int = progressFilter): List<PracticeQuestionSource> {
+        if (filter == 0) return items
+        val seen = banks.associate { it.id to it.practicedIds }
+        return items.filter { (it.question.id in seen[it.bankId].orEmpty()) == (filter == 2) }
+    }
+
+    private fun rememberAttempts(records: List<StudyRecord>) {
+        val byBank = mutableMapOf<String, MutableSet<String>>()
+        records.forEach { record ->
+            record.questionResults.filter { it.hasAnswer() }.forEach { result ->
+                val id = result.sourceBankId ?: record.bankId
+                if (id != null) byBank.getOrPut(id) { mutableSetOf() }.add(result.question.id)
             }
         }
+        banks.forEachIndexed { index, bank ->
+            val added = byBank[bank.id] ?: return@forEachIndexed
+            if (!bank.practicedIds.containsAll(added)) banks[index] = bank.copy(practicedIds = bank.practicedIds + added)
+        }
+    }
+
+    fun deleteRecords(ids: Set<String>) {
+        if (studyRecords.removeAll { it.id in ids }) persist()
     }
 
     private fun buildPracticeSessionKeys(items: List<PracticeQuestionSource>): List<String> {
@@ -1587,8 +1647,12 @@ object QuizRepository {
             if (existing.id == question.id && (sourceId == null || sourceId == bankId)) updated else existing
         }
         examQuestions = examQuestions.map { existing ->
-            val sourceId = examQuestionBankIds[existing.id]
-            if (existing.id == question.id && (sourceId == null || sourceId == bankId)) updated else existing
+            val key = examKey(existing)
+            val sourceId = examQuestionBankIds[key]
+            if (existing.id == question.id && (sourceId == null || sourceId == bankId)) {
+                examKeys[updated] = key
+                updated
+            } else existing
         }
         for (index in wrongBook.indices) {
             val entry = wrongBook[index]
@@ -1791,7 +1855,8 @@ object QuizRepository {
             practiceQuestionBankIds[practiceQuestionSessionKeys.first()] = entry.bankId
             practiceSessionScopeType = PRACTICE_SCOPE_BANK
             practiceSessionScopeName = bank.name
-            practiceStartedAt = System.currentTimeMillis()
+            practiceTime.reset()
+        practiceStartedAt = System.currentTimeMillis()
         }
     }
 
@@ -2294,6 +2359,7 @@ object QuizRepository {
 
     fun setDarkThemeEnabled(context: Context, enabled: Boolean) {
         appContext = context.applicationContext
+        followSystem = false
         darkThemeEnabled = enabled
         persist()
     }
@@ -2483,6 +2549,7 @@ object QuizRepository {
         practiceLastResult = result
         practiceSessionResults[sessionKey] = result.correct
         practiceAnswerResults[sessionKey] = StudyQuestionResult(
+            elapsedMs = practiceTime.read(sessionKey),
             question = question,
             userAnswer = result.userAnswer,
             userBlankAnswers = result.userBlankAnswers,
@@ -2530,6 +2597,7 @@ object QuizRepository {
             val bank = bankForPracticeIndex(index)
             practiceSessionResults[sessionKey] = result.correct
             practiceAnswerResults[sessionKey] = StudyQuestionResult(
+                elapsedMs = practiceTime.read(sessionKey),
                 question = question,
                 userAnswer = result.userAnswer,
                 userBlankAnswers = result.userBlankAnswers,
@@ -2618,6 +2686,7 @@ object QuizRepository {
             val bank = bankForPracticeIndex(index)
             practiceSessionResults[sessionKey] = result.correct
             practiceAnswerResults[sessionKey] = StudyQuestionResult(
+                elapsedMs = practiceTime.read(sessionKey),
                 question = question,
                 userAnswer = result.userAnswer,
                 userBlankAnswers = result.userBlankAnswers,
@@ -2759,6 +2828,14 @@ object QuizRepository {
         return beginExam(pickedItems, durationMinutes, typeScores)
     }
 
+    internal fun repeatExam(items: List<PracticeQuestionSource>, minutes: Int): Boolean {
+        if (examQuestions.isNotEmpty() && !examFinished) return false
+        if (!beginExam(items, minutes, defaultExamTypeScores())) return false
+        examSessionScopeType = if (items.distinctBy { it.bankId }.size > 1) MULTI else PRACTICE_SCOPE_BANK
+        examSessionScopeName = "考试复盘"
+        return true
+    }
+
     private fun beginExam(
         sourceItems: List<PracticeQuestionSource>,
         durationMinutes: Int,
@@ -2774,12 +2851,16 @@ object QuizRepository {
         examAutoSubmitted = false
         examOptionShuffleSessionEnabled = examOptionShuffleEnabled
         examOptionShuffleSeed = System.currentTimeMillis()
+        examTime.reset()
+        examKeys.clear()
         examAnswers.clear()
         examQuestionBankIds.clear()
         examQuestionBankNames.clear()
+        val duplicateIds = sourceItems.groupingBy { it.question.id }.eachCount().filterValues { it > 1 }.keys
         sourceItems.forEach { item ->
-            if (item.bankId.isNotBlank()) examQuestionBankIds[item.question.id] = item.bankId
-            if (item.bankName.isNotBlank()) examQuestionBankNames[item.question.id] = item.bankName
+            if (item.question.id in duplicateIds) examKeys[item.question] = practiceHistoryKey(item.bankId, item.question.id)
+            if (item.bankId.isNotBlank()) examQuestionBankIds[examKey(item.question)] = item.bankId
+            if (item.bankName.isNotBlank()) examQuestionBankNames[examKey(item.question)] = item.bankName
         }
         examSessionScopeType = practiceScopeType
         examSessionScopeName = currentPracticeScopeLabel()
@@ -2796,6 +2877,8 @@ object QuizRepository {
         examOptionShuffleSessionEnabled = false
         examOptionShuffleSeed = 0L
         examTypeScores = defaultExamTypeScores()
+        examTime.reset()
+        examKeys.clear()
         examAnswers.clear()
         examQuestionBankIds.clear()
         examQuestionBankNames.clear()
@@ -2827,22 +2910,22 @@ object QuizRepository {
 
     fun toggleExamAnswer(key: String, multiple: Boolean) {
         val question = currentExamQuestion() ?: return
-        val current = examAnswers[question.id].orEmpty()
+        val current = examAnswers[examKey(question)].orEmpty()
         val updated = if (multiple) {
             if (current.contains(key)) current - key else current + key
         } else {
             listOf(key)
         }
-        examAnswers[question.id] = updated
+        examAnswers[examKey(question)] = updated
     }
 
     fun updateExamTextAnswer(text: String) {
         val question = currentExamQuestion() ?: return
         val cleanAnswer = text.trim()
         if (cleanAnswer.isBlank()) {
-            examAnswers.remove(question.id)
+            examAnswers.remove(examKey(question))
         } else {
-            examAnswers[question.id] = listOf(cleanAnswer)
+            examAnswers[examKey(question)] = listOf(cleanAnswer)
         }
     }
 
@@ -2850,9 +2933,9 @@ object QuizRepository {
         val question = currentExamQuestion() ?: return
         if (question.type != QuestionType.CLOZE || index !in question.clozeItems.indices) return
         if (question.clozeItems[index].options.none { it.key.equals(key, ignoreCase = true) }) return
-        val next = ClozeSupport.padAnswers(examAnswers[question.id].orEmpty(), question.clozeItems.size).toMutableList()
+        val next = ClozeSupport.padAnswers(examAnswers[examKey(question)].orEmpty(), question.clozeItems.size).toMutableList()
         next[index] = key.uppercase()
-        examAnswers[question.id] = next
+        examAnswers[examKey(question)] = next
     }
 
     fun updateExamBlankAnswer(index: Int, text: String) {
@@ -2860,12 +2943,12 @@ object QuizRepository {
         if (!MultiBlankSupport.hasStructuredAnswers(question)) return
         val count = question.blankAnswers.size
         if (index !in 0 until count) return
-        val next = MultiBlankSupport.padUserAnswers(examAnswers[question.id].orEmpty(), count).toMutableList()
+        val next = MultiBlankSupport.padUserAnswers(examAnswers[examKey(question)].orEmpty(), count).toMutableList()
         next[index] = text
         if (next.none { it.isNotBlank() }) {
-            examAnswers.remove(question.id)
+            examAnswers.remove(examKey(question))
         } else {
-            examAnswers[question.id] = next
+            examAnswers[examKey(question)] = next
         }
     }
 
@@ -2877,8 +2960,8 @@ object QuizRepository {
         val summary = examSummary()
         val now = System.currentTimeMillis()
         val usedSeconds = summary.durationSeconds - summary.remainingSeconds
-        val involvedBankIds = examQuestions.mapNotNull { examQuestionBankIds[it.id] }.distinct()
-        val isGroupExam = examSessionScopeType == PRACTICE_SCOPE_GROUP
+        val involvedBankIds = examQuestions.mapNotNull { examQuestionBankIds[examKey(it)] }.distinct()
+        val isGroupExam = examSessionScopeType in listOf(PRACTICE_SCOPE_GROUP, MULTI)
         val recordBank = if (isGroupExam) null else involvedBankIds.singleOrNull()?.let { bankId -> banks.firstOrNull { it.id == bankId } }
         val recordName = if (isGroupExam) {
             examSessionScopeName ?: "分组考试"
@@ -2886,7 +2969,7 @@ object QuizRepository {
             recordBank?.name ?: examSessionScopeName ?: "未命名题库"
         }
         val detailResults = examQuestions.map { question ->
-            val userAnswer = examAnswers[question.id].orEmpty()
+            val userAnswer = examAnswers[examKey(question)].orEmpty()
             val result = evaluateQuestion(question, userAnswer)
             val maxScore = scoreForExamQuestion(question)
             val sourceBank = bankForExamQuestion(question)
@@ -2904,7 +2987,8 @@ object QuizRepository {
                 maxScore = if (result.autoScored) maxScore else null,
                 autoScored = result.autoScored,
                 sourceBankId = sourceBank?.id,
-                sourceBankName = sourceBank?.name ?: examQuestionBankNames[question.id]
+                elapsedMs = examTime.read(examKey(question)),
+                sourceBankName = sourceBank?.name ?: examQuestionBankNames[examKey(question)]
             )
         }
         studyRecords.add(
@@ -2928,9 +3012,10 @@ object QuizRepository {
                 scopeName = examSessionScopeName
             )
         )
+        rememberAttempts(listOf(studyRecords.first()))
 
         examQuestions.forEach { question ->
-            val userAnswer = examAnswers[question.id].orEmpty()
+            val userAnswer = examAnswers[examKey(question)].orEmpty()
             val result = evaluateQuestion(question, userAnswer)
             val sourceBank = bankForExamQuestion(question)
             if (result.autoScored && result.correct) {
@@ -2958,13 +3043,13 @@ object QuizRepository {
     }
 
     fun isExamQuestionAnswered(question: Question): Boolean {
-        return MultiBlankSupport.isUserAnswerComplete(question, examAnswers[question.id].orEmpty())
+        return MultiBlankSupport.isUserAnswerComplete(question, examAnswers[examKey(question)].orEmpty())
     }
 
     fun examAnsweredCount(): Int = examQuestions.count(::isExamQuestionAnswered)
 
     fun examCorrectCount(): Int = examQuestions.count { question ->
-        val result = evaluateQuestion(question, examAnswers[question.id].orEmpty())
+        val result = evaluateQuestion(question, examAnswers[examKey(question)].orEmpty())
         result.autoScored && result.correct
     }
 
@@ -2988,10 +3073,10 @@ object QuizRepository {
     }
 
     fun examEarnedScore(): Double = examQuestions.sumOf { question ->
-        val result = evaluateQuestion(question, examAnswers[question.id].orEmpty())
+        val result = evaluateQuestion(question, examAnswers[examKey(question)].orEmpty())
         if (!result.autoScored) 0.0
         else if (question.type == QuestionType.CLOZE && question.clozeItems.isNotEmpty())
-            scoreForExamQuestion(question) * ClozeSupport.correctCount(question, examAnswers[question.id].orEmpty()) / question.clozeItems.size
+            scoreForExamQuestion(question) * ClozeSupport.correctCount(question, examAnswers[examKey(question)].orEmpty()) / question.clozeItems.size
         else if (result.correct) scoreForExamQuestion(question) else 0.0
     }
 
@@ -3208,6 +3293,7 @@ object QuizRepository {
         favoriteQuestions.addAll(content.favorites)
         studyRecords.clear()
         studyRecords.addAll(content.records)
+        rememberAttempts(content.records)
         slashedQuestions.clear()
         slashedQuestions.addAll(content.slashed)
         activeBankId = content.activeBankId
@@ -4150,7 +4236,7 @@ object QuizRepository {
         root.put("exportedBy", "native")
         root.put("exportedAt", System.currentTimeMillis())
         root.put("activeBankId", activeBankId)
-        root.put("banks", JSONArray(banksToJson(selectedBanks, assetMapping)))
+        root.put("banks", JSONArray(banksToJson(if (includeStudyRecords) selectedBanks else selectedBanks.map { it.copy(practicedIds = emptySet()) }, assetMapping)))
         if (includeWrongBook) root.put("wrongBook", JSONArray(wrongBookToJson(wrongBook, assetMapping)))
         if (includeSlashedQuestions) root.put("slashedQuestions", JSONArray(slashedQuestionsToJson(slashedQuestions)))
         if (includeFavorites) root.put("favoriteQuestions", JSONArray(favoriteQuestionsToJson(favoriteQuestions, assetMapping)))
@@ -4410,6 +4496,7 @@ object QuizRepository {
                                         earnedScore = if (detail.has("score") && !detail.isNull("score")) detail.optDouble("score") else null,
                                         maxScore = if (detail.has("fullScore") && !detail.isNull("fullScore")) detail.optDouble("fullScore") else null,
                                         autoScored = true,
+                                        elapsedMs = detail.optLong("elapsedMs").takeIf { it > 0 },
                                         sourceBankId = (idMap[detail.optString("sourceBankId")]
                                             ?: detail.optString("sourceBankId").ifBlank { mappedBankId }),
                                         sourceBankName = run {
@@ -4429,7 +4516,7 @@ object QuizRepository {
                             id = rec.optString("id", "rec_${System.currentTimeMillis()}_$k"),
                             bankId = mappedBankId.ifBlank { null },
                             bankName = rec.optString("bankName").ifBlank { mappedBank?.name.orEmpty() },
-                            source = "web",
+                            source = if (rec.optString("mode").contains("考试")) "考试" else "练习",
                             title = rec.optString("mode", "练习"),
                             total = rec.optInt("total", questionResults.size),
                             correct = rec.optInt("correct", questionResults.count { it.correct }),
@@ -4448,6 +4535,7 @@ object QuizRepository {
                     )
                 }
                 studyRecords.addAll(0, importedRecords)
+                rememberAttempts(importedRecords)
                 importedStateCount += importedRecords.size
             }
             resetPracticeState()
@@ -4548,6 +4636,7 @@ object QuizRepository {
             )
         }
         studyRecords.addAll(0, mappedRecords)
+        rememberAttempts(mappedRecords)
 
         resetPracticeState()
         resetExam()
@@ -4766,6 +4855,7 @@ object QuizRepository {
     }
 
     internal fun resetForTesting() {
+        progressFilter = 0
         banks.clear()
         wrongBook.clear()
         slashedQuestions.clear()
@@ -4827,7 +4917,7 @@ object QuizRepository {
         if (orderedResults.isEmpty()) return
         val correctCount = orderedResults.count { it.autoScored && it.correct }
         val involvedBankIds = practiceQuestionSessionKeys.mapNotNull { practiceQuestionBankIds[it] }.distinct()
-        val isGroupSession = practiceSessionScopeType == PRACTICE_SCOPE_GROUP
+        val isGroupSession = practiceSessionScopeType in listOf(PRACTICE_SCOPE_GROUP, MULTI)
         val recordBank = if (isGroupSession) null else involvedBankIds.singleOrNull()?.let { bankId -> banks.firstOrNull { it.id == bankId } }
         val recordSource = when (practiceSourceLabel) {
             "错题本" -> "错题练习"
@@ -4846,7 +4936,7 @@ object QuizRepository {
                     recordBank?.name ?: practiceSessionScopeName ?: practiceSourceLabel.ifBlank { "未命名题库" }
                 },
                 source = recordSource,
-                title = if (practiceSessionScopeType == PRACTICE_SCOPE_GROUP) "${practiceSessionScopeName.orEmpty()} · 分组练习" else practiceSourceLabel.ifBlank { "练习记录" },
+                title = if (practiceSessionScopeType in listOf(PRACTICE_SCOPE_GROUP, MULTI)) "${practiceSessionScopeName.orEmpty()} · 分组练习" else practiceSourceLabel.ifBlank { "练习记录" },
                 total = orderedResults.size,
                 correct = correctCount,
                 timestamp = now,
@@ -4858,6 +4948,7 @@ object QuizRepository {
                 scopeName = practiceSessionScopeName
             )
         )
+        rememberAttempts(listOf(studyRecords.first()))
         if (advanceSequentialProgress) {
             advanceSequentialProgressAfterComplete()
         }
@@ -5216,6 +5307,13 @@ object QuizRepository {
                     if (bank.questions.isEmpty()) return@mapNotNull null
                     rawKey to index.coerceIn(0, bank.questions.lastIndex)
                 }
+                rawKey.startsWith("MULTI:") -> {
+                    val ids = runCatching { selectedIds(rawKey.removePrefix("MULTI:")) }.getOrNull() ?: return@mapNotNull null
+                    if (!bankById.keys.containsAll(ids)) return@mapNotNull null
+                    val total = ids.sumOf { bankById.getValue(it).questions.size }
+                    if (total <= 0) return@mapNotNull null
+                    rawKey to index.coerceIn(0, total - 1)
+                }
                 rawKey.startsWith("GROUP:") -> {
                     val groupName = normalizeBankGroupName(rawKey.removePrefix("GROUP:"))
                     val total = groups[groupName].orEmpty().sumOf { it.questions.size }
@@ -5450,6 +5548,7 @@ object QuizRepository {
                 timestamp = System.currentTimeMillis()
             )
         )
+        rememberAttempts(listOf(studyRecords.first()))
     }
 
     private fun addWrongQuestion(
@@ -5471,6 +5570,7 @@ object QuizRepository {
                 lastAnswer = userAnswer,
                 source = source,
                 timestamp = now,
+                reviewed = if (userAnswer.any { it.isNotBlank() }) true else current.reviewed,
                 wrongCount = nextWrongCount,
                 reviewRightCount = 0,
                 streakCorrectCount = 0,
@@ -5490,6 +5590,7 @@ object QuizRepository {
                     lastAnswer = userAnswer,
                     source = source,
                     timestamp = now,
+                    reviewed = false,
                     wrongCount = 1,
                     rightCount = 0,
                     reviewRightCount = 0,
@@ -5525,6 +5626,7 @@ object QuizRepository {
             streakCorrectCount = nextStreakCorrectCount,
             lastCorrectAt = now,
             status = nextStatus,
+            reviewed = true,
             lastReviewedAt = now,
             reviewLevel = nextReviewLevel,
             nextReviewAt = nextReviewTimeForLevel(now, nextReviewLevel)
@@ -5555,10 +5657,17 @@ object QuizRepository {
     }
 
     private fun normalizePracticeScopeType(value: String?): String {
-        return if (value == PRACTICE_SCOPE_GROUP) PRACTICE_SCOPE_GROUP else PRACTICE_SCOPE_BANK
+        return value?.takeIf { it == MULTI || it == PRACTICE_SCOPE_GROUP } ?: PRACTICE_SCOPE_BANK
     }
 
     private fun ensureValidPracticeScope() {
+        if (practiceScopeType == MULTI) {
+            val ids = runCatching { selectedIds() }.getOrNull().orEmpty()
+            val valid = banks.map { it.id }.filter { it in ids }
+            if (valid.isEmpty()) fallbackPracticeScopeToActiveBank()
+            else practiceScopeValue = JSONArray(valid).toString()
+            return
+        }
         if (practiceScopeType == PRACTICE_SCOPE_GROUP) {
             val cleanGroup = normalizeBankGroupName(practiceScopeValue)
             if (banks.any { normalizeBankGroupName(it.groupName) == cleanGroup }) {
@@ -5592,7 +5701,7 @@ object QuizRepository {
 
     private fun normalizeRememberedWrongBookScopeKey(value: String?, availableBanks: List<QuizBank>): String {
         val normalized = value?.trim().orEmpty()
-        if (normalized == "all") return "all"
+        if (normalized == "all" || normalized == "practice") return normalized
         if (!normalized.startsWith("bank:")) return "all"
         val bankId = normalized.removePrefix("bank:")
         return normalized.takeIf { bankId.isNotBlank() && availableBanks.any { it.id == bankId } } ?: "all"
@@ -5673,7 +5782,7 @@ object QuizRepository {
     }
 
     private fun bankForExamQuestion(question: Question): QuizBank? {
-        val mappedBankId = examQuestionBankIds[question.id]
+        val mappedBankId = examQuestionBankIds[examKey(question)]
         return mappedBankId?.let { bankId -> banks.firstOrNull { it.id == bankId } } ?: activeBank()
     }
 
@@ -5902,6 +6011,8 @@ object QuizRepository {
             .putString(KEY_EXAM_PREFERRED_TYPE_COUNTS, preferredExamTypeCountsText)
             .putString(KEY_EXAM_PREFERRED_TYPE_SCORES, preferredExamTypeScoresText)
             .putBoolean(KEY_STARTUP_SPLASH_ENABLED, startupSplashEnabled)
+            .putBoolean("followSystem", followSystem)
+            .putString("palette", palette)
             .putBoolean(KEY_DARK_THEME_ENABLED, darkThemeEnabled)
             .putBoolean(KEY_CARD_ANIMATION_ENABLED, cardAnimationEnabled)
             .putBoolean(KEY_SHIROHA_MODE_ENABLED, shirohaModeEnabled)
@@ -5932,6 +6043,7 @@ object QuizRepository {
             val bankJson = JSONObject()
             bankJson.put("id", bank.id)
             bankJson.put("name", bank.name)
+            if (bank.practicedIds.isNotEmpty()) bankJson.put("practicedIds", JSONArray(bank.practicedIds))
             bankJson.put("groupName", normalizeBankGroupName(bank.groupName))
             if (bank.chapters.isNotEmpty()) {
                 bankJson.put("chapters", JSONArray().also { chapters ->
@@ -5961,6 +6073,7 @@ object QuizRepository {
             item.put("streakCorrectCount", entry.streakCorrectCount)
             item.put("lastWrongAt", entry.lastWrongAt)
             if (entry.lastCorrectAt != null) item.put("lastCorrectAt", entry.lastCorrectAt)
+            item.put("reviewed", entry.reviewed)
             if (entry.lastReviewedAt != null) item.put("lastReviewedAt", entry.lastReviewedAt)
             if (entry.nextReviewAt != null) item.put("nextReviewAt", entry.nextReviewAt)
             item.put("reviewLevel", entry.reviewLevel)
@@ -6044,6 +6157,7 @@ object QuizRepository {
             item.put("earnedScore", result.earnedScore)
             item.put("maxScore", result.maxScore)
             item.put("autoScored", result.autoScored)
+            item.put("elapsedMs", result.elapsedMs)
             item.put("sourceBankId", result.sourceBankId)
             item.put("sourceBankName", result.sourceBankName)
             array.put(item)
@@ -6064,7 +6178,10 @@ object QuizRepository {
                         name = bankJson.optString("name"),
                         questions = parseQuestionsArray(bankJson.optJSONArray("questions")),
                         groupName = normalizeBankGroupName(bankJson.optString("groupName", DEFAULT_BANK_GROUP_NAME)),
-                        chapters = readBankChapters(bankJson)
+                        chapters = readBankChapters(bankJson),
+                        practicedIds = bankJson.optJSONArray("practicedIds")?.let { ids ->
+                            (0 until ids.length()).map { ids.getString(it) }.toSet()
+                        }.orEmpty()
                     )
                 )
             }
@@ -6112,6 +6229,7 @@ object QuizRepository {
                         lastWrongAt = item.optLong("lastWrongAt", item.optLong("timestamp")),
                         lastCorrectAt = if (item.has("lastCorrectAt") && !item.isNull("lastCorrectAt")) item.optLong("lastCorrectAt") else null,
                         status = normalizedStatus,
+                        reviewed = if (item.has("reviewed")) item.optBoolean("reviewed") else null,
                         lastReviewedAt = if (item.has("lastReviewedAt") && !item.isNull("lastReviewedAt")) item.optLong("lastReviewedAt") else null,
                         nextReviewAt = if (item.has("nextReviewAt") && !item.isNull("nextReviewAt")) item.optLong("nextReviewAt") else null,
                         reviewLevel = item.optInt("reviewLevel", if (normalizedStatus == WrongStatus.MASTERED.label) 2 else 0)
@@ -6244,6 +6362,7 @@ object QuizRepository {
                         earnedScore = if (item.has("earnedScore") && !item.isNull("earnedScore")) item.optDouble("earnedScore") else null,
                         maxScore = if (item.has("maxScore") && !item.isNull("maxScore")) item.optDouble("maxScore") else null,
                         autoScored = item.optBoolean("autoScored", true),
+                        elapsedMs = item.optLong("elapsedMs").takeIf { it > 0 },
                         sourceBankId = item.optString("sourceBankId").ifBlank { null },
                         sourceBankName = item.optString("sourceBankName").ifBlank { null }
                     )

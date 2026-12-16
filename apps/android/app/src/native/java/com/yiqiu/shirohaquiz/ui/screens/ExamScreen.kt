@@ -176,6 +176,7 @@ fun ExamScreen(
     var showGroupSettings by remember { mutableStateOf(false) }
 
     val examQuestion = QuizRepository.currentExamQuestion()
+    TrackTime(QuizRepository.examTime, examQuestion?.takeUnless { QuizRepository.examFinished }?.let(QuizRepository::examKey))
     val examSummary = QuizRepository.examSummary()
 
     if (QuizRepository.examQuestions.isNotEmpty() && !QuizRepository.examFinished) {
@@ -817,13 +818,13 @@ private fun ActiveExamPanel(
         }
     }
 
-    val showInkOnDevice = LocalConfiguration.current.smallestScreenWidthDp >= 600 ||
-        QuizRepository.phoneInkAnnotationsEnabled
+    val showInkOnDevice = QuizRepository.phoneInkAnnotationsEnabled
     val questionInk = rememberQuestionInkController(examQuestion) { strokes ->
         QuizRepository.saveQuestionInkAnnotations(examQuestion, strokes, fromExam = true)
     }
     LaunchedEffect(showInkOnDevice, questionInk) {
-        if (!showInkOnDevice) questionInk.changeEnabled(false)
+        questionInk.visible = showInkOnDevice
+            if (!showInkOnDevice) questionInk.changeEnabled(false)
     }
     val questionCardModifier = if (QuizRepository.swipeNavigationEnabled && !questionInk.enabled) {
         Modifier.questionSwipeNavigation(
@@ -885,7 +886,7 @@ private fun ActiveExamPanel(
                 Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "cloze")) {
                 ClozeAnswerInputs(
                     question = examQuestion,
-                    values = QuizRepository.examAnswers[examQuestion.id].orEmpty(),
+                    values = QuizRepository.examAnswers[QuizRepository.examKey(examQuestion)].orEmpty(),
                     enabled = !QuizRepository.examFinished,
                     showCorrect = QuizRepository.examFinished,
                     onAnswer = QuizRepository::updateExamClozeAnswer
@@ -895,7 +896,7 @@ private fun ActiveExamPanel(
             QuestionType.SINGLE,
             QuestionType.MULTIPLE,
             QuestionType.JUDGE -> {
-                val currentAnswer = QuizRepository.examAnswers[examQuestion.id].orEmpty()
+                val currentAnswer = QuizRepository.examAnswers[QuizRepository.examKey(examQuestion)].orEmpty()
                 displayOptions.forEach { option ->
                     Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "option:${option.originalKey}")) {
                     QuizOptionCard(
@@ -932,7 +933,7 @@ private fun ActiveExamPanel(
             }
 
             QuestionType.BLANK -> {
-                val currentAnswer = QuizRepository.examAnswers[examQuestion.id].orEmpty()
+                val currentAnswer = QuizRepository.examAnswers[QuizRepository.examKey(examQuestion)].orEmpty()
                 if (MultiBlankSupport.hasStructuredAnswers(examQuestion)) {
                     MultiBlankAnswerInputs(
                         blankCount = examQuestion.blankAnswers.size,

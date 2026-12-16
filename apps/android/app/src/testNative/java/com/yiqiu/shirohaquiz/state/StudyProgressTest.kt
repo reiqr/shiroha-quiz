@@ -1,0 +1,104 @@
+package com.yiqiu.shirohaquiz.state
+
+import androidx.activity.ComponentActivity
+import com.yiqiu.shirohaquiz.importer.model.Option
+import com.yiqiu.shirohaquiz.importer.model.Question
+import com.yiqiu.shirohaquiz.importer.model.QuestionType
+import com.yiqiu.shirohaquiz.state.QuizRepository as quiz
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class StudyProgressTest {
+    @After fun cleanup() = quiz.resetForTesting()
+
+    private fun seed() {
+        val context = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        quiz.init(context)
+        quiz.banks.clear()
+        listOf("a", "b", "c").forEach { id ->
+            val question = Question(id = "same", type = QuestionType.SINGLE, question = "题目 $id",
+                options = listOf(Option("A", "甲"), Option("B", "乙")), answer = listOf("A"))
+            quiz.banks.add(QuizBank(id, id, listOf(question), groupName = id))
+        }
+        quiz.setActiveBank(context, "c")
+        quiz.selectBanks(listOf("a", "b"))
+    }
+
+    @Test fun crossGroupAnswersStayIndependentAndSurviveHistoryDeletion() {
+        seed()
+        assertEquals("c", quiz.activeBankId)
+        assertTrue(quiz.startExam(2, 10))
+        quiz.toggleExamAnswer("A", false)
+        quiz.nextExamQuestion()
+        assertEquals(1, quiz.examAnsweredCount())
+        quiz.toggleExamAnswer("B", false)
+        quiz.submitExam()
+        val record = quiz.studyRecords.single()
+        assertEquals(listOf("a", "b"), record.questionResults.map { it.sourceBankId })
+        assertEquals(listOf(true, false), record.questionResults.map { it.correct })
+        assertEquals("b", quiz.wrongBook.single().bankId)
+        quiz.deleteRecords(setOf(record.id))
+        assertTrue(quiz.studyRecords.isEmpty())
+        assertEquals(2, quiz.filterProgress(quiz.activePracticePoolSources(), 2).size)
+        assertEquals(1, quiz.wrongBook.size)
+    }
+
+    @Test fun blankExamItemsStayUnseenAndPartialTimeIsAttributedByBank() {
+        seed()
+        quiz.startExam(2, 10)
+        quiz.toggleExamAnswer("A", false)
+        quiz.submitExam()
+        assertEquals("b", quiz.filterProgress(quiz.activePracticePoolSources(), 1).single().bankId)
+        val record = quiz.studyRecords.single()
+        val timed = record.copy(durationSeconds = 30, questionResults = record.questionResults.map { it.copy(elapsedMs = 2200) })
+        val partial = studyMetrics(listOf(timed), setOf("a"), null, false)
+        assertEquals(2200L, partial.timeMs)
+        assertEquals(1, partial.exams)
+        assertEquals(1, partial.longest?.position)
+        val full = studyMetrics(listOf(timed), setOf("a", "b"), null, true)
+        assertEquals(30000L, full.timeMs)
+        assertEquals(2200.0, full.meanMs!!, 0.01)
+    }
+
+    @Test fun revisitingAQuestionAccumulatesOnlyForegroundTime() {
+        var clock = 0L
+        val timer = QuestionTime { clock }
+        timer.focus("a")
+        clock += 100
+        timer.focus(null)
+        clock += 900
+        timer.focus("b")
+        clock += 70
+        timer.focus("a")
+        clock += 20
+        assertEquals(120L, timer.read("a"))
+        assertEquals(70L, timer.read("b"))
+    }
+
+    @Test fun trialBanksAreIdempotentAndTimed() {
+        seed()
+        quiz.loadTrialBanks(true)
+        quiz.loadTrialBanks(true)
+        assertEquals(4, quiz.currentPracticeScopeBanks().size)
+        assertEquals(80, quiz.activePracticePoolSources().size)
+        val stats = studyMetrics(quiz.studyRecords, emptySet(), null, true)
+        assertEquals(14, stats.exams)
+        assertEquals(14, stats.practice)
+        assertEquals(4, stats.longest?.position)
+        assertEquals(148000L, stats.longest?.ms)
+        val sessions = studySessions(quiz.studyRecords, emptySet(), null, true)
+        assertEquals(14, sessions.count { it.scoreRate != null })
+        assertTrue(sessions.map { it.day }.distinct().size >= 24)
+        val answers = sessions.flatMap { it.answers }
+        assertTrue(answers.repeatResults().any { it.result.correct })
+        assertTrue(answers.medianTime()!! < stats.meanMs!!)
+        assertEquals(30, quiz.filterProgress(quiz.activePracticePoolSources(), 2).size)
+    }
+}

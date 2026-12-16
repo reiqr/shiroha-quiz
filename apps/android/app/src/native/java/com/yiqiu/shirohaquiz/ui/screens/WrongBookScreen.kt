@@ -171,6 +171,8 @@ fun WrongBookScreen(
         )
     }
 
+    val rangeBanks = QuizRepository.currentPracticeScopeBanks()
+    val inRange = selectedScopeKey == "practice"
     val selectedBankId = selectedScopeKey
         .takeIf { it.startsWith(WRONG_BOOK_PAGE_SCOPE_BANK_PREFIX) }
         ?.removePrefix(WRONG_BOOK_PAGE_SCOPE_BANK_PREFIX)
@@ -182,7 +184,7 @@ fun WrongBookScreen(
     }
     val bankWrongBook = selectedBank?.let { bank ->
         allWrongBook.filter { it.bankId == bank.id }
-    } ?: allWrongBook
+    } ?: if (inRange) allWrongBook.filter { item -> rangeBanks.any { it.id == item.bankId } } else allWrongBook
     val chapterSelections = remember { mutableStateMapOf<String, Set<String>>() }
     val chapterBank = selectedBank?.takeIf { it.chapters.isNotEmpty() || it.id in chapterSelections }
     val selectedChapters = chapterBank?.let { chapterSelections[it.id] }
@@ -193,7 +195,7 @@ fun WrongBookScreen(
     val wrongBook = if (selectedChapters == null) bankWrongBook else bankWrongBook.filter { entry ->
         currentChaptersByQuestionId[entry.question.id].orEmpty() in selectedChapters
     }
-    val scopeLabel = selectedBank?.name ?: "全部题库"
+    val scopeLabel = selectedBank?.name ?: if (inRange) "当前练习范围" else "全部题库"
     val isSingleBankScope = selectedBank != null
 
     val advancedReviewSettingsEnabled = QuizRepository.wrongBookAdvancedReviewSettingsEnabled
@@ -259,16 +261,16 @@ fun WrongBookScreen(
 
     if (showClearWrongBookConfirm) {
         ShirohaDangerConfirmDialog(
-            title = if (isSingleBankScope) "确认清空“${selectedBank?.name.orEmpty()}”错题？" else "确认清空全部错题？",
-            message = if (isSingleBankScope) {
+            title = if (inRange) "清空当前练习范围内的错题？" else if (isSingleBankScope) "确认清空“${selectedBank?.name.orEmpty()}”错题？" else "确认清空全部错题？",
+            message = if (inRange) "将移除 ${bankWrongBook.size} 道错题及其复习统计，操作不可撤销。" else if (isSingleBankScope) {
                 "这会移除该题库全部 ${bankWrongBook.size} 道错题的记录，包括错题次数、掌握状态和复习统计。"
             } else {
                 "这会移除全部题库的错题记录，包括错题次数、掌握状态和复习统计。操作不可撤销。"
             },
-            confirmText = if (isSingleBankScope) "清空本库错题" else "清空全部",
+            confirmText = if (inRange) "清空范围内错题" else if (isSingleBankScope) "清空本库错题" else "清空全部",
             onDismiss = { showClearWrongBookConfirm = false },
             onConfirm = {
-                if (selectedBank == null) {
+                if (selectedBank == null && !inRange) {
                     QuizRepository.clearWrongBook()
                 } else {
                     bankWrongBook.toList().forEach(QuizRepository::removeWrongQuestion)
@@ -363,7 +365,7 @@ fun WrongBookScreen(
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.SemiBold
                         )
-                        StatusChip(if (isSingleBankScope) "单题库" else "全部题库", selected = isSingleBankScope)
+                        StatusChip(if (isSingleBankScope) "单题库" else if (inRange) "练习范围" else "全部题库", selected = isSingleBankScope)
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
@@ -414,7 +416,7 @@ fun WrongBookScreen(
                             text = selectedBank?.let { bank ->
                                 val groupName = bank.groupName.ifBlank { DEFAULT_BANK_GROUP_NAME }
                                 "$groupName · 错题 ${bankWrongBook.size} 条"
-                            } ?: "当前显示全部题库的 ${allWrongBook.size} 道错题",
+                            } ?: if (inRange) "已筛选 ${bankWrongBook.size} 道错题" else "当前显示全部题库的 ${allWrongBook.size} 道错题",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -714,6 +716,20 @@ private fun WrongBookScopeDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                QuizRepository.activeBank()?.let { current ->
+                    WrongBookScopeOption(
+                        title = "当前题库 · ${current.name}",
+                        desc = "仅查看本题库",
+                        selected = selectedScopeKey == WRONG_BOOK_PAGE_SCOPE_BANK_PREFIX + current.id,
+                        onClick = { onSelect(WRONG_BOOK_PAGE_SCOPE_BANK_PREFIX + current.id) }
+                    )
+                }
+                WrongBookScopeOption(
+                    title = "当前练习范围",
+                    desc = QuizRepository.currentPracticeScopeSummary(),
+                    selected = selectedScopeKey == "practice",
+                    onClick = { onSelect("practice") }
+                )
                 WrongBookScopeOption(
                     title = "全部题库",
                     desc = "共 ${wrongBook.size} 道错题",
@@ -892,6 +908,7 @@ private fun WrongQuestionPreview(entry: WrongQuestionEntry) {
     GlassCard {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             StatusChip(displayWrongStatus(entry.status), selected = entry.status != WrongStatus.MASTERED.label)
+                HistoryLink(entry.bankId,entry.question.id)
             StatusChip(typeLabel(entry.question.type))
             StatusChip(entry.bankName)
         }

@@ -79,6 +79,8 @@ fun FavoriteScreen(
     var selectedScopeKey by rememberSaveable { mutableStateOf(FAVORITE_SCOPE_ALL) }
     var showScopeDialog by remember { mutableStateOf(false) }
 
+    val rangeBanks = QuizRepository.currentPracticeScopeBanks()
+    val inRange = selectedScopeKey == "practice"
     val selectedBankId = selectedScopeKey
         .takeIf { it.startsWith(FAVORITE_SCOPE_BANK_PREFIX) }
         ?.removePrefix(FAVORITE_SCOPE_BANK_PREFIX)
@@ -90,7 +92,7 @@ fun FavoriteScreen(
     }
     val visibleFavorites = selectedBank?.let { bank ->
         favorites.filter { it.bankId == bank.id }
-    } ?: favorites
+    } ?: if (inRange) favorites.filter { item -> rangeBanks.any { it.id == item.bankId } } else favorites
 
     if (showScopeDialog) {
         FavoriteScopeDialog(
@@ -150,7 +152,7 @@ fun FavoriteScreen(
 
             GlassCard {
             Text(
-                text = if (selectedBank == null) {
+                text = if (selectedBank == null && !inRange) {
                     "收藏 ${favorites.size} 题"
                 } else {
                     "收藏 ${visibleFavorites.size} / ${favorites.size} 题"
@@ -160,7 +162,7 @@ fun FavoriteScreen(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "收藏数据统一保存，可按全部题库或单个题库查看和练习。",
+                text = "收藏数据统一保存，可按练习范围、全部题库或单个题库查看和练习。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -186,7 +188,7 @@ fun FavoriteScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = selectedBank?.name ?: "全部题库",
+                            text = selectedBank?.name ?: if (inRange) "当前练习范围" else "全部题库",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -196,7 +198,7 @@ fun FavoriteScreen(
                             text = selectedBank?.let { bank ->
                                 val groupName = bank.groupName.ifBlank { DEFAULT_BANK_GROUP_NAME }
                                 "$groupName · 收藏 ${visibleFavorites.size} 题"
-                            } ?: "当前显示全部题库的 ${favorites.size} 道收藏",
+                            } ?: if (inRange) "已筛选 ${visibleFavorites.size} 道收藏" else "当前显示全部题库的 ${favorites.size} 道收藏",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -218,7 +220,7 @@ fun FavoriteScreen(
             ) {
                 ActionPillButton(
                     icon = Icons.Rounded.PlayArrow,
-                    text = if (selectedBank == null) "练习收藏题" else "练习当前 ${visibleFavorites.size} 题",
+                    text = if (selectedBank == null && !inRange) "练习收藏题" else "练习当前 ${visibleFavorites.size} 题",
                     primary = true,
                     enabled = visibleFavorites.isNotEmpty(),
                     modifier = Modifier
@@ -291,6 +293,20 @@ private fun FavoriteScopeDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                QuizRepository.activeBank()?.let { current ->
+                    FavoriteScopeOption(
+                        title = "当前题库 · ${current.name}",
+                        desc = "仅查看本题库",
+                        selected = selectedScopeKey == FAVORITE_SCOPE_BANK_PREFIX + current.id,
+                        onClick = { onSelect(FAVORITE_SCOPE_BANK_PREFIX + current.id) }
+                    )
+                }
+                FavoriteScopeOption(
+                    title = "当前练习范围",
+                    desc = QuizRepository.currentPracticeScopeSummary(),
+                    selected = selectedScopeKey == "practice",
+                    onClick = { onSelect("practice") }
+                )
                 FavoriteScopeOption(
                     title = "全部题库",
                     desc = "共 ${favorites.size} 道收藏",
@@ -389,6 +405,7 @@ private fun FavoriteQuestionPreview(entry: FavoriteQuestionEntry) {
                 StatusChip(typeLabel(entry.question.type))
                 StatusChip(entry.bankName)
                 StatusChip("收藏 ${formatTimestamp(entry.favoritedAt)}")
+                HistoryLink(entry.bankId,entry.question.id)
             }
             IconButton(onClick = { QuizRepository.removeFavoriteQuestion(entry) }) {
                 Icon(
