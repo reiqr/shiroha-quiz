@@ -135,6 +135,11 @@ class PracticeSetupLayoutTest {
             QuizRepository.PRACTICE_MODE_INSTANT, height = 1050, answerStem = "这是一道短题。")
     }
 
+    @Test fun reciteNavigatorJumpsByAbsoluteNumberWithoutGrading() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
+            "recite", height = 1050, customRangeEntry = "51-100")
+    }
+
     @Test fun longPracticeQuestionKeepsExitReachableByScrolling() {
         val stem = (1..55).joinToString("\n") { "第 $it 行题干，用来验证长题滚动。" }
         assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
@@ -275,8 +280,8 @@ class PracticeSetupLayoutTest {
                 }
                 click(currentNodes(), "题量 ·")
                 repeat(8) { frame() }
-                val decor = requireNotNull(ShadowDialog.getLatestDialog()?.window?.decorView)
                 fun dialogNodes(): List<SemanticsNode> {
+                    val decor = requireNotNull(ShadowDialog.getLatestDialog()?.window?.decorView)
                     decor.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
                     decor.layout(0, 0, width, decor.measuredHeight)
@@ -302,6 +307,17 @@ class PracticeSetupLayoutTest {
                 val expected = (51..100).map { "range-$it" }
                 assertEquals(50, actual.size)
                 if (sequential) assertEquals(expected, actual) else assertEquals(expected.toSet(), actual.toSet())
+                if (practiceMode == "recite") {
+                    assertTrue(currentNodes().any { it.hasLabel("第 51 / 120 题") })
+                    click(currentNodes(), "打开答题卡")
+                    repeat(8) { frame() }
+                    assertTrue(dialogNodes().any { it.hasLabel("背题导航") })
+                    click(dialogNodes(), "第 55 题，未浏览")
+                    repeat(8) { frame() }
+                    assertTrue(currentNodes().any { it.hasLabel("第 55 / 120 题") })
+                    assertEquals(setOf(0, 4), QuizRepository.reciteVisited.keys.toSet())
+                    assertEquals(0, QuizRepository.practiceAnsweredCount())
+                }
                 return actual.size to 0f
             }
             val all = currentNodes().filter { it.layoutInfo.isPlaced }

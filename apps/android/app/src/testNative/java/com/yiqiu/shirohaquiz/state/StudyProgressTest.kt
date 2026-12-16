@@ -57,6 +57,79 @@ class StudyProgressTest {
         assertEquals("已掌握", quiz.wrongBook.single().status)
     }
 
+    @Test fun savingAndResumingRetainsAnswersAndOneRecordAcrossRestart() {
+        seed()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        quiz.setPracticeOptionShuffleEnabled(context, true)
+        assertTrue(quiz.startSequentialPracticeSession(2, setOf(QuestionType.SINGLE)))
+        val seed = quiz.practiceOptionShuffleSeed
+        quiz.toggleAnswer("B", false)
+        quiz.submitPracticeQuestion()
+        quiz.nextQuestion()
+        quiz.toggleAnswer("A", false)
+        quiz.saveAndExitPractice()
+        val id = quiz.studyRecords.single().id
+        quiz.resetForTesting()
+        quiz.init(context)
+        assertTrue(quiz.resumeSavedRound())
+        assertEquals(seed, quiz.practiceOptionShuffleSeed)
+        assertTrue(quiz.sessionShuffle)
+        assertEquals(1, quiz.practiceIndex)
+        assertEquals(listOf("A"), quiz.selectedAnswer)
+        assertEquals(false, quiz.practiceAnswerResults["a#same"]?.correct)
+        quiz.submitPracticeQuestion()
+        quiz.completePracticeSession()
+        assertEquals(id, quiz.studyRecords.single().id)
+        assertEquals(2, quiz.studyRecords.single().total)
+        assertEquals(1, quiz.wrongBook.single().wrongCount)
+        assertNull(quiz.savedRoundLabel)
+    }
+
+    @Test fun reciteUsesScopeNumbersAndRestoresVisitsWithoutCountingAnswers() {
+        seed()
+        assertTrue(quiz.startSequentialPracticeSession(1, setOf(QuestionType.SINGLE),
+            quiz.SEQUENTIAL_START_CUSTOM, 2, reciteMode = true))
+        quiz.reciteVisited[0] = true
+        assertEquals(2, quiz.practiceDisplayNumber(0))
+        quiz.saveAndExitPractice()
+        assertTrue(quiz.resumeSavedRound())
+        assertEquals(2, quiz.practiceDisplayNumber(0))
+        assertEquals(2, quiz.practiceDisplayTotal)
+        assertTrue(0 in quiz.reciteVisited)
+        assertTrue(quiz.studyRecords.isEmpty())
+        assertTrue(quiz.filterProgress(quiz.activePracticePoolSources(), 2).isEmpty())
+    }
+
+    @Test fun groupDraftCanResumeAndDeletedHistoryCannotBeResurrected() {
+        seed()
+        assertTrue(quiz.startPracticeSession(2, setOf(QuestionType.SINGLE),
+            practiceMode = quiz.PRACTICE_MODE_BATCH, batchGroupSize = 1))
+        quiz.toggleAnswer("A", false)
+        assertTrue(quiz.submitPracticeBatch())
+        assertTrue(quiz.startNextPracticeBatchGroup())
+        quiz.toggleAnswer("B", false)
+        val keys = (0..1).map(quiz::practiceSessionKeyAt)
+        quiz.saveAndExitPractice()
+        assertTrue(quiz.resumeSavedRound())
+        assertEquals(keys, (0..1).map(quiz::practiceSessionKeyAt))
+        assertEquals(1, quiz.practiceCurrentBatchStartIndex())
+        assertTrue(quiz.isPracticeDraftAnswered(1))
+        assertFalse(quiz.practiceBatchSubmitted)
+        quiz.saveAndExitPractice()
+        quiz.deleteRecords(setOf(quiz.studyRecords.single().id))
+        assertFalse(quiz.resumeSavedRound())
+    }
+
+    @Test fun changedAnswerInvalidatesTheSavedRound() {
+        seed()
+        quiz.startSequentialPracticeSession(2, setOf(QuestionType.SINGLE))
+        quiz.saveAndExitPractice()
+        val bank = quiz.banks.first()
+        quiz.banks[0] = bank.copy(questions = listOf(bank.questions.single().copy(answer = listOf("B"))))
+        assertFalse(quiz.resumeSavedRound())
+        assertTrue(quiz.practiceQuestions.isEmpty())
+    }
+
     @Test fun crossGroupAnswersStayIndependentAndSurviveHistoryDeletion() {
         seed()
         assertEquals("c", quiz.activeBankId)

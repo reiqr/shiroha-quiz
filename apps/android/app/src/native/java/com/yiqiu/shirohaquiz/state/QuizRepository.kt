@@ -223,6 +223,7 @@ object QuizRepository {
     private const val KEY_PRACTICE_PREFERRED_COUNT_MODE = "practice_preferred_count_mode"
     private const val KEY_PRACTICE_PREFERRED_CUSTOM_COUNT = "practice_preferred_custom_count"
     private const val KEY_PRACTICE_PREFERRED_ORDER_MODE = "practice_preferred_order_mode"
+    private const val KEY_SAVED_ROUND = "saved_practice_round"
     private const val KEY_PRACTICE_SEQUENTIAL_PROGRESS = "practice_sequential_progress"
     private const val KEY_PRACTICE_RECITE_SEQUENTIAL_PROGRESS = "practice_recite_sequential_progress"
     private const val KEY_PRACTICE_PREFERRED_TYPE_NAMES = "practice_preferred_type_names"
@@ -443,6 +444,10 @@ object QuizRepository {
     private var practiceSessionScopeName: String? = null
     private var practiceSequentialBankId: String? = null
     private var practiceSequentialStartIndex: Int? = null
+    private var sequentialTotal by mutableStateOf(0)
+    val practiceDisplayTotal get() = sequentialTotal.takeIf { it > 0 } ?: practiceQuestions.size
+    fun practiceDisplayNumber(index: Int) = (practiceSequentialStartIndex ?: 0) + index + 1
+    val reciteVisited = mutableStateMapOf<Int, Boolean>()
     private var practiceSequentialUsesReciteProgress = false
     var practiceOptionShuffleSeed by mutableStateOf(0L)
         private set
@@ -676,6 +681,7 @@ object QuizRepository {
         practiceSequentialProgress.putAll(sanitizeSequentialProgress(restoredSequentialProgress, sanitizedRestoredBanks))
         practiceReciteSequentialProgress.putAll(sanitizeSequentialProgress(restoredReciteSequentialProgress, sanitizedRestoredBanks))
         studyRecords.addAll(migratedStudyRecords)
+        savedRound = prefs.getString(KEY_SAVED_ROUND, null)?.let { JSONObject(it) }
         rememberAttempts(migratedStudyRecords)
         val questionIdIntegrityChanged = needsQuestionIdIntegrityMigration && (
             restoredBankRepairs.any { it.idChanged } ||
@@ -899,6 +905,9 @@ object QuizRepository {
             .edit().remove("batch_analysis_undo:$bankId").apply()
         val removedGroupName = normalizeBankGroupName(removingBank.groupName)
         val removingActive = activeBankId == bankId
+        savedRound?.getJSONArray("refs")?.let { refs ->
+            if ((0 until refs.length()).any { refs.getJSONArray(it).getString(0) == bankId }) savedRound = null
+        }
         banks.removeAll { it.id == bankId }
         wrongBook.removeAll { it.bankId == bankId }
         slashedQuestions.removeAll { it.bankId == bankId }
@@ -1424,6 +1433,7 @@ object QuizRepository {
             val nextIndex = startIndex + selectedSources.size
             practiceSequentialBankId = progressKey.takeIf { progressFilter == 0 }
             practiceSequentialStartIndex = startIndex
+            sequentialTotal = source.size
             practiceSequentialUsesReciteProgress = useReciteProgress
             practiceSequentialNextIndexAfterComplete = if (nextIndex >= source.size) 0 else nextIndex
         }
@@ -1551,10 +1561,14 @@ object QuizRepository {
             selectedItems.map { it.bankId }.distinct().size == 1 -> selectedItems.firstOrNull()?.bankName
             else -> practiceSourceLabel
         }
+        continuedRecordId = null
+        sessionShuffle = practiceOptionShuffleEnabled
         practiceTime.reset()
         practiceStartedAt = System.currentTimeMillis()
         practiceSequentialBankId = null
         practiceSequentialStartIndex = null
+        sequentialTotal = 0
+        reciteVisited.clear()
         practiceSequentialUsesReciteProgress = false
         practiceSequentialNextIndexAfterComplete = null
         return true
@@ -1814,17 +1828,133 @@ object QuizRepository {
         resetPracticeState()
     }
 
-    fun canSaveSequentialProgressOnPracticeExit(): Boolean {
-        return practiceQuestions.isNotEmpty() &&
-            practiceSequentialBankId != null &&
-            practiceSequentialStartIndex != null
+    // Only the most recently saved round is resumable. Submitted answers live in its study record.
+    private var savedRound by mutableStateOf<JSONObject?>(null)
+    private var continuedRecordId by mutableStateOf<String?>(null)
+    var sessionShuffle by mutableStateOf(false)
+        private set
+
+    val savedRoundLabel: String?
+        get() = savedRound?.let { round ->
+            val mode = when {
+                round.getBoolean("recite") -> "背题"
+                round.getString("mode") == PRACTICE_MODE_BATCH -> "批量做题"
+                else -> "即时反馈"
+            }
+            val number = round.optInt("offset", 0) + round.getInt("index") + 1
+            "${round.getString("label")} · $mode · 第 $number 题"
+        }
+
+    private fun roundSignature(questions: List<Question>): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        for (q in questions) {
+            // Edits to notes and explanations should not invalidate answers.
+            val fields = JSONArray().put(q.type.name).put(q.question).put(q.number)
+                .put(q.options.toString()).put(q.answer.toString()).put(q.blankAnswers.toString())
+                .put(q.clozeItems.toString()).put(q.chapterId)
+            digest.update(fields.toString().toByteArray())
+        }
+        return android.util.Base64.encodeToString(digest.digest(), android.util.Base64.NO_WRAP)
     }
 
-    fun endPracticeSessionSavingSequentialProgress() {
-        val progressSaved = saveSequentialProgressForPracticeExit()
-        finishPracticeSessionIfNeeded(advanceSequentialProgress = false)
+    private fun captureRound(): JSONObject {
+        val refs = JSONArray()
+        val submitted = JSONArray()
+        val drafts = JSONObject()
+        val times = JSONObject()
+        practiceQuestionSessionKeys.forEachIndexed { index, key ->
+            refs.put(JSONArray().put(practiceQuestionBankIds[key]).put(practiceQuestions[index].id))
+            if (key in practiceAnswerResults) submitted.put(index)
+            practiceDraftAnswers[key]?.let { drafts.put(index.toString(), JSONArray(it)) }
+            practiceTime.read(key)?.let { times.put(index.toString(), it) }
+        }
+        return JSONObject()
+            .put("refs", refs).put("signature", roundSignature(practiceQuestions))
+            .put("submitted", submitted).put("record", continuedRecordId)
+            .put("drafts", drafts).put("selection", JSONArray(selectedAnswer)).put("times", times)
+            .put("index", practiceIndex).put("label", practiceSourceLabel)
+            .put("scope", practiceSessionScopeType).put("scopeName", practiceSessionScopeName)
+            .put("mode", practiceMode).put("recite", practiceSessionReciteMode)
+            .put("batchSize", practiceBatchGroupSize).put("batchStart", practiceBatchGroupStartIndex)
+            .put("batchSubmitted", practiceBatchSubmitted).put("visited", JSONArray(reciteVisited.keys.toList()))
+            .put("seed", practiceOptionShuffleSeed).put("shuffle", sessionShuffle)
+            .put("progressKey", practiceSequentialBankId).put("offset", practiceSequentialStartIndex)
+            .put("total", sequentialTotal).put("next", practiceSequentialNextIndexAfterComplete)
+    }
+
+    fun discardSavedRound() {
+        savedRound = null
+        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit()?.remove(KEY_SAVED_ROUND)?.apply()
+    }
+
+    fun resumeSavedRound(): Boolean {
+        val round = savedRound ?: return false
+        val refs = round.getJSONArray("refs")
+        val record = findStudyRecord(round.optString("record"))
+        val submitted = round.getJSONArray("submitted")
+        val results = record?.questionResults.orEmpty()
+        if (results.size != submitted.length()) return false
+        val source = mutableMapOf<String, Map<String, Question>>()
+        val bankMap = banks.associateBy { it.id }
+        val items = (0 until refs.length()).map { index ->
+            val ref = refs.getJSONArray(index)
+            val bank = bankMap[ref.getString(0)] ?: return false
+            val questions = source.getOrPut(bank.id) { bank.questions.associateBy { it.id } }
+            val question = questions[ref.getString(1)] ?: return false
+            if (isQuestionSlashed(bank.id, question)) return false
+            PracticeQuestionSource(bank.id, bank.name, bank.groupName, question)
+        }
+        if (items.isEmpty() || roundSignature(items.map { it.question }) != round.getString("signature")) return false
+        results.forEachIndexed { i, result ->
+            val item = items.getOrNull(submitted.getInt(i)) ?: return false
+            if (item.question.id != result.question.id || item.bankId != result.sourceBankId) return false
+        }
+        if (!startPracticeSession(
+                questionCount = items.size, allowedTypes = items.map { it.question.type }.toSet(),
+                sourceItems = items, sourceLabel = round.getString("label"), randomize = false,
+                practiceMode = round.getString("mode"), batchGroupSize = round.getInt("batchSize"),
+                sessionScopeType = round.optString("scope"), sessionScopeName = round.optString("scopeName"),
+                reciteMode = round.getBoolean("recite")
+            )) return false
+        continuedRecordId = record?.id
+        practiceSequentialBankId = round.optString("progressKey").ifBlank { null }
+        practiceSequentialStartIndex = round.optInt("offset", -1).takeIf { it >= 0 }
+        practiceSequentialUsesReciteProgress = practiceSessionReciteMode
+        practiceSequentialNextIndexAfterComplete = round.optInt("next", -1).takeIf { it >= 0 }
+        sequentialTotal = round.getInt("total")
+        sessionShuffle = round.getBoolean("shuffle")
+        practiceOptionShuffleSeed = round.getLong("seed")
+        practiceBatchGroupStartIndex = round.getInt("batchStart")
+        practiceBatchSubmitted = round.getBoolean("batchSubmitted")
+        val visits = round.getJSONArray("visited")
+        for (i in 0 until visits.length()) reciteVisited[visits.getInt(i)] = true
+        val drafts = round.getJSONObject("drafts")
+        val times = round.getJSONObject("times")
+        practiceQuestionSessionKeys.forEachIndexed { i, key ->
+            drafts.optJSONArray(i.toString())?.let { practiceDraftAnswers[key] = parseOrderedStringArray(it) }
+            practiceTime.restore(key, times.optLong(i.toString(), 0))
+        }
+        results.forEachIndexed { i, result ->
+            val index = submitted.getInt(i)
+            val key = practiceQuestionSessionKeys[index]
+            practiceAnswerResults[key] = result.copy(question = items[index].question)
+            practiceSessionResults[key] = result.correct
+        }
+        goToPracticeQuestion(round.getInt("index"))
+        selectedAnswer = parseOrderedStringArray(round.getJSONArray("selection"))
+        discardSavedRound()
+        return true
+    }
+
+    fun canSaveRound() = practiceQuestions.isNotEmpty() && practiceSessionScopeType != null &&
+        practiceQuestionSessionKeys.all { it in practiceQuestionBankIds }
+
+    fun saveAndExitPractice() {
+        saveSequentialProgressForPracticeExit()
+        finishPracticeSessionIfNeeded(advanceSequentialProgress = false, saveNow = false)
+        if (canSaveRound()) savedRound = captureRound()
         resetPracticeState()
-        if (progressSaved) persist()
+        persist()
     }
 
     fun nextQuestion() {
@@ -1866,8 +1996,10 @@ object QuizRepository {
             practiceQuestionBankIds[practiceQuestionSessionKeys.first()] = entry.bankId
             practiceSessionScopeType = PRACTICE_SCOPE_BANK
             practiceSessionScopeName = bank.name
+            continuedRecordId = null
+            sessionShuffle = practiceOptionShuffleEnabled
             practiceTime.reset()
-        practiceStartedAt = System.currentTimeMillis()
+            practiceStartedAt = System.currentTimeMillis()
         }
     }
 
@@ -3211,6 +3343,7 @@ object QuizRepository {
                 resetExam()
                 check(pending.delete()) { "无法完成恢复事务日志" }
             }
+            discardSavedRound()
             return "已覆盖恢复 ${replacement.banks.size} 个题库、${replacement.wrong.size} 条错题、" +
                 "${replacement.favorites.size} 条收藏、${replacement.records.size} 条记录；本机设置与密钥保持不变。"
         } catch (failure: Exception) {
@@ -4856,6 +4989,7 @@ object QuizRepository {
         favoriteQuestions.clear()
         practiceSequentialProgress.clear()
         practiceReciteSequentialProgress.clear()
+        savedRound = null
         studyRecords.clear()
         resetRememberedWrongBookState()
         activeBankId = null
@@ -4873,6 +5007,7 @@ object QuizRepository {
         favoriteQuestions.clear()
         practiceSequentialProgress.clear()
         practiceReciteSequentialProgress.clear()
+        savedRound = null
         studyRecords.clear()
         resetRememberedWrongBookState()
         activeBankId = null
@@ -4920,7 +5055,7 @@ object QuizRepository {
         return true
     }
 
-    private fun finishPracticeSessionIfNeeded(advanceSequentialProgress: Boolean = false) {
+    private fun finishPracticeSessionIfNeeded(advanceSequentialProgress: Boolean = false, saveNow: Boolean = true) {
         if (practiceQuestions.isEmpty() || practiceAnswerResults.isEmpty()) return
         val now = System.currentTimeMillis()
         val startedAt = practiceStartedAt ?: now
@@ -4936,10 +5071,14 @@ object QuizRepository {
             "收藏夹" -> "收藏练习"
             else -> "练习"
         }
+        val prior = findStudyRecord(continuedRecordId)
+        val recordId = prior?.id ?: "practice_${now}"
+        continuedRecordId = recordId
+        if (prior != null) studyRecords.remove(prior)
         studyRecords.add(
             0,
             StudyRecord(
-                id = "practice_${now}",
+                id = recordId,
                 bankId = recordBank?.id,
                 bankName = if (isGroupSession) {
                     practiceSessionScopeName ?: practiceSourceLabel.ifBlank { "分组练习" }
@@ -4951,9 +5090,9 @@ object QuizRepository {
                 total = orderedResults.size,
                 correct = correctCount,
                 timestamp = now,
-                durationSeconds = ((now - startedAt) / 1000L).toInt().coerceAtLeast(0),
+                durationSeconds = (prior?.durationSeconds ?: 0) + ((now - startedAt) / 1000L).toInt().coerceAtLeast(0),
                 autoSubmitted = false,
-                startedAt = startedAt,
+                startedAt = prior?.startedAt ?: startedAt,
                 questionResults = orderedResults,
                 scopeType = practiceSessionScopeType,
                 scopeName = practiceSessionScopeName
@@ -4963,7 +5102,7 @@ object QuizRepository {
         if (advanceSequentialProgress) {
             advanceSequentialProgressAfterComplete()
         }
-        persist()
+        if (saveNow) persist()
     }
 
     private fun advanceSequentialProgressAfterComplete() {
@@ -4991,10 +5130,13 @@ object QuizRepository {
         practiceQuestionSessionKeys = emptyList()
         practiceOptionShuffleSeed = System.currentTimeMillis()
         practiceStartedAt = null
+        continuedRecordId = null
         practiceSessionScopeType = null
         practiceSessionScopeName = null
         practiceSequentialBankId = null
         practiceSequentialStartIndex = null
+        sequentialTotal = 0
+        reciteVisited.clear()
         practiceSequentialUsesReciteProgress = false
         practiceSequentialNextIndexAfterComplete = null
     }
@@ -5963,7 +6105,10 @@ object QuizRepository {
     private fun persist() {
         val context = appContext ?: return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedId = savedRound?.optString("record")
+        if (!savedId.isNullOrBlank() && findStudyRecord(savedId) == null) savedRound = null
         prefs.edit()
+            .putString(KEY_SAVED_ROUND, savedRound?.toString())
             .putString(KEY_BANKS, banksToJson(banks))
             .putString(KEY_ACTIVE_BANK_ID, activeBankId)
             .putString(KEY_PRACTICE_SCOPE_TYPE, practiceScopeType)

@@ -398,8 +398,13 @@ fun PracticeScreen(
         practiceCorrectCount
     }
     val compactBatchAccuracy = if (compactBatchScoredAnswered == 0) 0 else compactBatchCorrect * 100 / compactBatchScoredAnswered
+    val displayNumber = QuizRepository.practiceDisplayNumber(QuizRepository.practiceIndex)
+    val displayTotal = QuizRepository.practiceDisplayTotal
+    LaunchedEffect(isReciteMode, QuizRepository.practiceOptionShuffleSeed, QuizRepository.practiceIndex) {
+        if (isReciteMode && isPracticeRunning) QuizRepository.reciteVisited[QuizRepository.practiceIndex] = true
+    }
     val compactProgressText = when {
-        isReciteMode -> "${(QuizRepository.practiceIndex + 1).coerceIn(1, practiceQuestions.size.coerceAtLeast(1))}/${practiceQuestions.size.coerceAtLeast(1)}"
+        isReciteMode -> "$displayNumber/$displayTotal"
         compactBatchBeforeSubmit -> "${QuizRepository.practiceDraftAnsweredCount()}/${QuizRepository.practiceCurrentBatchTotal().coerceAtLeast(1)}"
         compactIsBatchPractice -> "$compactBatchAccuracy%"
         else -> "$practiceAccuracy%"
@@ -499,6 +504,38 @@ fun PracticeScreen(
         }
 
         if (QuizRepository.practiceQuestions.isEmpty()) {
+            var confirmNew by remember { mutableStateOf(false) }
+            QuizRepository.savedRoundLabel?.let { label ->
+                if (confirmNew) {
+                    AlertDialog(
+                        onDismissRequest = { confirmNew = false },
+                        title = { Text("开始新练习？") },
+                        text = { Text("上次已提交的记录会保留，未提交的答案和本轮题序将被清除。") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                confirmNew = false
+                                startPracticeWithSettings()
+                                if (QuizRepository.practiceQuestions.isNotEmpty()) QuizRepository.discardSavedRound()
+                            }) { Text("开始新练习") }
+                        },
+                        dismissButton = { TextButton(onClick = { confirmNew = false }) { Text("取消") } }
+                    )
+                }
+                GlassCard {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("上次未完成", fontWeight = FontWeight.SemiBold)
+                            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TextButton(onClick = {
+                            if (!QuizRepository.resumeSavedRound()) {
+                                QuizRepository.discardSavedRound()
+                                android.widget.Toast.makeText(context, "题目或记录已变化，请重新开始练习", android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }) { Text("继续本轮") }
+                    }
+                }
+            }
             PracticeSetupPanel(
                 seenCount = seenCount, poolSize = eligible.size, selectedAvailable = selectedAvailable,
                 onAnalysis = { onOpenAnalysis(eligible) },
@@ -573,7 +610,9 @@ fun PracticeScreen(
                 onSelectBatchGroupSize = { count, mode ->
                     QuizRepository.setPreferredPracticeBatchSize(context, mode, customSize = count.takeIf { mode == "custom" })
                 },
-                onStartPractice = startPracticeWithSettings
+                onStartPractice = {
+                    if (QuizRepository.savedRoundLabel != null) confirmNew = true else startPracticeWithSettings()
+                }
             )
             return
         }
@@ -619,10 +658,10 @@ fun PracticeScreen(
         val displayOptions = remember(
             currentSessionKey,
             question.options,
-            QuizRepository.practiceOptionShuffleEnabled,
+            QuizRepository.sessionShuffle,
             QuizRepository.practiceOptionShuffleSeed
         ) {
-            practiceDisplayOptions(question, QuizRepository.practiceOptionShuffleEnabled, QuizRepository.practiceOptionShuffleSeed, currentSessionKey)
+            practiceDisplayOptions(question, QuizRepository.sessionShuffle, QuizRepository.practiceOptionShuffleSeed, currentSessionKey)
         }
         val displayAnswerMap = remember(displayOptions) {
             displayOptions.associate { option -> option.originalKey.trim().uppercase() to option.displayKey }
@@ -1196,7 +1235,7 @@ fun PracticeScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     CompactPracticeChip(
-                        if (isBatchPractice) "第 $batchGroupNumber 组 · ${QuizRepository.practiceIndex - batchGroupStart + 1} / $batchGroupTotal 题" else "第 ${QuizRepository.practiceIndex + 1} / ${practiceQuestions.size} 题",
+                        if (isBatchPractice) "第 $batchGroupNumber 组 · ${QuizRepository.practiceIndex - batchGroupStart + 1} / $batchGroupTotal 题" else "第 $displayNumber / $displayTotal 题",
                         selected = true
                     )
                     CompactPracticeChip(typeLabel(question.type))
@@ -1222,7 +1261,7 @@ fun PracticeScreen(
             val questionProgressText = if (isBatchPractice) {
                 "第 $batchGroupNumber 组，第 ${QuizRepository.practiceIndex - batchGroupStart + 1} / $batchGroupTotal 题"
             } else {
-                "第 ${QuizRepository.practiceIndex + 1} / ${practiceQuestions.size} 题"
+                "第 $displayNumber / $displayTotal 题"
             }
             MathText(
                 text = question.question,
@@ -1510,7 +1549,7 @@ fun PracticeScreen(
 
             if (showExitPracticeConfirm) {
                 PracticeExitConfirmDialog(
-                    canSaveProgress = !isPracticeComplete && QuizRepository.canSaveSequentialProgressOnPracticeExit(),
+                    canSaveProgress = !isPracticeComplete && QuizRepository.canSaveRound(),
                     reciteMode = isReciteMode,
                     onDismiss = { showExitPracticeConfirm = false },
                     onDirectExit = {
@@ -1523,7 +1562,7 @@ fun PracticeScreen(
                     },
                     onSaveAndExit = {
                         showExitPracticeConfirm = false
-                        QuizRepository.endPracticeSessionSavingSequentialProgress()
+                        QuizRepository.saveAndExitPractice()
                     }
                 )
             }
@@ -1687,9 +1726,9 @@ fun PracticeScreen(
                 )
             }
 
-            if (showPracticeAnswerSheet && !isReciteMode) {
+            if (showPracticeAnswerSheet) {
                 val answerSheetIndexes = if (isBatchPractice) batchGroupIndexes else practiceQuestions.indices.toList()
-                val firstRestrictedUnsubmittedIndex = if (!isBatchPractice && QuizRepository.practiceNextRequiresResult) {
+                val firstRestrictedUnsubmittedIndex = if (!isReciteMode && !isBatchPractice && QuizRepository.practiceNextRequiresResult) {
                     answerSheetIndexes.firstOrNull { index ->
                         val sessionKey = QuizRepository.practiceSessionKeyAt(index)
                         sessionKey == null || !QuizRepository.practiceAnswerResults.containsKey(sessionKey)
@@ -1701,7 +1740,7 @@ fun PracticeScreen(
                     val sessionKey = QuizRepository.practiceSessionKeyAt(index)
                     val submittedResult = sessionKey?.let { key -> QuizRepository.practiceAnswerResults[key] }
                     val canJump = when {
-                        isBatchPractice -> true
+                        isReciteMode || isBatchPractice -> true
                         !QuizRepository.practiceNextRequiresResult -> true
                         submittedResult != null -> true
                         firstRestrictedUnsubmittedIndex == null -> true
@@ -1710,6 +1749,8 @@ fun PracticeScreen(
                         else -> false
                     }
                     val status = when {
+                        isReciteMode && index in QuizRepository.reciteVisited -> PracticeAnswerSheetStatus.ANSWERED
+                        isReciteMode -> PracticeAnswerSheetStatus.UNANSWERED
                         !canJump -> PracticeAnswerSheetStatus.LOCKED
                         isBatchBeforeSubmit && QuizRepository.isPracticeDraftAnswered(index) -> PracticeAnswerSheetStatus.ANSWERED
                         isBatchBeforeSubmit -> PracticeAnswerSheetStatus.UNANSWERED
@@ -1720,7 +1761,8 @@ fun PracticeScreen(
                     }
                     PracticeAnswerSheetEntry(
                         index = index,
-                        number = if (isBatchPractice) index - answerSheetIndexes.first() + 1 else index + 1,
+                        number = if (isBatchPractice) index - answerSheetIndexes.first() + 1 else QuizRepository.practiceDisplayNumber(index),
+                        recite = isReciteMode,
                         current = index == QuizRepository.practiceIndex,
                         status = status,
                         enabled = canJump
@@ -1747,10 +1789,12 @@ fun PracticeScreen(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = if (isReciteMode) Arrangement.End else Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (!isReciteMode) {
+            if (isReciteMode) {
+                PracticeAnswerSheetShortcut(onClick = { showPracticeAnswerSheet = true })
+            } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     PracticeAnswerSheetShortcut(onClick = { showPracticeAnswerSheet = true })
                     androidx.compose.material3.TextButton(onClick = { asking = true }) { Text("问", fontWeight = FontWeight.Bold) }
@@ -3131,7 +3175,7 @@ private fun PracticeProgressCard(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "浏览 ${reciteIndex.coerceIn(1, total.coerceAtLeast(1))} / $total 题 · 不计入正确率",
+                        text = "本轮第 ${reciteIndex.coerceIn(1, total.coerceAtLeast(1))} / $total 题 · 不计入正确率",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -3343,6 +3387,7 @@ private data class PracticeAnswerSheetEntry(
     val number: Int,
     val current: Boolean,
     val status: PracticeAnswerSheetStatus,
+    val recite: Boolean,
     val enabled: Boolean
 )
 
@@ -3367,12 +3412,16 @@ private fun PracticeAnswerSheetDialog(
     val incorrectCount = entries.count { it.status == PracticeAnswerSheetStatus.INCORRECT }
     val pendingCount = entries.count { it.status == PracticeAnswerSheetStatus.PENDING_REVIEW }
     val lockedCount = entries.count { it.status == PracticeAnswerSheetStatus.LOCKED }
+    val recite = entries.firstOrNull()?.recite == true
     val title = when {
+        recite -> "背题导航"
         batchBeforeSubmit -> "第 $batchGroupNumber / $batchGroupCount 组答题卡"
         batchSubmitted -> "第 $batchGroupNumber / $batchGroupCount 组复盘答题卡"
         else -> "练习答题卡"
     }
-    val summary = if (batchBeforeSubmit) {
+    val summary = if (recite) {
+        "本轮已浏览 $answeredCount / ${entries.size} 题"
+    } else if (batchBeforeSubmit) {
         "已答 $answeredCount / ${entries.size}"
     } else {
         buildString {
@@ -3396,29 +3445,31 @@ private fun PracticeAnswerSheetDialog(
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     PracticeAnswerSheetLegendChip(text = "当前", current = true)
-                    if (batchBeforeSubmit) {
-                        PracticeAnswerSheetLegendChip(text = "已答", status = PracticeAnswerSheetStatus.ANSWERED)
-                        PracticeAnswerSheetLegendChip(text = "未答", status = PracticeAnswerSheetStatus.UNANSWERED)
+                    if (recite || batchBeforeSubmit) {
+                        PracticeAnswerSheetLegendChip(text = if (recite) "已浏览" else "已答", status = PracticeAnswerSheetStatus.ANSWERED)
+                        PracticeAnswerSheetLegendChip(text = if (recite) "未浏览" else "未答", status = PracticeAnswerSheetStatus.UNANSWERED)
                     } else {
                         PracticeAnswerSheetLegendChip(text = "正确", status = PracticeAnswerSheetStatus.CORRECT)
                         PracticeAnswerSheetLegendChip(text = "错误", status = PracticeAnswerSheetStatus.INCORRECT)
                         if (pendingCount > 0) {
                             PracticeAnswerSheetLegendChip(text = "待自评", status = PracticeAnswerSheetStatus.PENDING_REVIEW)
                         }
-                        PracticeAnswerSheetLegendChip(text = "未答", status = PracticeAnswerSheetStatus.UNANSWERED)
+                        PracticeAnswerSheetLegendChip(text = if (recite) "未浏览" else "未答", status = PracticeAnswerSheetStatus.UNANSWERED)
                     }
                     if (lockedCount > 0) {
                         PracticeAnswerSheetLegendChip(text = "锁定", status = PracticeAnswerSheetStatus.LOCKED)
                     }
                 }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState()),
+                val columns = if ((entries.lastOrNull()?.number ?: 0) >= 1000 || LocalDensity.current.fontScale > 1.2f) 4 else 5
+                val rows = entries.chunked(columns)
+                val currentRow = entries.indexOfFirst { it.current }.coerceAtLeast(0) / columns
+                androidx.compose.foundation.lazy.LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                    state = androidx.compose.foundation.lazy.rememberLazyListState((currentRow - 2).coerceAtLeast(0)),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    entries.chunked(5).forEach { rowEntries ->
+                    items(rows.size) { rowIndex ->
+                        val rowEntries = rows[rowIndex]
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(7.dp)
@@ -3430,7 +3481,7 @@ private fun PracticeAnswerSheetDialog(
                                     onClick = { onJump(entry.index) }
                                 )
                             }
-                            repeat(5 - rowEntries.size) {
+                            repeat(columns - rowEntries.size) {
                                 Spacer(modifier = Modifier.weight(1f))
                             }
                         }
@@ -3526,8 +3577,8 @@ private fun PracticeAnswerSheetNumberChip(
         else -> MaterialTheme.colorScheme.onSurface
     }
     val stateLabel = when (entry.status) {
-        PracticeAnswerSheetStatus.UNANSWERED -> "未答"
-        PracticeAnswerSheetStatus.ANSWERED -> "已答"
+        PracticeAnswerSheetStatus.UNANSWERED -> if (entry.recite) "未浏览" else "未答"
+        PracticeAnswerSheetStatus.ANSWERED -> if (entry.recite) "已浏览" else "已答"
         PracticeAnswerSheetStatus.CORRECT -> "正确"
         PracticeAnswerSheetStatus.INCORRECT -> "错误"
         PracticeAnswerSheetStatus.PENDING_REVIEW -> "待自评"
@@ -3599,9 +3650,9 @@ private fun PracticeExitConfirmDialog(
             Text(
                 text = if (canSaveProgress) {
                     if (reciteMode) {
-                        "保存退出后，下次背题可从当前位置继续。直接退出不会更新背题进度。"
+                        "选择「保存退出」可保留本轮题序和浏览位置。下次点「继续本轮」即可恢复。"
                     } else {
-                        "保存退出后，下次可从当前位置继续。直接退出不会更新顺序进度。"
+                        "选择「保存退出」可保留作答和题序。下次点「继续本轮」即可恢复。直接退出仅保留已提交的记录。"
                     }
                 } else {
                     "退出后将结束当前练习。"

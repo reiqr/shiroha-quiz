@@ -17,6 +17,10 @@ internal class QuestionTime(private val now: () -> Long = { android.os.SystemClo
         return ((totals[key] ?: 0L) + elapsed).takeIf { it > 0 }
     }
 
+    fun restore(key: String, millis: Long) {
+        if (millis > 0) totals[key] = millis
+    }
+
     fun reset() {
         active = null
         totals.clear()
