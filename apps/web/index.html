@@ -4,14 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#F6F7FB" />
-  <title>Shiroha Quiz · V39 首页体验更新</title>
+  <title>Shiroha Quiz · 学习分析与练习</title>
   <link rel="icon" type="image/png" href="./app-icon.png" />
   <link rel="apple-touch-icon" href="./app-icon.png" />
   <link rel="preload" as="image" href="./media/peeking.webp" />
   <link rel="preload" as="image" href="./media/splash_v3_portrait.webp" />
   <link rel="stylesheet" href="./styles.css" />
-  <link rel="preload" as="image" href="./media/home_welcome_avatar.webp" />
-  <link rel="preload" as="image" href="./media/import_question_bank_folder.webp" />
+  <link rel="preload" as="image" href="./media/splash_mascot.webp?v=transparent2" />
+  <link rel="preload" as="image" href="./media/import_question_bank_folder.webp?v=transparent2" />
+  <link rel="stylesheet" href="./study.css">
 </head>
 <body>
   <section class="app-splash" aria-label="Shiroha Quiz 启动画面">
@@ -47,6 +48,7 @@
       <button class="nav" data-view="banks">题库管理</button>
       <button class="nav" data-view="practice">刷题练习</button>
       <button class="nav" data-view="exam">考试模式</button>
+      <button class="nav" data-view="insights">学习分析</button>
       <button class="nav" data-view="wrongbook">错题本</button>
       <button class="nav" data-view="favorites">收藏夹</button>
       <button class="nav" data-view="records">记录</button>
@@ -69,8 +71,8 @@
       <section id="dashboard" class="view active">
         <div class="hero-card dashboard-home-hero">
           <div class="dashboard-home-main">
-            <p class="kicker home-edition">V39 预览</p>
-            <h2>首页体验更新</h2>
+            <p class="kicker home-edition">Shiroha Quiz</p>
+            <h2>今天练什么？</h2>
             <p class="dashboard-home-desc">继续刷题，或从导入一份新题库开始。</p><div id="home-practice-scope-v8916" class="practice-scope-summary-v8916 home-practice-scope-v8916"></div>
             <div class="dashboard-action-grid" aria-label="首页快捷入口">
               <button type="button" class="dashboard-action-card blue" onclick="var n=document.querySelector('.nav[data-view=&quot;practice&quot;]');if(n)n.click();">
@@ -89,7 +91,7 @@
           </div>
           <div class="dashboard-home-side">
             <div class="hero-visual-card dashboard-character-card">
-              <img class="hero-mascot hero-mascot-main" src="./media/splash_mascot.webp" alt="Shiroha Quiz 首页欢迎素材" />
+              <img class="hero-mascot hero-mascot-main" src="./media/splash_mascot.webp?v=transparent2" alt="Shiroha Quiz 首页欢迎素材" />
             </div>
             <div class="dashboard-stat-grid hero-stats-app">
               <div><b id="stat-total">0</b><span>当前练习范围题数</span></div>
@@ -120,7 +122,7 @@
                 <b id="stat-today-rate">—</b>
               </div>
               <div class="learning-stat-tile-v42">
-                <span>待复习错题</span>
+                <span>到期错题</span>
                 <b id="stat-review-due">0</b>
               </div>
               <div class="learning-stat-tile-v42">
@@ -151,7 +153,7 @@
               </div>
             </div>
             <div class="import-stage-art">
-              <img class="import-art-main" src="./media/import_question_bank_folder.webp" alt="导入题库提示" />
+              <img class="import-art-main" src="./media/import_question_bank_folder.webp?v=transparent2" alt="导入题库提示" />
             </div>
           </div>
           <div class="form-grid">
@@ -230,6 +232,7 @@
 
         <details class="card import-help import-help-details"><summary>查看导入格式说明</summary>
           <h2>支持的题库格式</h2>
+          <p><strong>用 AI 整理题库时，优先导入普通题库 JSON。</strong>题干、选项、答案和解析分字段保存，比纯文本更不容易串题或错配答案。请上传 .json 文件，核对预览后再保存。</p>
           <p>支持 Word / Excel / TXT / 普通题库 JSON / 文字层 PDF 等常见题库来源。普通题库会进入识别预览；扫描 PDF 可先用 OCR 测试功能转成可编辑文本或 DOCX，再人工核对后导入。从 Shiroha Quiz 导出的完整备份 JSON/ZIP、题库集合 JSON 或配置文件，请到“设置/导出”页使用“导入备份 JSON/ZIP”，不要当作普通题库文本解析。</p>
           <div class="help-grid">
             <div><b>单选题</b><code>1. 下列说法正确的是？
@@ -285,7 +288,7 @@ C. 判断题
           <div class="section-head"><div><p class="kicker">Banks</p><h2>题库列表</h2></div><button id="dedupe-btn" class="ghost">当前题库去重</button></div>
           <div class="page-art-strip bank-art-strip">
             <div><b>题库列表与批量管理</b><span>没有题库时可先导入或新建空题库；已有题库可在这里整理、复制、合并和批量导出。</span></div>
-            <img src="./media/empty_state_no_question_bank.webp" alt="空题库提示素材" />
+            <img src="./media/empty_state_no_question_bank.webp?v=transparent2" alt="题库整理" />
           </div>
           <div id="bank-practice-scope-v8916" class="bank-scope-status-v8916"></div>
           <div class="form-grid">
@@ -299,6 +302,7 @@ C. 判断题
             <button id="new-empty-bank-btn" class="ghost">新建空题库</button>
             <button id="merge-bank-btn" class="ghost">把来源题库合并到当前题库</button>
           </div>
+          <div class="study-row"><button id="pick-scope" class="primary">选择练习范围</button><button class="ghost" id="open-groups">展开全部</button><button class="ghost" id="close-groups">收起全部</button></div>
           <div id="bank-list" class="bank-list"></div>
         </div>
         <div class="card">
@@ -311,9 +315,10 @@ C. 判断题
         <div class="card">
           <div class="section-head"><div><p class="kicker">Practice</p><h2>练习设置</h2></div><div class="pill" id="practice-progress">0 / 0</div></div>
           <div class="page-art-strip practice-art-strip">
-            <div><b>选择题型和题量后开始练习</b><span>练习页保留一个学习状态素材，避免占用答题区域。</span></div>
-            <img src="./media/quiz_in_progress_study.webp" alt="刷题学习素材" />
+            <div><b>选择题型和题量后开始练习</b><span>可按已练进度筛选题目，也可以从上次停下的位置继续。</span></div>
+            <img src="./media/quiz_in_progress_study.webp?v=transparent2" alt="刷题学习素材" />
           </div>
+          <div class="study-row"><div id="coverage"></div><select id="chapter-filter" hidden aria-label="练习章节"></select><select id="done-filter" aria-label="练习进度"><option value="all">全部</option><option value="new">只练未做</option><option value="seen">只练已做</option></select><button id="practice-analysis" class="ghost">学习分析 ›</button></div>
           <div id="practice-scope-summary-v8916" class="practice-scope-summary-v8916"></div>
           <div class="form-grid">
             <label>题型<select id="practice-type"><option value="all">全部</option><option value="single">单选</option><option value="multiple">多选</option><option value="multi">多选兼容</option><option value="judge">判断</option><option value="blank">填空</option><option value="short">简答</option><option value="cloze">完形填空</option></select></label>
@@ -342,8 +347,8 @@ C. 判断题
           <div class="section-head"><div><p class="kicker">Exam</p><h2>考试设置</h2></div><div class="pill" id="exam-timer">未开始</div></div>
           <p id="exam-bank-summary-v8916" class="muted scope-platform-note-v8916"></p>
           <div class="page-art-strip exam-art-strip">
-            <div><b>配置考试参数，再开始模拟</b><span>考试模式使用思考提示素材，保持页面轻量，不遮挡试卷区域。</span></div>
-            <img src="./media/thinking_state_question.webp" alt="思考提示素材" />
+            <div><b>配置考试参数，再开始模拟</b><span>交卷后可在记录里查看得分、逐题用时和最耗时的题目。</span></div>
+            <img src="./media/thinking_state_question.webp?v=transparent2" alt="思考提示素材" />
           </div>
           <div class="form-grid">
             <label>考试名称<input id="exam-name" value="模拟考试" /></label>
@@ -369,17 +374,39 @@ C. 判断题
         <div class="card quiz-card" id="exam-card"><div class="empty">考试开始后会在这里显示整套试卷。</div></div>
       </section>
 
-      <section id="wrongbook" class="view"><div class="card"><div class="section-head"><div><p class="kicker">Wrongbook</p><h2>错题整理</h2></div><button id="clear-wrong-btn" class="danger">清空错题</button></div><div class="page-art-strip wrongbook-art-strip"><div><b>错题复习与掌握状态</b><span>错题本页面使用一个复习素材，帮助区分学习场景，不额外堆叠图片。</span></div><img src="./media/wrong_question_review_clipboard.webp" alt="错题复习素材" /></div><div class="form-grid wrongbook-controls-v60"><label>掌握状态筛选<select id="wrong-status-filter"><option value="active">未掌握/复习中</option><option value="all">全部错题记录</option><option value="未掌握">未掌握</option><option value="复习中">复习中</option><option value="已掌握">已掌握</option></select></label><label>排序<select id="wrong-sort-mode"><option value="lastWrong">最近答错优先</option><option value="wrongCount">错误次数最多</option><option value="status">按掌握状态</option></select></label><label class="limit-field-v60">错题重练题量<div class="limit-control-v60"><select id="wrong-practice-limit"><option value="custom" selected>自定义</option><option value="50">50题</option><option value="100">100题</option><option value="half">一半</option><option value="all">全部</option></select><input id="wrong-practice-custom-count" type="number" value="20" min="1" inputmode="numeric" aria-label="自定义错题重练题量" /></div></label><label class="quick-action-field-v60">快捷操作<button id="practice-wrong-btn" class="primary" type="button">重练未掌握错题</button></label></div><div id="wrongbook-list" class="list"></div></div></section>
-      <section id="favorites" class="view"><div class="card favorites-card-v596"><div class="section-head"><div><p class="kicker">Favorites</p><h2>收藏夹</h2></div><div class="pill" id="favorites-count-v596">0 道</div></div><div class="favorites-hero-v596"><div><b>收藏题独立复习</b><span>收藏夹已从错题本独立出来，保留当前题库的收藏题，可直接练习或取消收藏。</span></div><div class="favorites-actions-top-v596"><button id="practice-favorites-btn-v596" class="primary" type="button">练习收藏题</button><button id="clear-favorites-btn-v596" class="ghost danger" type="button">清空收藏</button></div></div><div id="favorites-list-v596" class="list favorites-list-v596"></div></div></section>
-      <section id="records" class="view"><div class="card"><div class="section-head"><div><p class="kicker">Records</p><h2>记录筛选与导出</h2></div><div class="actions"><button id="export-records-btn" class="ghost">导出记录</button><button id="clear-records-btn" class="danger">清空记录</button></div></div><div class="page-art-strip records-art-strip"><div><b>查看练习与考试记录</b><span>记录页使用休息状态素材，表示阶段性回顾和复盘。</span></div><img src="./media/rest_sleep_pillow.webp" alt="休息睡眠素材" /></div><div class="form-grid"><label>记录类型<select id="record-mode-filter"><option value="all">全部</option><option value="练习">练习</option><option value="考试">考试</option></select></label><label>题目筛选<select id="record-detail-filter-v385"><option value="all">全部题目</option><option value="wrong">只看错题</option></select></label><label>显示范围<select id="record-limit"><option value="30">最近30条</option><option value="100">最近100条</option><option value="all">全部</option></select></label><label>统计<button id="record-refresh-btn" class="ghost" type="button">刷新记录</button></label></div><div id="records-list" class="list"></div></div></section>
+      <section class="view" id="insights">
+        <div class="card" id="insight-top">
+          <div class="section-head">
+            <div><p class="kicker">Insights</p><h2>学习分析</h2></div>
+            <div id="insight-range"></div>
+          </div>
+          <div class="page-art-strip report-art-strip">
+            <div><b id="report-scope"></b><span id="report-coverage"></span></div>
+            <img src="./media/analysis.webp" alt="">
+          </div>
+          <div class="report-toolbar">
+            <div id="report-tabs" class="report-pills" aria-label="分析分类"></div>
+            <span id="report-mode"><select id="insight-mode" aria-label="统计类型"><option value="">全部记录</option><option>练习</option><option>考试</option></select></span>
+          </div>
+          <div id="report-filters"></div>
+        </div>
+        <div id="report-body"></div>
+        <div class="study-columns" id="report-overview"><div class="card" id="insight-tasks"></div><div class="card" id="insight-chart"></div></div>
+        <div class="card" id="report-time"><div class="section-head"><h3>学习用时</h3></div><div id="insight-time"></div></div>
+      </section>
+      <dialog id="record-dialog" class="study-dialog"></dialog>
+      <dialog id="range-dialog" class="study-dialog"></dialog>
+      <section id="wrongbook" class="view"><div class="card"><div class="section-head"><div><p class="kicker">Wrongbook</p><h2>错题整理</h2></div><button id="clear-wrong-btn" class="danger">清空错题</button></div><div class="page-art-strip wrongbook-art-strip"><div><b>错题复习与掌握状态</b><span>按掌握状态整理错题，到期的题目会出现在学习分析里。</span></div><img src="./media/wrong_question_review_clipboard.webp?v=transparent2" alt="错题复习素材" /></div><div class="form-grid wrongbook-controls-v60"><label>掌握状态筛选<select id="wrong-status-filter"><option value="active">未掌握/复习中</option><option value="all">全部错题记录</option><option value="未掌握">未掌握</option><option value="复习中">复习中</option><option value="已掌握">已掌握</option></select></label><label>排序<select id="wrong-sort-mode"><option value="lastWrong">最近答错优先</option><option value="wrongCount">错误次数最多</option><option value="status">按掌握状态</option></select></label><label class="limit-field-v60">错题重练题量<div class="limit-control-v60"><select id="wrong-practice-limit"><option value="custom" selected>自定义</option><option value="50">50题</option><option value="100">100题</option><option value="half">一半</option><option value="all">全部</option></select><input id="wrong-practice-custom-count" type="number" value="20" min="1" inputmode="numeric" aria-label="自定义错题重练题量" /></div></label><label class="quick-action-field-v60">快捷操作<button id="practice-wrong-btn" class="primary" type="button">重练未掌握错题</button></label></div><div id="wrongbook-list" class="list"></div></div></section>
+      <section id="favorites" class="view"><div class="card favorites-card-v596"><div class="section-head"><div><p class="kicker">Favorites</p><h2>收藏夹</h2></div><div class="pill" id="favorites-count-v596">0 道</div></div><div class="favorites-hero-v596"><img class="study-art" src="./media/favorites.webp" alt=""><div><b>收藏题独立复习</b><span>切换范围查看收藏，选择一道题回顾，或一起练习。</span></div><div class="favorites-actions-top-v596"><button id="practice-favorites-btn-v596" class="primary" type="button">练习收藏题</button><button id="clear-favorites-btn-v596" class="ghost danger" type="button">清空收藏</button></div></div><div id="favorites-list-v596" class="list favorites-list-v596"></div></div></section>
+      <section id="records" class="view"><div class="card"><div class="section-head"><div><p class="kicker">Records</p><h2>记录筛选与导出</h2></div><div class="actions"><button id="export-records-btn" class="ghost">导出全部记录</button></div></div><div class="page-art-strip records-art-strip"><div><b>查看练习与考试记录</b><span>查看整场详情，或勾选记录批量导出、删除。删除记录会保留已练进度。</span></div><img src="./media/rest_sleep_pillow.webp?v=transparent2" alt="休息睡眠素材" /></div><div class="form-grid"><label>记录类型<select id="record-mode-filter"><option value="all">全部</option><option value="练习">练习</option><option value="考试">考试</option></select></label><label>题目筛选<select id="record-detail-filter-v385"><option value="all">全部题目</option><option value="wrong">只看错题</option></select></label><label>显示范围<select id="record-limit"><option value="30">最近30条</option><option value="100">最近100条</option><option value="all">全部</option></select></label><label>统计<button id="record-refresh-btn" class="ghost" type="button">刷新记录</button></label></div><div class="study-row" id="record-actions"></div><div id="records-list" class="list"></div></div></section>
       <section id="ai-settings" class="view">
         <div class="card ai-settings-card-v99">
           <div class="section-head">
             <div><p class="kicker">AI Import</p><h2>AI 设置</h2></div>
             <span id="ai-connection-pill-v99" class="pill ai-status-pill-v99">未配置</span>
           </div>
-          <div class="ai-settings-intro-v99">
-            <b>配置用于题库辅助整理的 OpenAI-compatible 服务</b>
+          <div class="ai-settings-intro-v99"><img class="study-art" src="./media/assistant.webp" alt="">
+            <b>配置用于导入、单题解析与问答的 AI 服务</b>
             <p>支持本地 Ollama、LM Studio 和自定义兼容接口。HTTP 内网服务为明文传输，仅用于可信网络；内网域名请选择“内网本地模型”。普通解析仍是默认主线，AI 结果必须进入预览并由人工核对后才能导入。</p>
           </div>
           <div class="ai-settings-grid-v99">
@@ -438,8 +465,15 @@ C. 判断题
         <div class="card settings-page-v39">
           <header class="settings-header-v39">
             <div><h2>设置与导出</h2><p>管理备份，以及练习和考试的默认设置。</p></div>
-            <img src="./media/loading_waiting_hourglass.webp" alt="" />
+            <img src="./media/loading_waiting_hourglass.webp?v=transparent2" alt="" />
           </header>
+          <div class="card" id="study-theme">
+            <h3>外观偏好</h3>
+            <div class="study-row"><label>显示模式 <select id="study-mode"><option value="light">浅色</option><option value="dark">深色</option><option value="auto">跟随系统</option></select></label>
+              <label>主题配色 <select id="study-color"><option value="#2563eb">晴海蓝</option><option value="#24795f">森林绿</option><option value="#7952bd">丁香紫</option><option value="#b54770">樱花粉</option><option value="#a05b12">琥珀橙</option><option value="custom">自定义</option></select></label>
+              <label><input type="checkbox" id="show-ink">显示手写批注入口</label><input id="study-custom" type="color" value="#2563eb" aria-label="自定义颜色">
+            </div>
+          </div>
           <div id="settings-backup-mount-v39">
             <button id="export-all-btn" class="primary" type="button">导出 Web 完整备份</button>
             <details class="settings-backup-text-v39">

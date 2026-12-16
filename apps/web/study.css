@@ -1,0 +1,170 @@
+/* Study tools share the existing card, form and navigation styles. */
+.study-row, .study-task, .study-chart, .study-key, .study-pages {
+  display:flex;align-items:center;gap:12px;
+}
+.study-row {flex-wrap:wrap;margin:14px 0}
+.study-row label {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.study-row select, #insight-mode, .study-row input {width:auto;margin:0}
+.study-row input[type=checkbox],#range-dialog input {width:18px;height:18px;accent-color:var(--blue)}
+#coverage {flex:1 1 200px;font-size:14px}
+#coverage progress {width:100%;max-width:480px;height:8px;accent-color:var(--blue)}
+#insight-range .study-row {margin:0 0 16px}
+.study-columns,.study-stats {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.study-columns>.card {margin:0 0 16px!important;min-width:0}
+#insights h3 {margin:0 0 10px}
+.study-task {border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;color:var(--ink);width:100%;justify-content:space-between;padding:13px 6px;text-align:left;box-shadow:none}
+.study-task b {color:var(--blue);white-space:nowrap}
+.study-task:enabled:hover {background:var(--blue2);border-radius:12px}
+.study-chart {justify-content:center;gap:clamp(12px,3vw,44px);min-height:210px}
+.study-ring {width:45%;max-width:178px;aspect-ratio:1;border-radius:50%;display:grid;place-items:center}
+.study-ring b {width:78%;aspect-ratio:1;border-radius:50%;background:var(--card);display:grid;place-items:center;font-size:clamp(19px,2vw,30px)}
+.study-key {gap:7px;padding:6px 0;font-size:14px}
+.study-key i {width:10px;height:10px;border-radius:50%}
+.study-key b {text-align:right;margin-left:auto;padding-left:10px}
+.study-stats {grid-template-columns:repeat(4,minmax(0,1fr));text-align:center;margin:18px 0}
+.study-stats b {display:block;font-size:clamp(17px,1.6vw,24px);margin-bottom:4px}
+.study-stats small,.study-dialog small {color:var(--muted)}
+.study-dialog {box-sizing:border-box;color:var(--ink);background:var(--card);padding:24px;border:1px solid var(--line);border-radius:24px;width:min(720px,94vw);max-height:85dvh;overflow:auto;box-shadow:var(--shadow);overflow-wrap:anywhere}
+.study-dialog::backdrop {background:#101c3866}
+.study-dialog form {float:right}
+.study-dialog details,.study-dialog article {border-bottom:1px solid var(--line);padding:14px 8px}
+.study-dialog summary {cursor:pointer;font-weight:650}
+.study-dialog label {display:flex;gap:10px;padding:9px 20px;align-items:center}
+.study-dialog footer,.study-pages {position:sticky;bottom:0;background:var(--card);padding:12px 0;justify-content:flex-end}
+.study-pages {bottom:auto;top:0}
+.study-dialog footer b {margin-right:auto}
+.study-highlight {background:var(--blue2);border-radius:12px}
+.bank-fold {white-space:normal;overflow-wrap:anywhere;text-align:left}
+.concept-text {white-space:pre-wrap;overflow-wrap:anywhere}
+#study-custom {width:52px;height:38px;padding:3px}
+html[data-study-mode] {--blue:var(--study-color);--blue2:color-mix(in srgb,var(--blue) 12%,var(--card))}
+html[data-study-mode] body :is(button.primary,.nav.active) {background:var(--study-color)!important;color:var(--study-on)!important}
+html[data-study-mode] body :is(.kicker,.study-task b,.bank-fold) {color:var(--blue)!important}
+html[data-study-mode=dark] {color-scheme:dark;--bg:#111624;--card:#1d2536;--ink:#eef3fc;--muted:#acbbce;--line:#364159;--blue:color-mix(in srgb,var(--study-color) 55%,white);--red:#ff9298;--red2:#512934;--green:#63dba7;--green2:#184536}
+html[data-study-mode=dark] body,
+html[data-study-mode=dark] body :is(.app,.main,main,.view,.topbar,.sidebar) {background:var(--bg)!important;color:var(--ink)!important}
+html[data-study-mode=dark] body :is(.card,.page-art-strip,.nav:not(.active),.ghost,.record-item,.wrong-item,.favorite-item-v596,.bank-item,.bank-group-section-v58,.bank-group-head-v58,select,input,textarea,.option,.exam-q,table,th,td,details,.question,.practice-focus-main-v31,.exam-focus-main-v31,.practice-side-v31,.exam-side-v31,.bank-more-panel-v28,.practice-ai-panel-v613) {
+  background:var(--card)!important;color:var(--ink)!important;border-color:var(--line)!important;
+}
+html[data-study-mode=dark] body :is(h1,h2,h3,h4,.card label,.qtext,.question-text) {color:var(--ink)!important}
+html[data-study-mode=dark] body .muted {color:var(--muted)!important}
+html[data-study-mode=dark] body .option.selected {background:var(--blue2)!important;border-color:var(--blue)!important}
+html[data-study-mode=dark] body .option.correct {background:var(--green2)!important;border-color:var(--green)!important}
+html[data-study-mode=dark] body .option.wrong {background:var(--red2)!important;border-color:var(--red)!important}
+@media(max-width:1050px){.study-columns{grid-template-columns:1fr;gap:0}}
+
+
+body:not([data-active-view="dashboard"]) .web-peeking-wrap{display:none!important}
+.view .study-art {background:transparent!important;mix-blend-mode:normal!important;object-fit:contain!important;border:0!important;box-shadow:none!important}
+.study-art{width:84px;height:84px;flex:none}
+.ai-settings-intro-v99 .study-art{float:right;margin:0 0 12px 18px}
+#insights.view.active{display:block}
+#insights .study-task{border-radius:0;padding:12px 8px}
+
+
+/* Older panels set their own surface and text colours. */
+html[data-study-mode=dark] body :is(#dashboard,#import,#banks,#practice,#exam,#favorites,#wrongbook,#records,#settings,#ai-settings,#insights) :is(.hero-card,.hero-visual-card,.dashboard-action-card,.dashboard-stat-grid>div,.learning-stat-tile-v42,.home-edition,.practice-scope-summary-v8916,.import-stage-panel,.stage-tag,.import-stage-art,.ai-import-panel-v99,.ocr-badge,.ai-scope-block-v992,.ai-scope-option-v992,.notice,.ocr-panel,.ai-preview-panel-v991,.ai-preview-range-fields-v992,.bank-scope-status-v8916,.builtin-bank-card-v252,.bank-bulk-panel-v23,.pill,.favorites-hero-v596,.ai-settings-intro-v99,.ai-diagnostics-v375,.data-tools-v23,.settings-danger-v39,.bank-list,.page-art-strip,.practice-ai-entry-v613,.practice-focus-head,.exam-focus-head,.practice-focus-actions,.exam-focus-actions,.practice-nav-v26,.bank-more-menu-v28,pre) {
+  background:var(--card)!important;border-color:var(--line)!important;color:var(--ink)!important;box-shadow:none!important;
+}
+html[data-study-mode=dark] body #dashboard .dashboard-home-hero {
+  background:linear-gradient(115deg,var(--card),var(--blue2))!important;
+}
+html[data-study-mode=dark] body :is(#dashboard,#import,#banks,#practice,#exam,#favorites,#wrongbook,#records,#settings,#ai-settings,#insights) :is(.card,.hero-card,.page-art-strip,.practice-scope-summary-v8916,.practice-focus-main-v31,.exam-focus-main-v31) :is(b,strong,h2,h3,h4,label,summary,.qtext,.practice-title,.option-text,.study-row label):not(.kicker) {
+  color:var(--ink)!important;
+}
+html[data-study-mode=dark] body :is(#dashboard,#import,#banks,#practice,#exam,#favorites,#wrongbook,#records,#settings,#ai-settings,#insights) :is(.card,.hero-card,.page-art-strip,.practice-scope-summary-v8916,.form-grid,.practice-focus-main-v31,.exam-focus-main-v31) :is(p,small,span):not(.kicker,.pill,.home-action-icon) {
+  color:var(--muted)!important;
+}
+html[data-study-mode=dark] body :is(#dashboard,#import,#banks,#practice,#exam,#favorites,#wrongbook,#records,#settings,#ai-settings,#insights) :is(.study-row label,.ghost,.nav,.settings-header-v39 h2) {color:var(--ink)!important}
+html[data-study-mode=dark] body :is(#dashboard,#import,#banks,#practice,#exam,#favorites,#wrongbook,#records,#settings,#ai-settings,#insights) :is(.primary,.primary span) {color:var(--study-on)!important;background-color:var(--study-color)!important}
+html[data-study-mode=dark] body #insights .study-task b {color:var(--blue)!important}
+#insights .study-task:disabled {opacity:.75}
+#insights #insight-range .study-row {margin:0}
+#insights #insight-range select {border:1px solid var(--line);background:var(--card);color:var(--ink)}
+#insights .study-task span {min-width:0;overflow-wrap:anywhere}
+#dashboard .dashboard-home-hero .hero-visual-card {background:transparent!important;box-shadow:none!important;border:0!important}
+
+
+
+
+html[data-study-mode=dark] body .side {background:var(--card)!important;border-color:var(--line)!important;color:var(--ink)!important}
+html[data-study-mode=dark] body #dashboard .hero-card::before,html[data-study-mode=dark] body #dashboard .hero-card::after {display:none!important}
+html[data-study-mode=dark] .side .brand :is(b,span){color:var(--ink)!important}
+
+/* Desktop learning reports */
+.report-toolbar,.report-pills,.report-row {display:flex;align-items:center;gap:10px}
+.report-toolbar {margin:16px 0;justify-content:space-between;flex-wrap:wrap}
+.report-pills {gap:6px;flex-wrap:wrap}
+#report-body .report-pills {margin:10px 0}
+#insights .report-pills button,#insights .study-key,#insights .study-stats button,#insights .report-link,#insights .report-bar {
+ color:var(--ink);background:transparent;border:0;box-shadow:none;min-height:0;width:auto;padding:9px 13px;font-size:14px
+}
+#insights .study-key,#insights .study-stats button {width:100%}
+#insights .study-stats button {padding:8px 0}
+#insights .study-key {padding:7px 9px;border-radius:10px}
+#insights .chosen,#insights .report-pills button:hover,#insights .study-key:hover,#insights .study-stats button:hover,#insights .report-bar:hover {color:var(--blue);background:var(--blue2)}
+#insights #report-tabs .chosen {color:white;background:var(--blue)}
+#report-body small {color:var(--muted);font-size:13px}
+#report-body .study-stats {margin:6px 0 10px}
+.report-grid {display:grid;grid-template-columns:minmax(0,1.65fr) minmax(275px,1fr);gap:16px}
+.report-grid .card {min-width:0}
+.report-grid .section-head button {min-height:0;padding:3px 12px}
+.report-bars {display:flex;align-items:flex-end;gap:4px;padding:10px 0 14px;overflow-x:auto;margin:5px 0}
+#insights .report-bar {display:flex;flex:1 0 auto;min-width:68px;flex-direction:column;align-items:center;gap:6px;padding:6px;min-height:188px;justify-content:flex-end;border-radius:10px}
+.report-bar i {width:24px;background:var(--blue);border-radius:8px 8px 3px 3px}
+.report-days {display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;margin:12px 0}
+#insights .report-days button {background:color-mix(in srgb,var(--blue) var(--density,0%),transparent);color:var(--ink);border:0;font-size:13px;padding:4px;border-radius:8px;box-shadow:none;min-height:28px}
+#insights .report-days button.chosen {background:var(--blue);color:white}
+.report-days button:disabled {opacity:.36}
+#report-body .report-row input,#report-body td input {width:17px;height:17px;accent-color:var(--blue)}
+#report-body .study-task span:first-child {flex:1;overflow-wrap:anywhere}
+#report-body progress {width:36%;height:10px;accent-color:var(--blue)}
+.report-sections {max-height:310px;overflow:auto}
+.report-table {overflow:auto}
+.report-table table {width:100%;border-collapse:collapse}
+.report-table th,.report-table td {text-align:left;padding:12px 9px;white-space:nowrap;border-bottom:1px solid var(--line);font-size:14px}
+.report-table td:nth-child(2) {white-space:normal;min-width:185px;overflow-wrap:anywhere}
+#insights .report-link {display:block;padding:0;text-align:left;color:var(--blue);line-height:1.6}
+#insights .report-link:hover {text-decoration:underline}
+#report-panel {margin:0 0 0 auto;max-height:100dvh;height:100dvh;width:min(620px,65vw);border-radius:22px 0 0 22px}
+#report-panel h3 {margin:22px 0 12px}
+#report-panel .study-task span {overflow-wrap:anywhere}
+
+#insights .report-pills button.chosen,#insights .report-bar.chosen {color:var(--blue);background:var(--blue2);box-shadow:inset 0 0 0 1px var(--blue)}
+#insights .report-bars {position:relative}
+#insights #report-tabs button.chosen {color:white;background:var(--blue)}
+
+/* Keep the same section header and illustration strip as practice and records. */
+#insights .report-toolbar {margin:16px 0 0}
+#insights #report-filters .study-row {margin:14px 0 0}
+#insights #report-filters .study-row button {margin-left:auto}
+#insights #report-tabs button {border-radius:14px;padding:11px 15px;font-size:15px}
+#insights #report-tabs button:not(.chosen) {border:1px solid var(--line);background:var(--card)}
+#insights #report-coverage {display:block!important;color:var(--muted)!important;line-height:1.6;margin-top:6px;font-size:14px}
+#insights .report-art-strip img {place-self:center!important;height:92px!important;width:auto!important;max-height:92px!important}
+#insights #report-mode select {margin:0}
+#insights .report-pills .chosen {font-weight:700}
+#insights .report-table tr:hover {background:var(--blue2)}
+html[data-study-mode] body #insights #report-tabs button.chosen {color:var(--study-on)!important;background:var(--study-color)!important;border-color:var(--study-color)!important}
+html[data-study-mode=dark] body #insights :is(.report-days,.report-pills,.report-bars) button.chosen {background:var(--blue2)!important;box-shadow:inset 0 0 0 1px var(--blue)!important}
+html[data-study-mode=dark] body #insights .report-days button:not(:disabled) {background:color-mix(in srgb,var(--blue) var(--density,0%),var(--card))!important}
+html[data-study-mode=dark] body #insights :is(.report-table table,.report-table th,.report-table td,.report-table tr) {color:var(--ink)!important;background:transparent!important;border-color:var(--line)!important}
+html[data-study-mode=dark] body :is(#import .help-grid>div,#import .help-grid code,#ai-settings .ai-guide-grid-v99>div,#settings .settings-backup-types-v39>div,#settings button.ghost,#dashboard .home-action-icon) {
+  background:var(--bg)!important;color:var(--ink)!important;border-color:var(--line)!important;box-shadow:none!important
+}
+html[data-study-mode=dark] body :is(#ai-settings .ai-guide-grid-v99,#settings .settings-backup-types-v39) :is(span,p) {color:var(--muted)!important}
+html[data-study-mode=dark] body #dashboard .home-action-icon {color:var(--blue)!important}
+html[data-study-mode=dark] body #report-panel {background:var(--card)!important;color:var(--ink)!important}
+
+/* The same in-flow illustration sizing as the practice and exam strips. */
+#insights .report-art-strip img {
+  position:static!important;inset:auto!important;display:block!important;transform:none!important;
+  margin:0!important;place-self:center!important;object-fit:contain!important;opacity:1!important
+}
+html body .view :is(.page-art-strip,.import-stage-art,.hero-visual-card,.favorites-hero-v596,.ai-settings-intro-v99) img[src*="media/"] {
+  border:none!important;border-radius:0!important;background:transparent!important;
+  box-shadow:none!important;mix-blend-mode:normal!important;padding:0!important;filter:none!important
+}
+html[data-study-mode=dark] body #settings .card .ghost {background:var(--bg)!important;color:var(--ink)!important}
+
+#dashboard .dashboard-home-hero .dashboard-character-card .hero-mascot-main {opacity:1!important;filter:none!important}

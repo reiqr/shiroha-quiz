@@ -4,10 +4,15 @@ const assert = require('node:assert/strict');
 const { analysis, FORMULA_ANALYSIS } = require('./fixtures.cjs');
 const { SEL, snapshot, assertOnlyAnalysis, assertPayload, assertKeys } = require('./harness.cjs');
 
+async function conceptOnly(h) {
+  const actions = await h.page.locator(`${SEL.panel} button`).evaluateAll(buttons => buttons.map(b => b.hasAttribute('data-concept')));
+  assert.deepEqual(actions, [true], 'Only concept questions are allowed before answering.');
+}
+
 async function collapsed(h) {
   await h.page.locator(SEL.open).waitFor();
-  const buttons = await h.page.locator(`${SEL.panel} button:visible`).evaluateAll(elements => elements.map(element => element.hasAttribute('data-ai-single-open-v613')));
-  assert.deepEqual(buttons, [true], 'A collapsed panel must contain only the open button.');
+  const buttons = await h.page.locator(`${SEL.panel} button:visible`).evaluateAll(elements => elements.map(element => element.hasAttribute('data-concept') ? 'concept' : element.hasAttribute('data-ai-single-open-v613') ? 'analysis' : 'unexpected'));
+  assert.deepEqual(buttons, ['concept', 'analysis'], 'Only concept and analysis entry buttons may be visible.');
   assert.equal(await h.page.locator(`${SEL.panel} ${SEL.text}:visible`).count(), 0);
   assert.equal(await h.page.locator(`${SEL.panel} ${SEL.chat}:visible`).count(), 0);
   assert.equal(await h.page.locator(`${SEL.input}:visible`).count(), 0);
@@ -25,6 +30,30 @@ async function saveAndCheck(h, expected) {
 }
 
 const cases = [
+  {
+    name: 'concept-before-answer-sends-only-question-options-and-chat',
+    async run(h) {
+      await h.start();
+      await conceptOnly(h);
+      await h.page.locator('[data-concept]').click();
+      await h.page.locator(`${SEL.panel} textarea`).fill('Explain addition');
+      await h.quiet();
+      assert.equal(h.mock.calls.length, 0);
+      const entry = h.mock.enqueue('follow', 'CONCEPT_REPLY');
+      await h.page.locator('[data-send-ask]').click();
+      const call = await h.waitCall(entry);
+      const messages = call.body.messages;
+      assert.equal(messages.length, 3);
+      assert.equal(messages[0].role, 'system');
+      assert.deepEqual(JSON.parse(messages[1].content), { question: 'SAFE_Q1: What is 2 + 2?', options: ['4', '5'] });
+      assert.deepEqual(messages[2], { role: 'user', content: 'Explain addition' });
+      await h.page.locator('.concept-text').filter({ hasText: 'CONCEPT_REPLY' }).waitFor();
+      await h.page.locator('[data-close-ask]').click();
+      await conceptOnly(h);
+      assert.equal(h.mock.calls.length, 1);
+      await assertKeys(h.page, h.keys);
+    },
+  },
   {
     name: 'unconfigured-never-requests', options: { configured: false },
     async run(h) {
@@ -80,10 +109,10 @@ const cases = [
     name: 'unanswered-and-collapsed-never-request',
     async run(h) {
       await h.start();
-      assert.equal(await h.page.locator(`${SEL.panel} button`).count(), 0, 'Unanswered question exposes AI actions.');
+      await conceptOnly(h);
       await h.page.locator('#p-submit').click();
       await h.quiet();
-      assert.equal(await h.page.locator(`${SEL.panel} button`).count(), 0, 'Empty submission exposed AI actions.');
+      await conceptOnly(h);
       await h.jump(1);
       await h.jump(0);
       await h.quiet();
@@ -111,7 +140,7 @@ const cases = [
       await h.page.locator(SEL.input).fill('Q1_UNSENT_DRAFT');
 
       await h.jump(1);
-      assert.equal(await h.page.locator(`${SEL.panel} button`).count(), 0);
+      await conceptOnly(h);
       await h.reveal();
       await collapsed(h);
       const second = await h.generate(analysis('Q2_ANALYSIS_DRAFT', { suggestedAnswer: 'B', confidence: 'MEDIUM' }));
