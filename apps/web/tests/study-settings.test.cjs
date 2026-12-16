@@ -5,7 +5,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
 const testSource = source.replace(/\ninit\(\);\s*\n\}\)\(\);/, `
-globalThis.api={studyPreferences,saveStudyPreferences,rememberStudyConfig,restoreStudyConfigs,
+globalThis.api={toggleWrongMastery,markRight,addWrong,studyPreferences,saveStudyPreferences,rememberStudyConfig,restoreStudyConfigs,
   resetStudyPracticeForm,serializeState,normalizeBackupPayloadV23,
   state, setPractice(value){practice=value}, getPractice(){return practice},
   prepare(){toast=(text)=>globalThis.messages.push(text);syncLimitControlV60=()=>{};syncPracticeStartUiV58916=()=>{}}
@@ -28,6 +28,20 @@ vm.createContext(context);
 vm.runInContext(testSource,context);
 const api=context.api;
 api.prepare();
+api.addWrong('q','bank');
+api.markRight('q','bank');api.markRight('q','bank');
+const entry=()=>api.state.wrongBook.bank[0];
+assert.equal(entry().status,'已掌握');
+api.toggleWrongMastery(entry());
+assert.equal(entry().streakCorrectCount,0);
+assert.equal(entry().reviewLevel,0);
+assert.equal(entry().rightCount,2);
+assert.ok(Date.parse(entry().nextReviewAt)<=Date.now());
+api.markRight('q','bank');
+assert.equal(entry().status,'复习中');
+api.toggleWrongMastery(entry());
+assert.equal(entry().rightCount,3);
+assert.equal(entry().status,'已掌握');
 const plain=value=>JSON.parse(JSON.stringify(value));
 assert.equal(api.studyPreferences().autoSubmit,false);
 assert.equal(api.studyPreferences().rememberExam,false);
