@@ -169,9 +169,9 @@ function bindNav(){ $$('.nav').forEach(btn=>btn.onclick=()=>{
 function bindEvents(){
 $('#edit-insert-before-v391').onclick=()=>insertBankQuestionV391(false);
 $('#edit-insert-after-v391').onclick=()=>insertBankQuestionV391(true);
-$('#active-bank-select').onchange=e=>{if(practiceScopeV8916().type==='multi')state.activeBankId=e.target.value;else setPracticeBankScopeV8916(e.target.value,true);saveSilent();renderAll()};const importNameInput=$('#import-bank-name');if(importNameInput)importNameInput.addEventListener('input',()=>{importNameInput.dataset.autoName='0'});$('#save-all-btn').onclick=saveState;
-$('#load-sample-btn').onclick=loadSample;$('#import-file').onchange=readImportFile;$('#parse-import-btn').onclick=parseImport;$('#confirm-import-btn').onclick=confirmImport;const findReplaceBtnV51=$('#find-replace-import-btn');if(findReplaceBtnV51)findReplaceBtnV51.onclick=openImportFindReplaceV51;const dualConfirmBtn=$('#dual-confirm-import-btn');if(dualConfirmBtn)dualConfirmBtn.onclick=confirmImport;const importTextAreaV49=$('#import-text');if(importTextAreaV49)importTextAreaV49.addEventListener('input',()=>{if(importTextAreaV49.dataset.tableImportV49==='1'){tableImportResultV49=null;delete importTextAreaV49.dataset.tableImportV49;}importSourceMetaV376={name:'手动文本',size:new Blob([importTextAreaV49.value||'']).size,type:'text'};syncAiImportActionV99();});const ocrStartBtn=$('#ocr-start-btn');if(ocrStartBtn)ocrStartBtn.onclick=startPdfOcrImport;const ocrUseBtn=$('#ocr-use-text-btn');if(ocrUseBtn)ocrUseBtn.onclick=applyOcrTextToImport;const ocrCopyBtn=$('#ocr-copy-btn');if(ocrCopyBtn)ocrCopyBtn.onclick=copyOcrText;const ocrDocxBtn=$('#ocr-download-docx-btn');if(ocrDocxBtn)ocrDocxBtn.onclick=downloadOcrDocx;$('#clear-import-btn').onclick=()=>{cancelAiImportRequestV99(true);cancelAiPreviewRequestV991(true);closeAiImportPanelV99();closeAiPreviewPanelV991();resetAiSuggestionsV991();$('#import-text').value='';if($('#import-text'))delete $('#import-text').dataset.tableImportV49;tableImportResultV49=null;importCache=[];importSelected.clear();importDiagnostics=null;importSourceMetaV376={name:'',size:0,type:''};resetOcrImportState();renderImportPreview([]);syncAiImportActionV99()};
-$('#dual-question-file').onchange=e=>readDualFile(e,'question');$('#dual-answer-file').onchange=e=>readDualFile(e,'answer');$('#parse-dual-import-btn').onclick=parseDualImport;$('#clear-dual-import-btn').onclick=()=>{cancelAiPreviewRequestV991(true);resetAiSuggestionsV991();$('#dual-question-text').value='';$('#dual-answer-text').value='';importCache=[];importSelected.clear();importDiagnostics=null;importSourceMetaV376={name:'',size:0,type:''};renderImportPreview([])};$('#dual-load-sample-btn').onclick=loadDualSample;$('#revalidate-import-btn').onclick=()=>renderImportPreview(importCache);
+$('#active-bank-select').onchange=e=>{if(practiceScopeV8916().type==='multi')state.activeBankId=e.target.value;else setPracticeBankScopeV8916(e.target.value,true);saveSilent();renderAll()};$('#save-all-btn').onclick=saveState;
+$('#load-sample-btn').onclick=loadSample;$('#import-file').onchange=readImportFile;$('#parse-import-btn').onclick=parseImport;$('#confirm-import-btn').onclick=confirmImport;const findReplaceBtnV51=$('#find-replace-import-btn');if(findReplaceBtnV51)findReplaceBtnV51.onclick=openImportFindReplaceV51;const dualConfirmBtn=$('#dual-confirm-import-btn');if(dualConfirmBtn)dualConfirmBtn.onclick=confirmImport;bindImportSources();const ocrStartBtn=$('#ocr-start-btn');if(ocrStartBtn)ocrStartBtn.onclick=startPdfOcrImport;const ocrUseBtn=$('#ocr-use-text-btn');if(ocrUseBtn)ocrUseBtn.onclick=applyOcrTextToImport;const ocrCopyBtn=$('#ocr-copy-btn');if(ocrCopyBtn)ocrCopyBtn.onclick=copyOcrText;const ocrDocxBtn=$('#ocr-download-docx-btn');if(ocrDocxBtn)ocrDocxBtn.onclick=downloadOcrDocx;
+$('#dual-question-file').onchange=e=>readDualFile(e,'question');$('#dual-answer-file').onchange=e=>readDualFile(e,'answer');$('#parse-dual-import-btn').onclick=parseDualImport;$('#dual-load-sample-btn').onclick=loadDualSample;$('#revalidate-import-btn').onclick=()=>renderImportPreview(importCache);
 $('#edit-close-btn').onclick=closeEditModal;$('#edit-save-btn').onclick=saveEditQuestion;$('#edit-delete-btn').onclick=deleteEditQuestion;const pf=$('#import-preview-filter');if(pf)pf.onchange=e=>{importPreviewFilter=e.target.value;renderImportPreview(importCache)};const bid=$('#batch-delete-import-btn');if(bid)bid.onclick=batchDeleteImportSelected;const cis=$('#clear-import-selection-btn');if(cis)cis.onclick=()=>{importSelected.clear();renderImportPreview(importCache)};
 $('#dedupe-btn').onclick=dedupeActiveBank;$('#rename-bank-btn').onclick=renameActiveBank;$('#duplicate-bank-btn').onclick=duplicateActiveBank;$('#new-empty-bank-btn').onclick=newEmptyBank;$('#merge-bank-btn').onclick=mergeBankIntoActive;$('#bank-sort-mode').onchange=renderBankList;$('#start-practice-btn').onclick=startPractice;$('#reset-practice-btn').onclick=()=>{resetAiSinglePracticeV613();exitPracticeFocus();resetStudyPracticeForm();$('#practice-card').innerHTML='<div class="empty">选择条件后点击“开始练习”。</div>';practice={items:[],idx:0,answered:0,correct:0,wrong:0,start:0};$('#practice-progress').textContent='0 / 0';syncPracticeStartUiV58916(true)};
 $('#start-exam-btn').onclick=startExam;$('#submit-exam-btn').onclick=()=>submitExam(false);$('#clear-wrong-btn').onclick=()=>clearBook('wrongbook');
@@ -181,18 +181,92 @@ $('#export-records-btn').onclick=exportRecords;$('#record-mode-filter').onchange
 function cleanImportBankNameFromFile(fileName){
   return String(fileName||'').replace(/\.[^.]+$/,'').trim()||'导入题库';
 }
+// A preview belongs to one exact set of inputs. Renaming and grouping are independent.
+let previewSource=null;
+let sourceRevision=0;
+const readingImports=new Map();
+function importSourceValues(dual){
+  const ids=dual?['dual-question-text','dual-answer-text','dual-match-mode','import-strategy']:
+    ['import-text','import-mode','import-strategy'];
+  return ids.map(id=>$('#'+id)?.value||'');
+}
+function markImportPreview(dual=false){
+  previewSource={dual,values:importSourceValues(dual)};
+}
+function previewMatchesSource(source){
+  return !!source && source===previewSource && importSourceValues(source.dual).every((v,i)=>v===source.values[i]);
+}
+function invalidateImportPreview(){
+  sourceRevision++;
+  cancelAiImportRequestV99(true);
+  cancelAiPreviewRequestV991(true);
+  if(bankEditSessionV45)return;
+  const visible=previewSource || importCache.length || importDiagnostics || importReport;
+  previewSource=null;
+  importCache=[];importSelected.clear();importWarnings=[];importReport='';importDiagnostics=null;
+  importPreviewFilter='priority';
+  resetAiSuggestionsV991();
+  if(visible){closeAiPreviewPanelV991();renderImportPreview([])}
+}
+function sourceChanged(kind){
+  // Dual question and answer reads may finish independently and in either order.
+  for(const key of readingImports.keys()){
+    if(kind==='single'||key==='single'||key===kind)readingImports.delete(key);
+  }
+  if(kind==='single'){
+    tableImportResultV49=null;
+    delete $('#import-text').dataset.tableImportV49;
+  }
+  invalidateImportPreview();
+}
+function editingBankInstead(){
+  if(!bankEditSessionV45)return false;
+  toast('请先保存或退出题库二次编辑，再导入新内容。','warn');
+  return true;
+}
+function resetImportForm(){
+  readingImports.clear();
+  sourceChanged('single');
+  for(const id of ['import-text','import-file','dual-question-text','dual-answer-text','dual-question-file',
+    'dual-answer-file','import-bank-name','import-bank-group-v58']){
+    const field=$('#'+id);if(field)field.value='';
+  }
+  for(const id of ['import-mode','import-strategy','dual-match-mode','import-save-mode-v59']){
+    const field=$('#'+id);if(field)field.selectedIndex=0;
+  }
+  importSourceMetaV376={name:'',size:0,type:''};
+  aiImportTextSelectionV992={start:0,end:0,text:''};
+  resetOcrImportState();closeAiImportPanelV99();syncAiImportActionV99();syncImportAppendUiV59();
+}
+function bindImportSources(){
+  $('#import-text').addEventListener('input',()=>{
+    sourceChanged('single');
+    importSourceMetaV376={name:'手动文本',size:new Blob([$('#import-text').value]).size,type:'text'};
+    syncAiImportActionV99();
+  });
+  for(const kind of ['question','answer']){
+    $('#dual-'+kind+'-text').addEventListener('input',()=>sourceChanged(kind));
+  }
+  for(const id of ['import-mode','import-strategy','dual-match-mode']){
+    $('#'+id)?.addEventListener('change',invalidateImportPreview);
+  }
+  $('#clear-import-btn').onclick=()=>{
+    if(editingBankInstead())return;
+    sourceChanged('single');
+    $('#import-text').value='';$('#import-file').value='';
+    importSourceMetaV376={name:'',size:0,type:''};
+    resetOcrImportState();closeAiImportPanelV99();syncAiImportActionV99();
+  };
+  $('#clear-dual-import-btn').onclick=()=>{
+    if(editingBankInstead())return;
+    sourceChanged('question');readingImports.delete('answer');
+    for(const id of ['dual-question-text','dual-answer-text','dual-question-file','dual-answer-file'])$('#'+id).value='';
+  };
+}
 function setImportBankNameFromFile(fileName){
   const inp=$('#import-bank-name');
   if(!inp)return;
-  const next=cleanImportBankNameFromFile(fileName);
-  const current=inp.value.trim();
-  const lastAuto=inp.dataset.autoNameValue||'';
-  const canOverwrite=!current || inp.dataset.autoName==='1' || current===lastAuto;
-  if(canOverwrite){
-    inp.value=next;
-    inp.dataset.autoName='1';
-    inp.dataset.autoNameValue=next;
-  }
+  inp.value=cleanImportBankNameFromFile(fileName);
 }
 
 function saveSilent(){localStorage.setItem(KEY,serializeState())}
@@ -1012,6 +1086,7 @@ async function startAiImportV99(){
   if(range.scope==='selection'&&!text){setAiImportStatusV99('当前没有有效的选中文本。请先在导入文本框中选中需要整理的内容。','warn');return}
   if(!text){setAiImportStatusV99('当前没有可整理的文本。','warn');return}
   if(text.length>AI_IMPORT_MAX_CHARS_V99){setAiImportStatusV99(`本次${range.label}共 ${text.length.toLocaleString('zh-CN')} 字，超过单次 ${AI_IMPORT_MAX_CHARS_V99.toLocaleString('zh-CN')} 字限制。请缩小范围，程序不会静默截断。`,'warn');return}
+  const revision=sourceRevision;
   const apiKey=readStoredAiKeyV99(config);const requestConfig={...config,apiKey};const beforeCount=importCache.length;const context=aiRefactorContextV384(range);
   aiImportSilentCancelV99=false;aiImportRequestV99={running:true,controller:null};syncAiImportActionV99();setAiImportStatusV99('正在调用 AI 结构化整理题库。将优先生成 questions，结构校验失败时自动退回文本清洗。');
   const previous={cache:importCache,warnings:importWarnings,report:importReport,diagnostics:importDiagnostics,filter:importPreviewFilter,selected:importSelected};
@@ -1029,6 +1104,7 @@ async function startAiImportV99(){
       if(!payload.cleanedText)throw new Error(`AI 结构化结果不可用，文本兜底也未返回 cleanedText：${fallbackReason}`);
       payload={...payload,mode:'clean_text'};
     }
+    if(revision!==sourceRevision)return;
     let questions=[];let modeLabel='';let parserReport='';let parserWarnings=[];
     if(payload.mode==='direct_questions'){
       questions=payload.questions;modeLabel='AI 结构化整理';parserReport='AI 直接返回经过结构校验的题目对象；仍需人工核对后导入。';
@@ -1038,13 +1114,14 @@ async function startAiImportV99(){
       modeLabel=usedFallback?'AI 文本兜底 → 本地解析器':'AI 清洗文本 → 本地解析器';
       if(!questions.length)throw new Error('AI 已返回清洗文本，但本地解析器没有识别到有效题目。原有预览未被修改。');
     }
-    importCache=questions;importSelected.clear();resetAiSuggestionsV991();
+    importCache=questions;markImportPreview();importSelected.clear();resetAiSuggestionsV991();
     const structuredWarnings=(payload.structuredIssues||[]).map(x=>`结构化校验：${x}`);const fallbackNotes=usedFallback&&fallbackReason?[`结构化结果不可用，已自动使用文本兜底：${fallbackReason}`]:[];
     importWarnings=[`${modeLabel}结果必须人工核对。`,...fallbackNotes,...structuredWarnings,...parserWarnings,...(payload.notes||[])].filter(Boolean).slice(0,40);
     importReport=`${modeLabel}：${aiProviderLabelV99(config.provider)} / ${config.model}，${range.label} ${text.length.toLocaleString('zh-CN')} 字。${beforeCount?`整理前预览 ${beforeCount} 题，整理后 ${importCache.length} 题。`:''}${parserReport?` ${parserReport}`:''}`;
     importDiagnostics={...(importDiagnostics||{}),strategy:modeLabel,mode:aiProviderLabelV99(config.provider),aiMode:payload.mode,aiStructuredFirstV384:true,aiUsedCleanTextFallbackV384:usedFallback,expected:importDiagnostics?.expected||{},profile:importDiagnostics?.profile||{},candidates:importDiagnostics?.candidates||[]};importPreviewFilter='priority';
     renderImportPreview(importCache);setAiImportStatusV99(`整理完成：${modeLabel}，得到 ${importCache.length} 道题。请核对题量、题干、选项、答案和解析后再确认导入。`,'ok');{const risk=largeImportRiskMessageV376(importCache);showNotice('AI 整理完成',`${modeLabel}得到 ${importCache.length} 道题，必须人工核对后再导入。${risk?` ${risk}`:''}`,risk?'warn':'ok');}
   }catch(error){
+    if(revision!==sourceRevision)return;
     importCache=previous.cache;importWarnings=previous.warnings;importReport=previous.report;importDiagnostics=previous.diagnostics;importPreviewFilter=previous.filter;importSelected=previous.selected;
     const silentAbort=error?.name==='AbortError'&&aiImportSilentCancelV99;const message=error?.name==='AbortError'?'AI 整理已取消，现有识别结果未被修改。':(error.message||'AI 整理失败，现有识别结果未被修改。');
     if(!silentAbort){setAiImportStatusV99(message,'warn');showNotice('AI 整理',message,error?.name==='AbortError'?'warn':'danger')}
@@ -1772,7 +1849,7 @@ function replaceAllImportTextV51(){
     setFindStatusV51(cfg.replacement?`已替换 ${count} 处。`:`已删除 ${count} 处。`,'ok');
   }catch(err){setFindStatusV51(err.message||String(err),'danger');}
 }
-function loadSample(){$('#import-bank-name').value='C1导入示例题库';$('#import-text').value=`1. 机动车驾驶人初次申领驾驶证后的实习期是多长时间？
+function loadSample(){if(editingBankInstead())return;sourceChanged('single');resetOcrImportState();$('#import-bank-name').value='C1导入示例题库';$('#import-text').value=`1. 机动车驾驶人初次申领驾驶证后的实习期是多长时间？
 A. 6个月
 B. 12个月
 C. 16个月
@@ -1792,6 +1869,10 @@ D、高速通过积水路段`}
 async function readImportFile(e){
   const file=e.target.files[0];
   if(!file)return;
+  if(editingBankInstead()){e.target.value='';return}
+  sourceChanged('single');
+  $('#import-text').value='';
+  readingImports.set('single',file);
   importSourceMetaV376={name:file.name||'',size:Number(file.size||0),type:file.type||''};
   setImportBankNameFromFile(file.name);
   setOcrImportSource(file);
@@ -1800,35 +1881,42 @@ async function readImportFile(e){
     if(isUnsupportedSpreadsheetFileV49(file))throw new Error('暂不支持 .xls / .xlsm，请在 Excel 或 WPS 中另存为 .xlsx 或 .csv 后导入');
     if(isTableImportFileV49(file)){
       const result=await readTableImportFileV49(file);
-      applyTableImportResultV49(result,file.name);
+      if(readingImports.get('single')===file)applyTableImportResultV49(result,file.name);
       return;
     }
     tableImportResultV49=null;
     const text=await readFileToText(file);
+    if(readingImports.get('single')!==file)return;
     const textEl=$('#import-text');
     if(textEl){textEl.value=text;delete textEl.dataset.tableImportV49;}
     toast(`文件读取完成：提取到 ${text.split(/\n+/).filter(Boolean).length} 行文本。请点击“开始识别”。`,'ok');
   }catch(err){
+    if(readingImports.get('single')!==file)return;
     if(/\.pdf$/i.test(file.name||''))setOcrStatus('文字层提取失败：'+err.message+'。如果这是扫描件/图片型 PDF，可以尝试 OCR。','warn');
     toast('文件读取失败：'+err.message+'。可尝试复制文件内容粘贴到文本框。');
+  }finally{
+    if(readingImports.get('single')===file)readingImports.delete('single');
   }
 }
 async function readDualFile(e,kind){
   const file=e.target.files[0];
   if(!file)return;
+  if(editingBankInstead()){e.target.value='';return}
+  sourceChanged(kind);
+  $('#dual-'+kind+'-text').value='';
+  if(kind==='question')setImportBankNameFromFile(file.name);
+  readingImports.set(kind,file);
   importSourceMetaV376={name:file.name||'',size:(Number(importSourceMetaV376?.size||0)+Number(file.size||0)),type:'dual'};
   try{
     toast(`正在读取${kind==='question'?'题目':'答案'}文件，请稍候……`,'warn');
     const text=await readFileToText(file);
-    if(kind==='question'){
-      $('#dual-question-text').value=text;
-      setImportBankNameFromFile(file.name);
-    }else{
-      $('#dual-answer-text').value=text;
-    }
+    if(readingImports.get(kind)!==file)return;
+    $('#dual-'+kind+'-text').value=text;
     toast(`${kind==='question'?'题目':'答案'}文件读取完成。`,'ok');
   }catch(err){
-    toast('文件读取失败：'+err.message+'。');
+    if(readingImports.get(kind)===file)toast('文件读取失败：'+err.message+'。');
+  }finally{
+    if(readingImports.get(kind)===file)readingImports.delete(kind);
   }
 }
 async function readFileToText(file){
@@ -1883,6 +1971,7 @@ function applyTableImportResultV49(result,fileName){
     textEl.dataset.tableImportV49='1';
     textEl.value=tableImportPreviewTextV49(result,fileName);
   }
+  markImportPreview();
   renderImportPreview(importCache);
   $('#confirm-import-btn').disabled=!importCache.length;
   const warnings=collectSoftRiskWarnings(importCache, importDiagnostics.profile||{});
@@ -2922,7 +3011,8 @@ async function createOcrWorker(lang,logger){
   throw lastErr||new Error('OCR 扩展加载失败');
 }
 async function startPdfOcrImport(){
-  const file=ocrImportState.file;
+  const session=ocrImportState;
+  const file=session.file;
   if(!file){setOcrStatus('请先选择一个 PDF 文件。','warn');return}
   if(ocrImportState.running)return;
   ocrImportState.running=true;
@@ -2941,14 +3031,16 @@ async function startPdfOcrImport(){
     const pdf=await loaded.lib.getDocument(pdfDocumentOptions(data,loaded)).promise;
     const maxPages=Math.min(pdf.numPages,pageLimit);
     const created=await createOcrWorker(lang,m=>{
-      if(m&&m.status)setOcrStatus(`OCR ${m.status}${Number.isFinite(m.progress)?' '+Math.round(m.progress*100)+'%':''}`,'warn');
+      if(session===ocrImportState&&m&&m.status)setOcrStatus(`OCR ${m.status}${Number.isFinite(m.progress)?' '+Math.round(m.progress*100)+'%':''}`,'warn');
     });
     worker=created.worker;
     const pages=[];
     for(let pageNo=1;pageNo<=maxPages;pageNo++){
+      if(session!==ocrImportState)return;
       setOcrStatus(`正在识别第 ${pageNo} / ${maxPages} 页（${created.mode}）……`,'warn');
       const canvas=await renderPdfPageToCanvas(pdf,pageNo,2);
       const res=await worker.recognize(canvas);
+      if(session!==ocrImportState)return;
       const text=String(res?.data?.text||'').replace(/\r/g,'').trim();
       const confidence=Number(res?.data?.confidence||0);
       pages.push({page:pageNo,text,confidence});
@@ -2964,12 +3056,13 @@ async function startPdfOcrImport(){
     setOcrStatus(`OCR 完成：识别 ${maxPages} 页。请先核对文本，再填入导入文本或下载 DOCX。`,'ok');
     toast('OCR 识别完成，可核对后继续导入或下载 DOCX。','ok','OCR 完成');
   }catch(err){
+    if(session!==ocrImportState)return;
     setOcrStatus('OCR 失败：'+err.message,'danger');
     toast('OCR 失败：'+err.message,'danger','OCR 失败');
   }finally{
     try{if(worker)await worker.terminate()}catch(e){warnDev('OCR worker 关闭失败',e)}
-    ocrImportState.running=false;
-    setOcrButtonsEnabled(!!ocrImportState.text);
+    session.running=false;
+    if(session===ocrImportState)setOcrButtonsEnabled(!!session.text);
   }
 }
 async function renderPdfPageToCanvas(pdf,pageNo,scale=2){
@@ -2992,9 +3085,9 @@ function currentOcrText(){
 function applyOcrTextToImport(){
   const text=currentOcrText();
   if(!text){setOcrStatus('没有可填入的 OCR 文本。','warn');return}
-  const textEl=$('#import-text');
-  if(textEl){textEl.value=text;delete textEl.dataset.tableImportV49;}
-  tableImportResultV49=null;
+  if(editingBankInstead())return;
+  sourceChanged('single');
+  $('#import-text').value=text;
   setOcrStatus('已填入导入文本。请检查内容后点击“开始识别”。','ok');
 }
 async function copyOcrText(){
@@ -3145,9 +3238,10 @@ function tryParseAutoJsonImportV58922(text){
   }catch(_){return null}
 }
 function parseImport(){
-  cancelAiPreviewRequestV991(true);
-  resetAiSuggestionsV991();
-  closeAiPreviewPanelV991();
+  if(editingBankInstead())return;
+  if(readingImports.has('single')){toast('文件读取中，请稍候。','warn');return}
+  readingImports.clear();
+  invalidateImportPreview();
   const textEl=$('#import-text');
   const text=textEl.value.trim();
   const strategy=$('#import-strategy')?.value||'auto';
@@ -3164,6 +3258,7 @@ function parseImport(){
       const data=explicitJson?JSON.parse(text):autoJson;const arr=Array.isArray(data)?data:(data.questions||[]);
       importCache=arr.map(normalizeQuestion).filter(q=>q.question);importReport='解析策略：JSON结构化导入。';importDiagnostics={mode:'JSON结构化导入',strategy:'JSON结构化导入',profile:{},candidates:[{name:'JSON结构化导入',questions:importCache.length,score:importCache.length*10,warnings:collectImportWarnings(importCache)}],expected:{total:0,types:{}},stats:countTypes(importCache)};
     }else importCache=parseTextQuestions(text,strategy);
+    markImportPreview();
     importSelected.clear();
     renderImportPreview(importCache);
     $('#confirm-import-btn').disabled=!importCache.length;
@@ -3173,6 +3268,8 @@ function parseImport(){
   }catch(e){toast('识别失败：'+e.message,'danger','识别失败')}
 }
 function loadDualSample(){
+  if(editingBankInstead())return;
+  sourceChanged('question');readingImports.delete('answer');
   $('#import-bank-name').value='C1双文件导入示例题库';
   $('#dual-question-text').value=`一、单选题
 1. 机动车驾驶人初次申领驾驶证后的实习期是多长时间？
@@ -3204,9 +3301,10 @@ D. 高速通过积水路段`;
   toast('已填入C1双文件示例，请点击“识别并合并双文件”。','ok');
 }
 function parseDualImport(){
-  cancelAiPreviewRequestV991(true);
-  resetAiSuggestionsV991();
-  closeAiPreviewPanelV991();
+  if(editingBankInstead())return;
+  if(readingImports.has('question')||readingImports.has('answer')){toast('文件读取中，请稍候。','warn');return}
+  readingImports.clear();
+  invalidateImportPreview();
   const qText=$('#dual-question-text').value.trim();
   const aText=$('#dual-answer-text').value.trim();
   if(!qText||!aText){toast('请先提供题目文本和答案文本。','warn','双文件导入未开始');return}
@@ -3219,6 +3317,7 @@ function parseDualImport(){
     const answerEntries=resolved.answerEntries||[];
     const result=resolved.result||mergeQuestionAnswers(questions,answerEntries,mode);
     importCache=result.questions;
+    markImportPreview(true);
     importWarnings=result.warnings;
     importReport='解析策略：双文件导入；题目文件和答案文件分别识别后按自动/所选规则合并。'
       +(result.strategyName?' 实际采用：'+result.strategyName+'。':'')
@@ -7420,13 +7519,12 @@ function setImportCommitBusyV5911(busy,label='正在保存…'){
   buttons.forEach(btn=>{
     if(busy){
       if(!btn.dataset.commitTextV5911)btn.dataset.commitTextV5911=btn.textContent||'确认导入';
-      btn.dataset.commitDisabledV5911=btn.disabled?'1':'0';
       btn.disabled=true;btn.textContent=label;btn.setAttribute('aria-busy','true');
     }else{
       const oldText=btn.dataset.commitTextV5911;
       if(oldText)btn.textContent=oldText;
-      btn.disabled=btn.dataset.commitDisabledV5911==='1';
-      delete btn.dataset.commitTextV5911;delete btn.dataset.commitDisabledV5911;btn.removeAttribute('aria-busy');
+      btn.disabled=!importCache.length;
+      delete btn.dataset.commitTextV5911;btn.removeAttribute('aria-busy');
     }
   });
 }
@@ -7461,8 +7559,13 @@ async function appendImportToBankV5911(target,warnings){
   const before=previousQuestions.length;let incoming=[];
   importCommitBusyV5911=true;setImportCommitBusyV5911(true,'正在追加…');
   showNotice('正在追加',`正在将 ${importCache.length} 道题追加到“${bankPathLabelV58(target)}”，请勿重复点击或关闭页面。`,'warn');
-  await waitForImportCommitPaintV5911();
+  const source=previewSource;
   try{
+    await waitForImportCommitPaintV5911();
+    if(!previewMatchesSource(source)||!importCache.length){
+      if(source===previewSource)invalidateImportPreview();
+      showNotice('已取消保存','导入内容已更改，请核对当前预览后再确认。','warn');return;
+    }
     incoming=importCache.map((q,i)=>cleanImportedQuestion({...q,id:makeId('q',before+i+1),number:before+i+1}));
     target.questions=[...previousQuestions,...incoming];
     target.updatedAt=now();
@@ -7484,6 +7587,7 @@ async function appendImportToBankV5911(target,warnings){
   }finally{
     importCommitBusyV5911=false;setImportCommitBusyV5911(false);
   }
+  resetImportForm();
   renderAll();
   showNotice('追加成功',`已追加到“${bankPathLabelV58(target)}”：新增 ${incoming.length} 道题，当前共 ${target.questions.length} 道题。${warnings.length?`追加前有 ${warnings.length} 条提示，建议在题库管理中抽查。`:''}`,'ok');
   toast(`已追加 ${incoming.length} 题到：${target.name}`,'ok','追加成功');
@@ -7491,15 +7595,17 @@ async function appendImportToBankV5911(target,warnings){
 async function confirmImport(){
   if(bankEditSessionV45){saveBankEditSessionV45();return}
   if(importCommitBusyV5911)return;
-  if(!importCache.length){showNotice('导入失败','当前没有可导入的题目。','danger');return}
+  if(!importCache.length||!previewMatchesSource(previewSource)){
+    invalidateImportPreview();
+    showNotice('请重新识别','请先识别当前文件或文本，核对预览后再导入。','warn');return;
+  }
   const warnings=collectImportWarnings(importCache);
   const saveMode=readImportSaveModeV59();
   if(saveMode==='append'){
     const targetId=$('#import-target-bank-v59')?.value||state.activeBankId||'';
     const target=state.banks.find(b=>b.id===targetId);
     if(!target){showNotice('追加失败','没有找到要追加的目标题库，请先选择已有题库。','danger');return}
-    appendImportToBankV5911(target,warnings);
-    return;
+    return appendImportToBankV5911(target,warnings);
   }
   const name=$('#import-bank-name').value.trim()||'导入题库';
   const groupName=readImportBankGroupV58();
@@ -7509,8 +7615,13 @@ async function confirmImport(){
   let bank=null;
   importCommitBusyV5911=true;setImportCommitBusyV5911(true,'正在保存…');
   showNotice('正在导入',`正在保存“${name}”的 ${importCache.length} 道题，请勿重复点击或关闭页面。`,'warn');
-  await waitForImportCommitPaintV5911();
+  const source=previewSource;
   try{
+    await waitForImportCommitPaintV5911();
+    if(!previewMatchesSource(source)||!importCache.length){
+      if(source===previewSource)invalidateImportPreview();
+      showNotice('已取消保存','导入内容已更改，请核对当前预览后再确认。','warn');return;
+    }
     bank={id:makeId('bank'),name,groupName,createdAt:now(),updatedAt:now(),questions:importCache.map((q,i)=>cleanImportedQuestion({...q,id:makeId('q',i),number:i+1}))};
     state.banks=[...previousBanks,bank];setPracticeBankScopeV8916(bank.id,true);saveSilent();
   }catch(error){
@@ -7526,6 +7637,7 @@ async function confirmImport(){
   }finally{
     importCommitBusyV5911=false;setImportCommitBusyV5911(false);
   }
+  resetImportForm();
   renderAll();
   showNotice('导入成功',`已创建题库“${name}”，共 ${bank.questions.length} 道题。${warnings.length?`导入前有 ${warnings.length} 条提示，建议在题库管理中抽查。`:''}`,'ok');
   toast(`已导入题库：${name}，共 ${bank.questions.length} 题。`,'ok','导入成功');
@@ -9803,6 +9915,8 @@ function editBankByIdV45(id){
   closeAiPreviewPanelV991();
   const bank=state.banks.find(b=>b.id===id);
   if(!bank){toast('没有找到该题库。','warn');return}
+  readingImports.clear();
+  invalidateImportPreview();
   bankEditSessionV45={bankId:id,name:bank.name||'题库',startedAt:now(),insertedIds:new Set()};
   importCache=(bank.questions||[]).map((q,i)=>normalizeQuestion(JSON.parse(JSON.stringify({...q,number:i+1})),i));
   importSelected.clear();
@@ -9812,7 +9926,7 @@ function editBankByIdV45(id){
   importPreviewFilter='all';
   ensureBankGroupUiV58();
   const nameInput=$('#import-bank-name');
-  if(nameInput){nameInput.value=bank.name||'题库';nameInput.dataset.autoName='0'}
+  if(nameInput)nameInput.value=bank.name||'题库';
   const groupInput=$('#import-bank-group-v58');
   if(groupInput)groupInput.value=normalizeBankGroupNameV58(bank.groupName);
   switchViewV45('import');
@@ -9847,10 +9961,7 @@ function saveBankEditSessionV45(){
     toast('原练习分组已无题库，已切换为当前题库。','warn');
   }
   bankEditSessionV45=null;
-  importReport='';
-  importDiagnostics=null;
-  importSelected.clear();
-  updateBankEditUiV45(0);
+  invalidateImportPreview();
   renderAll();
   switchViewV45('banks');
   toast(`已保存题库“${name}”：${bank.questions.length} 道题${warnings.length?`，仍有 ${warnings.length} 条提示可后续再核对`:''}。`,warnings.length?'warn':'ok');
