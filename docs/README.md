@@ -4,6 +4,8 @@
 
 公开主线为 Web 与原生 Android Compose。下载的版本以 [GitHub Releases](https://github.com/reiqr/shiroha-quiz/releases/latest) 中的附件为准；已合入但尚未发包的变更见 [CHANGELOG](../CHANGELOG.md)。Android 公式引擎的发布与开发状态见 [原生开发进度](./native/原生开发进度.md)。
 
+当前源码对应统一版 v2.8.16-beta（Web v0.8.13-alpha、Android v0.9.22-native）。AI 整理题库时，建议按[普通题库 JSON 示例](./标准题库格式示例/标准题库格式示例.md#std-16)输出，减少选项拆分和答案匹配错误。
+
 ## 目录
 
 - [用户文档](README.md#docs-user)

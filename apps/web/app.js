@@ -1,5 +1,5 @@
 (function(){
-const APP_VERSION='V39：新版开屏与解析修复版';
+const APP_VERSION='V40：跨题库练习与学习分析版';
 const RICH_CONTENT_VERSION_V57='shiroha-web-rich-v1';
 const BANK_DEFAULT_GROUP_V58='未分组';
 const CURRENT_SCHEMA_VERSION=1;
