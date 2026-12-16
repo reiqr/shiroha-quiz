@@ -1,5 +1,5 @@
 (function(){
-const APP_VERSION='V40：跨题库练习与学习分析版';
+const APP_VERSION='V41：学习复盘与导入修复版';
 const RICH_CONTENT_VERSION_V57='shiroha-web-rich-v1';
 const BANK_DEFAULT_GROUP_V58='未分组';
 const CURRENT_SCHEMA_VERSION=1;
@@ -7671,10 +7671,16 @@ function pausePractice(){
   }
   exitPracticeFocus();
 }
+function endPracticePause(){
+  practice.pausedMs=(practice.pausedMs||0)+Math.max(0,Date.now()-practice.pausedAt);
+  practice.pausedAt=null;
+}
+function practiceElapsedMs(){
+  return Math.max(0,(practice.pausedAt||Date.now())-practice.start-(practice.pausedMs||0));
+}
 function resumePractice(){
   if(!practice.pausedAt)return;
-  practice.start+=Date.now()-practice.pausedAt;
-  practice.pausedAt=null;
+  endPracticePause();
   enterPracticeFocus();
   // 保留当前 DOM 中尚未提交的答案、草稿和自评面板。
   const key=practiceItemKeyV8916(currentPracticeItemV8916());
@@ -7684,7 +7690,7 @@ function resumePractice(){
 function canReplacePractice(){
   if(!practice.pausedAt)return true;
   if(!confirm('还有一轮练习未结束。保存已答记录并开始新练习？'))return false;
-  practice.start+=Date.now()-practice.pausedAt;
+  endPracticePause();
   finishPractice(true);
   return true;
 }
@@ -8191,7 +8197,7 @@ function finishPractice(exited=false){
   focusStudy(null,null);
   resetAiSinglePracticeV613();
   const total=practice.answered;
-  const groupMode=practice.scopeType==='GROUP';const rec={id:makeId('rec','practice'),mode:'练习',bankId:groupMode?'':(practice.items[0]?.bankId||activeBank().id),bankName:groupMode?(practice.scopeName||'分组练习'):(practice.items[0]?.bankName||activeBank().name),scopeType:practice.scopeType||'BANK',scopeName:practice.scopeName||practiceItemBankNameV8916(practice.items[0]),total:practice.items.length,answered:total,correct:practice.correct,wrong:practice.wrong,accuracy:total?Math.round(practice.correct/total*100):0,score:null,date:now(),duration:Math.round((Date.now()-practice.start)/1000),details:practice.details||[]};
+  const groupMode=practice.scopeType==='GROUP';const rec={id:makeId('rec','practice'),mode:'练习',bankId:groupMode?'':(practice.items[0]?.bankId||activeBank().id),bankName:groupMode?(practice.scopeName||'分组练习'):(practice.items[0]?.bankName||activeBank().name),scopeType:practice.scopeType||'BANK',scopeName:practice.scopeName||practiceItemBankNameV8916(practice.items[0]),total:practice.items.length,answered:total,correct:practice.correct,wrong:practice.wrong,accuracy:total?Math.round(practice.correct/total*100):0,score:null,date:now(),duration:Math.round(practiceElapsedMs()/1000),details:practice.details||[]};
   if(total||exited)state.records.unshift(rec);
   updatePracticeProgressV58916();
   saveSilent();
@@ -8734,7 +8740,12 @@ function updatePracticeProgressV58916(){
   if(nextIndex<0){const lastIndex=practice.baseItemKeys.indexOf(itemKeys[itemKeys.length-1]);nextIndex=lastIndex>=0?lastIndex+1:practice.startIndex+practice.items.length}
   const store=practiceProgressStoreV58916();
   if(nextIndex>=practice.baseItemKeys.length)delete store[practice.progressKey];
-  else store[practice.progressKey]={nextSessionKey:practice.baseItemKeys[nextIndex],nextIndex,updatedAt:now(),scopeType:practice.scopeType||'BANK',scopeValue:practice.scopeValue||'',source:practice.source||'all',type:practice.type||'all'};
+  else {
+    const nextSessionKey=practice.baseItemKeys[nextIndex];
+    const saved=store[practice.progressKey];
+    if(saved?.nextIndex===nextIndex && saved.nextSessionKey===nextSessionKey)return;
+    store[practice.progressKey]={nextSessionKey,nextIndex,updatedAt:now(),scopeType:practice.scopeType||'BANK',scopeValue:practice.scopeValue||'',source:practice.source||'all',type:practice.type||'all'};
+  }
 }
 /* SHIROHA_WEB_V58_9_16_PRACTICE_PROGRESS_END */
 

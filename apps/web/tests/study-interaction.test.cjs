@@ -4,7 +4,7 @@ const path=require('node:path');
 const vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'..','app.js'),'utf8');
 const testSource=source.replace(/\ninit\(\);\s*\n\}\)\(\);/, `
-globalThis.api={state,submitPractice,bindPracticeAutoSubmit,navigatePractice,canNavigatePractice,
+globalThis.api={state,endPracticePause,practiceElapsedMs,submitPractice,bindPracticeAutoSubmit,navigatePractice,canNavigatePractice,
  schedulePracticeAutoNext,cancelPracticeAutoNext,practiceItemKeyV8916,
  getPractice(){return practice},setPractice(value){practice=value},
  prepare(){
@@ -27,6 +27,20 @@ const context={console,window:{},chosen:['A'],renders:0,finishes:0,
  clearTimeout:id=>timers.delete(id)};
 vm.createContext(context);vm.runInContext(testSource,context);
 const api=context.api;api.prepare();
+// Navigation must preserve the original start and exclude each pause exactly once.
+let clock=5000;
+context.Date=class extends Date { static now(){return clock} };
+const round={start:1000,pausedAt:3000};
+api.setPractice(round);
+assert.equal(api.practiceElapsedMs(),2000);
+api.endPracticePause();
+clock=7000;
+round.pausedAt=clock;
+clock=10000;
+api.endPracticePause();
+assert.equal(round.start,1000);
+assert.equal(api.practiceElapsedMs(),4000);
+context.Date=Date;
 const question=(type='single',id='q')=>({bankId:'bank',question:{id,type,question:'test',options:[{key:'A',text:'yes'},{key:'B',text:'no'}],answer:['A']}});
 function setup(type='single',prefs={}){
  api.cancelPracticeAutoNext();context.chosen=['A'];inputs.length=0;
