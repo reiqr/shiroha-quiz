@@ -249,18 +249,11 @@ private fun QuestionResultCard(
     val question = result.question
     GlassCard {
         result.elapsedMs?.let { Text("作答用时 · ${"%.1f".format(it / 1000.0)} 秒", style = MaterialTheme.typography.labelMedium) }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                StatusChip("第 $index 题", selected = true)
-                StatusChip(typeLabelForRecord(question.type))
-            }
+        StudyCardHeader(bank, question.id) {
+            StatusChip("第 $index 题", selected = true)
+            StatusChip(typeLabelForRecord(question.type))
             StatusChip(when { !result.hasAnswer() -> "未答"; !result.autoScored -> "未判分"; result.correct -> "正确"; else -> "错误" }, selected = result.correct)
         }
-        HistoryLink(bank,question.id)
         result.sourceBankName?.takeIf { it.isNotBlank() }?.let { sourceBankName ->
             Spacer(Modifier.height(8.dp))
             Text(

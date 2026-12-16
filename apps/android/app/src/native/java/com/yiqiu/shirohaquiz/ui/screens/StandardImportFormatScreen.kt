@@ -330,6 +330,40 @@ private sealed class MarkdownBlock {
     object Divider : MarkdownBlock()
 }
 
+// AI replies share the local document parser, but never open links or load remote content.
+@Composable
+internal fun AnswerMarkdown(reply: String) {
+    val blocks = remember(reply) {
+        parseMarkdown(reply.replace(Regex("</?mark>", RegexOption.IGNORE_CASE), "**")).blocks
+    }
+    val colors = MaterialTheme.colorScheme
+    androidx.compose.foundation.text.selection.SelectionContainer {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (block in blocks) {
+                val value = when (block) {
+                    is MarkdownBlock.Paragraph -> block.text
+                    is MarkdownBlock.ListItem -> block.text
+                    is MarkdownBlock.Quote -> block.text
+                    else -> null
+                }
+                if (value == null) {
+                    if (block is MarkdownBlock.Heading) {
+                        Text(block.text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    } else MarkdownBlockView(block) {}
+                } else {
+                    val annotated = remember(value, colors) {
+                        buildMarkdownAnnotatedText(value, colors.onSurface, colors.surfaceVariant, keepLiteral = true)
+                    }
+                    val style = MaterialTheme.typography.bodyMedium
+                    if (com.yiqiu.shirohaquiz.ui.text.LatexSegmenter.containsMath(annotated.text)) {
+                        com.yiqiu.shirohaquiz.ui.components.MathText(annotated.text, style = style, color = colors.onSurface)
+                    } else Text(annotated, style = style, color = colors.onSurface)
+                }
+            }
+        }
+    }
+}
+
 private val INLINE_TOKEN = Regex(
     """(!?\[[^]]*]\([^)]+\)|\*\*[^*]+\*\*|__[^_]+__|`[^`]+`)"""
 )
@@ -583,16 +617,18 @@ private fun MarkdownInlineText(
 private fun buildMarkdownAnnotatedText(
     source: String,
     linkColor: Color,
-    codeBackground: Color
+    codeBackground: Color,
+    keepLiteral: Boolean = false
 ): AnnotatedString {
     val normalized = source
         .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
         .replace("&nbsp;", " ")
     return buildAnnotatedString {
+        fun literal(part: String) { if (keepLiteral) append(part) else appendWithoutHtml(part) }
         var cursor = 0
         INLINE_TOKEN.findAll(normalized).forEach { match ->
             if (match.range.first > cursor) {
-                appendWithoutHtml(normalized.substring(cursor, match.range.first))
+                literal(normalized.substring(cursor, match.range.first))
             }
             val token = match.value
             when {
@@ -644,7 +680,7 @@ private fun buildMarkdownAnnotatedText(
             cursor = match.range.last + 1
         }
         if (cursor < normalized.length) {
-            appendWithoutHtml(normalized.substring(cursor))
+            literal(normalized.substring(cursor))
         }
     }
 }

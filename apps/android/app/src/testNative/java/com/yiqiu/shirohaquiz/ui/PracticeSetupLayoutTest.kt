@@ -130,6 +130,11 @@ class PracticeSetupLayoutTest {
             QuizRepository.PRACTICE_MODE_INSTANT, height = 1050, customRangeEntry = "51-100")
     }
 
+    @Test fun tabletAnalysisKeepsSummaryWithoutIllustration() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
+            QuizRepository.PRACTICE_MODE_INSTANT, width = 1180, height = 780, analysis = true)
+    }
+
     @Test fun shortPracticeQuestionKeepsExitNearTheQuestion() {
         assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
             QuizRepository.PRACTICE_MODE_INSTANT, height = 1050, answerStem = "这是一道短题。")
@@ -159,6 +164,7 @@ class PracticeSetupLayoutTest {
         answerStem: String? = null,
         expectAnswerScroll: Boolean = false,
         verifyTabs: Boolean = false,
+        analysis: Boolean = false,
         fontScale: Float = 1f,
         customRangeEntry: String? = null
     ): Pair<Int, Float> {
@@ -208,7 +214,8 @@ class PracticeSetupLayoutTest {
             controller.get().setContentView(composeView)
             composeView.setContent {
                 ShirohaQuizTheme(darkTheme = !useAppShell) {
-                    if (useAppShell) CompositionLocalProvider(
+                    if (analysis) com.yiqiu.shirohaquiz.ui.screens.InsightsScreen(null, {}, {}, {})
+                    else if (useAppShell) CompositionLocalProvider(
                         LocalDensity provides Density(LocalDensity.current.density, fontScale)
                     ) { ShirohaAppShell() }
                     else Box { PracticeScreen(chapterSelection = if (chapter) ChapterPracticeScope("bank", "chapter") else null) }
@@ -229,6 +236,19 @@ class PracticeSetupLayoutTest {
             fun nodes(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::nodes)
             fun currentNodes() = nodes(requireNotNull(root(composeView)).semanticsOwner.rootSemanticsNode)
             repeat(5) { frame() }
+            if (analysis) {
+                for (enabled in listOf(true, false)) {
+                    QuizRepository.setShirohaModeEnabled(context, enabled)
+                    repeat(5) { frame() }
+                    for (label in listOf("当前练习范围", "已练 ", "今日待办", "题目分布")) {
+                        val node = currentNodes().first { n ->
+                            n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.startsWith(label) }
+                        }
+                        assertTrue("$label visible, illustrations=$enabled", node.boundsInRoot.height > 0)
+                    }
+                }
+                return 0 to 0f
+            }
             if (verifyTabs) {
                 val gaps = mutableMapOf<String, Float>()
                 val density = context.resources.displayMetrics.density
@@ -289,6 +309,14 @@ class PracticeSetupLayoutTest {
                     dialogRoot.measureAndLayoutForTest()
                     return nodes(dialogRoot.semanticsOwner.rootSemanticsNode)
                 }
+                fun sheetNodes(): List<SemanticsNode> {
+                    val content = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                        .mapNotNull { root(it) }.filter { it != root(composeView) }
+                    return content.flatMap { owner ->
+                        owner.measureAndLayoutForTest()
+                        nodes(owner.semanticsOwner.rootSemanticsNode)
+                    }
+                }
                 if (dialogNodes().none { it.config.getOrNull(SemanticsActions.SetText) != null }) {
                     click(dialogNodes(), "自定义")
                     repeat(6) { frame() }
@@ -316,6 +344,39 @@ class PracticeSetupLayoutTest {
                     repeat(8) { frame() }
                     assertTrue(currentNodes().any { it.hasLabel("第 55 / 120 题") })
                     assertEquals(setOf(0, 4), QuizRepository.reciteVisited.keys.toSet())
+                    assertEquals(0, QuizRepository.practiceAnsweredCount())
+                } else if (sequential) {
+                    val answer = currentNodes().first { it.hasLabel("打开答题卡") }
+                    val ask = currentNodes().first { it.hasLabel("问 AI") }
+                    assertEquals(answer.size, ask.size)
+                    click(currentNodes(), "添加学习笔记")
+                    repeat(25) { frame() }
+                    val sheet = sheetNodes()
+                    assertTrue("Missing sheet: " + sheet.map { it.config.getOrNull(SemanticsProperties.Text) },
+                        sheet.any { it.hasLabel("概念混淆") })
+                    click(sheet, "概念混淆")
+                    val input = sheetNodes().single { it.config.getOrNull(SemanticsActions.SetText) != null }
+                    assertTrue(input.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("分清两个概念")))
+                    repeat(8) { frame() }
+                    click(sheetNodes(), "保存笔记")
+                    repeat(8) { frame() }
+                    val note = requireNotNull(QuizRepository.noteFor("bank", "range-51"))
+                    assertEquals("分清两个概念", note.text)
+                    assertEquals(setOf("概念混淆"), note.reasons)
+                    assertTrue(currentNodes().any { it.hasLabel("查看学习笔记") })
+                    assertTrue(QuizRepository.saveNote("bank", "range-51", note.copy(
+                        excerpts = listOf("### 示例\n\n**重点**\n\n- 第一项\n- 第二项"))))
+                    repeat(5) { frame() }
+                    click(currentNodes(), "查看学习笔记")
+                    repeat(25) { frame() }
+                    assertTrue(sheetNodes().any { it.hasLabel("示例") })
+                    assertTrue(sheetNodes().any { it.hasLabel("重点") })
+                    assertTrue(sheetNodes().any { it.hasLabel("• 第一项") })
+                    click(sheetNodes(), "关闭")
+                    repeat(15) { frame() }
+                    click(currentNodes(), "问 AI")
+                    repeat(25) { frame() }
+                    assertTrue(sheetNodes().any { it.hasLabel("仅附带题干和选项") })
                     assertEquals(0, QuizRepository.practiceAnsweredCount())
                 }
                 return actual.size to 0f

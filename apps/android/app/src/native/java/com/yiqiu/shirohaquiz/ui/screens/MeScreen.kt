@@ -947,6 +947,7 @@ fun AiSettingsScreen(
         )
 
         AiSettingsPanel(context = context)
+        AskPreferences()
 
         BackToSettingsButton(onBack = onBack)
     }

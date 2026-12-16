@@ -32,6 +32,30 @@ class ShirohaAiClientLocalTest {
     }
 
     @Test fun realChatCompletionWithoutKeyUsesLocalEndpoint() {
+        localRequest { url -> ShirohaAiClient.testConnection(url, "", "fake-local") }
+    }
+
+    @Test fun conceptRequestKeepsAnswerPrivateUntilSubmission() {
+        val question = com.yiqiu.shirohaquiz.importer.model.Question(
+            type = com.yiqiu.shirohaquiz.importer.model.QuestionType.SINGLE,
+            question = "材料", answer = listOf("B"), analysis = "标准解析")
+        for (submitted in listOf(false, true)) {
+            val body = localRequest { url ->
+                ShirohaAiClient.askConcept(url, "", "fake-local", 15, question, submitted, "", "说明",
+                    "通俗", "用实例解释")
+            }
+            val messages = body.getJSONArray("messages")
+            val system = messages.getJSONObject(0).getString("content")
+            val payload = JSONObject(messages.getJSONObject(1).getString("content"))
+            assertTrue(system.contains("生活中的例子"))
+            assertEquals(!submitted, system.contains("不透露答案"))
+            assertEquals("用实例解释", payload.getString("表达偏好"))
+            assertEquals(submitted, payload.has("答案"))
+            assertEquals(submitted, payload.has("解析"))
+        }
+    }
+
+    private fun localRequest(call: (String) -> String): JSONObject {
         val executor = Executors.newSingleThreadExecutor()
         try {
             ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
@@ -57,12 +81,13 @@ class ShirohaAiClientLocalTest {
                         headers to body
                     }
                 }
-                val result = ShirohaAiClient.testConnection("http://127.0.0.1:${server.localPort}", "", "fake-local")
+                val result = call("http://127.0.0.1:${server.localPort}")
                 assertTrue(result.contains("connected"))
                 val (headers, body) = received.get(5, TimeUnit.SECONDS)
                 assertEquals("POST /v1/chat/completions HTTP/1.1", headers.first())
                 assertFalse(headers.any { it.startsWith("Authorization:", true) })
                 assertEquals("fake-local", JSONObject(body).getString("model"))
+                return JSONObject(body)
             }
         } finally { executor.shutdownNow() }
     }

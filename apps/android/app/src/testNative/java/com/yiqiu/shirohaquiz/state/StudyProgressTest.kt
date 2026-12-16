@@ -31,6 +31,34 @@ class StudyProgressTest {
         quiz.selectBanks(listOf("a", "b"))
     }
 
+    @Test fun notesArePrivatePerBankAndSurviveRestartAndFullRestore() {
+        seed()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val note = StudyNote("个人理解", setOf("概念混淆"), listOf("AI 摘录"))
+        assertTrue(quiz.saveNote("b", "same", note))
+        assertNull(quiz.noteFor("a", "same"))
+        assertFalse(quiz.saveNote("b", "missing", note))
+        quiz.saveAskPreferences("通俗", "举例")
+        quiz.resetForTesting()
+        quiz.init(context)
+        assertEquals(note, quiz.noteFor("b", "same"))
+        assertEquals("通俗", quiz.askStyle)
+        assertEquals("举例", quiz.askInstruction)
+        val backup = quiz.exportFullBackupZip()
+        val json = quiz.exportFullBackupJson()
+        assertFalse(json.contains("举例"))
+        assertFalse(quiz.exportBanksBackupJson(setOf("b")).contains("studyNotes"))
+        assertTrue(quiz.saveNote("b", "same", StudyNote()))
+        assertNull(quiz.noteFor("b", "same"))
+        quiz.replaceContentFromBackupBytes(backup)
+        assertEquals(note, quiz.noteFor("b", "same"))
+        assertNull(quiz.noteFor("a", "same"))
+        quiz.importBackupJson(context, json)
+        assertEquals(2, quiz.banks.count { it.studyNotes["same"] == note })
+        assertTrue(quiz.deleteQuestion(context, "b", "same"))
+        assertNull(quiz.noteFor("b", "same"))
+    }
+
     @Test fun customMasteryAppliesToNewAnswersAndCancellationResetsTheStreak() {
         seed()
         assertEquals(2, quiz.masteryThreshold)

@@ -637,6 +637,14 @@ fun PracticeScreen(
         val isSubmitted = effectiveResult != null
         val timeKey = QuizRepository.currentPracticeSessionKey()
         var asking by remember(timeKey) { mutableStateOf(false) }
+        var editingNote by rememberSaveable(timeKey) { mutableStateOf(false) }
+        val noteBank = QuizRepository.currentPracticeSourceBank()
+        val canTakeNotes = remember(noteBank?.questions, question.id) {
+            noteBank?.questions?.any { it.id == question.id } == true
+        }
+        if (editingNote && noteBank != null) {
+            NoteSheet(noteBank.id, question.id, question.question) { editingNote = false }
+        }
         val isBatchPractice = QuizRepository.practiceMode == QuizRepository.PRACTICE_MODE_BATCH
         val isBatchSubmitted = isBatchPractice && QuizRepository.practiceBatchSubmitted
         val isBatchBeforeSubmit = isBatchPractice && !QuizRepository.practiceBatchSubmitted
@@ -671,7 +679,7 @@ fun PracticeScreen(
         var showBatchSubmitConfirm by rememberSaveable(practiceQuestions.size, QuizRepository.practiceBatchSubmitted, batchGroupStart) { mutableStateOf(false) }
         var batchMissingAnswerAiRunning by rememberSaveable(practiceQuestions.size, QuizRepository.practiceBatchSubmitted, batchGroupStart) { mutableStateOf(false) }
         var showExitPracticeConfirm by rememberSaveable(practiceQuestions.size) { mutableStateOf(false) }
-        TrackTime(QuizRepository.practiceTime, timeKey?.takeUnless { asking || isSubmitted || isReciteMode || showPracticeAnswerSheet || showExitPracticeConfirm || QuizRepository.practiceBatchSubmitted })
+        TrackTime(QuizRepository.practiceTime, timeKey?.takeUnless { asking || editingNote || isSubmitted || isReciteMode || showPracticeAnswerSheet || showExitPracticeConfirm || QuizRepository.practiceBatchSubmitted })
         var showUnsubmittedCompleteConfirm by rememberSaveable(practiceQuestions.size) { mutableStateOf(false) }
         var isUnsubmittedReviewMode by rememberSaveable(practiceQuestions.size) { mutableStateOf(false) }
 
@@ -736,7 +744,7 @@ fun PracticeScreen(
             ) {
                 autoNextScope.launch {
                     delay(320)
-                    if (!showPracticeAnswerSheet &&
+                    if (!showPracticeAnswerSheet && !editingNote && !asking &&
                         QuizRepository.practiceIndex == autoNextIndex &&
                         QuizRepository.currentPracticeSessionKey() == autoNextQuestionId
                     ) {
@@ -754,7 +762,7 @@ fun PracticeScreen(
             ) {
                 autoNextScope.launch {
                     delay(180)
-                    if (!showPracticeAnswerSheet &&
+                    if (!showPracticeAnswerSheet && !editingNote && !asking &&
                         QuizRepository.practiceIndex == autoNextIndex &&
                         QuizRepository.currentPracticeSessionKey() == autoNextQuestionId
                     ) {
@@ -1224,35 +1232,50 @@ fun PracticeScreen(
 
             QuestionInkToolbar(questionInk, showForDevice = showInkOnDevice)
             GlassCard(modifier = questionCardModifier.questionLegacyInkLayer(questionInk)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FlowRow(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    CompactPracticeChip(
-                        if (isBatchPractice) "第 $batchGroupNumber 组 · ${QuizRepository.practiceIndex - batchGroupStart + 1} / $batchGroupTotal 题" else "第 $displayNumber / $displayTotal 题",
-                        selected = true
-                    )
-                    CompactPracticeChip(typeLabel(question.type))
-                    if (isReciteMode) CompactPracticeChip("背题模式", selected = true)
-                    if (isBatchSubmitted && batchReviewWrongOnly) CompactPracticeChip("只看错题", selected = true)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val stackActions = maxWidth.value / LocalDensity.current.fontScale < (if (isBatchPractice) 360f else 294f)
+                @Composable fun Labels(modifier: Modifier) {
+                    FlowRow(
+                        modifier = modifier,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        CompactPracticeChip(
+                            if (isBatchPractice) "第 $batchGroupNumber 组 · ${QuizRepository.practiceIndex - batchGroupStart + 1} / $batchGroupTotal 题" else "第 $displayNumber / $displayTotal 题",
+                            selected = true
+                        )
+                        CompactPracticeChip(typeLabel(question.type))
+                        if (isReciteMode) CompactPracticeChip("背题模式", selected = true)
+                        if (isBatchSubmitted && batchReviewWrongOnly) CompactPracticeChip("只看错题", selected = true)
+                    }
                 }
-                FavoriteQuestionIconButton(
-                    favorited = isCurrentQuestionFavorited,
-                    onClick = { QuizRepository.toggleCurrentPracticeFavorite(context) }
-                )
-                if (QuizRepository.practiceQuickEditEnabled && question.type != QuestionType.CLOZE) {
-                    QuickEditQuestionIconButton(onClick = onOpenQuickEdit)
-                }
-                if (QuizRepository.canSlashCurrentPracticeQuestion()) {
-                    SlashQuestionRoundButton(
-                        onClick = { QuizRepository.slashCurrentPracticeQuestion(context) }
+                @Composable fun Tools() {
+                    FavoriteQuestionIconButton(
+                        favorited = isCurrentQuestionFavorited,
+                        onClick = { QuizRepository.toggleCurrentPracticeFavorite(context) }
                     )
+                    if (canTakeNotes) NoteButton(noteBank?.studyNotes?.containsKey(question.id) == true) { editingNote = true }
+                    if (QuizRepository.practiceQuickEditEnabled && question.type != QuestionType.CLOZE) {
+                        QuickEditQuestionIconButton(onClick = onOpenQuickEdit)
+                    }
+                    if (QuizRepository.canSlashCurrentPracticeQuestion()) {
+                        SlashQuestionRoundButton(
+                            onClick = { QuizRepository.slashCurrentPracticeQuestion(context) }
+                        )
+                    }
+                }
+                if (stackActions) {
+                    Column {
+                        Labels(Modifier.fillMaxWidth())
+                        Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)) { Tools() }
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Labels(Modifier.weight(1f))
+                        Tools()
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -1792,15 +1815,11 @@ fun PracticeScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (isReciteMode) {
-                PracticeAnswerSheetShortcut(onClick = { showPracticeAnswerSheet = true })
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PracticeAnswerSheetShortcut(onClick = { showPracticeAnswerSheet = true })
-                    androidx.compose.material3.TextButton(onClick = { asking = true }) { Text("问", fontWeight = FontWeight.Bold) }
-                }
-                if (asking) AskDialog(question, isSubmitted || isBatchSubmitted) { asking = false }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                PracticeShortcut("答", "打开答题卡") { showPracticeAnswerSheet = true }
+                if (!isReciteMode) PracticeShortcut("问", "问 AI") { asking = true }
             }
+            if (asking) AskDialog(question, isSubmitted || isBatchSubmitted, noteBank?.id) { asking = false }
             QuizSessionExitIconButton(
                 contentDescription = "退出练习",
                 onClick = { showExitPracticeConfirm = true }
@@ -3299,13 +3318,15 @@ private fun PracticeProgressCapsule(
 }
 
 @Composable
-private fun PracticeAnswerSheetShortcut(
+private fun PracticeShortcut(
+    label: String,
+    description: String,
     onClick: () -> Unit
 ) {
     Surface(
         modifier = Modifier
             .size(46.dp)
-            .semantics { contentDescription = "打开答题卡" }
+            .semantics { contentDescription = description }
             .practiceNoRipplePillClick(onClick = onClick),
         shape = CircleShape,
         color = ShirohaColors.CardWhite86,
@@ -3313,7 +3334,7 @@ private fun PracticeAnswerSheetShortcut(
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
-                text = "答",
+                text = label,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,

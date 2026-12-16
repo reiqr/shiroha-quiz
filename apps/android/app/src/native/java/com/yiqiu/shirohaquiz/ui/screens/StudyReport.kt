@@ -206,7 +206,7 @@ internal fun StudyReport(entry: Int, pool: List<PracticeQuestionSource>, groups:
         return
     }
     var ask by remember { mutableStateOf(false) }
-    if (ask && key != null) sources[key]?.let { AskDialog(it.question, false) { ask = false } }
+    if (ask && key != null) sources[key]?.let { AskDialog(it.question, false, it.bankId) { ask = false } }
     var retry by remember { mutableStateOf(false) }
     if (retry && session != null) {
         val items = session.answers.mapNotNull { sources[it.key] }
@@ -267,7 +267,10 @@ internal fun StudyReport(entry: Int, pool: List<PracticeQuestionSource>, groups:
                     Values("最近用时" to history.firstOrNull()?.ms.sec(),"最长用时" to history.mapNotNull { it.ms }.maxOrNull().sec())
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         train(listOf(key), "单题练习")
-                        if (item != null) TextButton({ ask = true }) { Text("问 AI") }
+                        if (item != null) {
+                            NoteLink(item.bankId, item.question.id)
+                            TextButton({ ask = true }) { Text("问 AI") }
+                        }
                     }
                 } }
                 item { Text("历次作答 · 全部日期",style = MaterialTheme.typography.titleMedium) }
@@ -306,7 +309,7 @@ internal fun StudyReport(entry: Int, pool: List<PracticeQuestionSource>, groups:
                 item { Text("逐题复盘 · 按用时排序",style = MaterialTheme.typography.titleMedium) }
                 items(hits.sortedByDescending { it.ms }) { hit -> GlassCard(contentPadding = 12.dp) {
                     ReportLine("第 ${hit.position} 题 · ${hit.result.question.question}",hit.outcome(), hit.ms.sec()) { original(r.id,hit.position) }
-                    TextButton({ profile = hit.key }) { Text("学习档案 ›") }
+                    Box(Modifier.align(Alignment.End)) { HistoryAction { profile = hit.key } }
                 } }
                 return@LazyColumn
             }
@@ -495,11 +498,50 @@ internal fun StudyReport(entry: Int, pool: List<PracticeQuestionSource>, groups:
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun HistoryLink(bank: String?, questionId: String) {
+internal fun StudyCardHeader(
+    bank: String?, questionId: String,
+    trailing: @Composable () -> Unit = {},
+    labels: @Composable () -> Unit
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val narrow = maxWidth.value / androidx.compose.ui.platform.LocalDensity.current.fontScale < 320f
+        @Composable fun Tags(modifier: Modifier) {
+            FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) { labels() }
+        }
+        @Composable fun Actions() {
+            NoteLink(bank, questionId)
+            HistoryLink(bank, questionId)
+            trailing()
+        }
+        if (narrow) {
+            Column {
+                Tags(Modifier.fillMaxWidth())
+                Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) { Actions() }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Tags(Modifier.weight(1f))
+                Actions()
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryAction(open: () -> Unit) {
+    TextButton(onClick = open, contentPadding = PaddingValues(horizontal = 8.dp)) {
+        Text("学习档案 ›", style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+private fun HistoryLink(bank: String?, questionId: String) {
     if (bank.isNullOrBlank()) return
     var open by remember { mutableStateOf(false) }
-    TextButton({ open = true }) { Text("学习档案 ›") }
+    HistoryAction { open = true }
     if (!open) return
     val hits = remember(bank, questionId, Quiz.studyRecords.toList()) {
         studySessions(Quiz.studyRecords, setOf(bank), setOf(bank to questionId), false)
@@ -508,6 +550,7 @@ internal fun HistoryLink(bank: String?, questionId: String) {
     AlertDialog(onDismissRequest = { open = false }, title = { Text("单题学习档案") }, text = {
         Column {
             Values("作答" to "${hits.size} 次","正确率" to hits.accuracy().percent(),"平均" to hits.mean().sec())
+            NoteLink(bank, questionId, expanded = true)
             if (hits.isEmpty()) Text("暂无保留的作答记录")
             LazyColumn(Modifier.heightIn(max = 360.dp)) {
                 items(hits) { h ->

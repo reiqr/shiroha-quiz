@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -598,13 +600,8 @@ fun IllustrationHeroCard(
 
     GlassCard(modifier = modifier) {
         Row(
-            modifier = if (showIllustration) {
-                Modifier.fillMaxWidth()
-            } else {
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            },
+            // A weighted row collapses inside an unbounded scrolling column without an illustration.
+            modifier = Modifier.fillMaxWidth().heightIn(min = imageSize).wrapContentHeight(),
             horizontalArrangement = if (showIllustration) {
                 Arrangement.spacedBy(ShirohaSpacing.Lg)
             } else {

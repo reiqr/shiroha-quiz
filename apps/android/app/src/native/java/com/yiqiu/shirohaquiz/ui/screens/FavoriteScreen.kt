@@ -90,9 +90,12 @@ fun FavoriteScreen(
     } else {
         FAVORITE_SCOPE_ALL
     }
-    val visibleFavorites = selectedBank?.let { bank ->
+    var notesOnly by rememberSaveable { mutableStateOf(false) }
+    val scopedFavorites = selectedBank?.let { bank ->
         favorites.filter { it.bankId == bank.id }
     } ?: if (inRange) favorites.filter { item -> rangeBanks.any { it.id == item.bankId } } else favorites
+
+    val visibleFavorites = if (notesOnly) scopedFavorites.filter { QuizRepository.noteFor(it.bankId, it.question.id) != null } else scopedFavorites
 
     if (showScopeDialog) {
         FavoriteScopeDialog(
@@ -213,14 +216,15 @@ fun FavoriteScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(14.dp))
+            StudyChoice(notesOnly, { notesOnly = !notesOnly }) { Text("仅看有笔记") }
+            Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 ActionPillButton(
                     icon = Icons.Rounded.PlayArrow,
-                    text = if (selectedBank == null && !inRange) "练习收藏题" else "练习当前 ${visibleFavorites.size} 题",
+                    text = if (selectedBank == null && !inRange && !notesOnly) "练习收藏题" else "练习当前 ${visibleFavorites.size} 题",
                     primary = true,
                     enabled = visibleFavorites.isNotEmpty(),
                     modifier = Modifier
@@ -254,7 +258,7 @@ fun FavoriteScreen(
             if (visibleFavorites.isEmpty()) {
                 item {
                     GlassCard {
-                        NoticeCard("当前题库暂无收藏题。可以切换到其他题库或全部题库。")
+                        NoticeCard(if (notesOnly) "当前范围暂无带笔记的收藏题。" else "当前题库暂无收藏题。可以切换到其他题库或全部题库。")
                     }
                 }
             } else {
@@ -393,20 +397,7 @@ private fun FavoriteScopeOption(
 @Composable
 private fun FavoriteQuestionPreview(entry: FavoriteQuestionEntry) {
     GlassCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top
-        ) {
-            FlowRow(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                StatusChip(typeLabel(entry.question.type))
-                StatusChip(entry.bankName)
-                StatusChip("收藏 ${formatTimestamp(entry.favoritedAt)}")
-                HistoryLink(entry.bankId,entry.question.id)
-            }
+        StudyCardHeader(entry.bankId, entry.question.id, trailing = {
             IconButton(onClick = { QuizRepository.removeFavoriteQuestion(entry) }) {
                 Icon(
                     imageVector = Icons.Rounded.Star,
@@ -414,6 +405,10 @@ private fun FavoriteQuestionPreview(entry: FavoriteQuestionEntry) {
                     tint = MaterialTheme.colorScheme.primary
                 )
             }
+        }) {
+            StatusChip(typeLabel(entry.question.type))
+            StatusChip(entry.bankName)
+            StatusChip("收藏 ${formatTimestamp(entry.favoritedAt)}")
         }
         Spacer(Modifier.height(12.dp))
         MathText(

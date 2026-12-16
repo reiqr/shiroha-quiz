@@ -48,7 +48,8 @@ data class QuizBank(
     val questions: List<Question>,
     val groupName: String = DEFAULT_BANK_GROUP_NAME,
     val chapters: List<BankChapter> = emptyList(),
-    val practicedIds: Set<String> = emptySet()
+    val practicedIds: Set<String> = emptySet(),
+    val studyNotes: Map<String, StudyNote> = emptyMap()
 )
 
 data class ExamSummary(
@@ -259,6 +260,8 @@ object QuizRepository {
     private const val KEY_AI_ONLY_ANOMALY = "ai_only_anomaly"
     private const val KEY_AI_REQUIRE_CONFIRM = "ai_require_confirm"
     private const val KEY_AI_MAX_QUESTIONS = "ai_max_questions"
+    private const val KEY_ASK_STYLE = "ask_style"
+    private const val KEY_ASK_INSTRUCTION = "ask_instruction"
     private const val KEY_AI_TIMEOUT_SECONDS = "ai_timeout_seconds"
     private const val KEY_AI_REFACTOR_MAX_CHARS = "ai_refactor_max_chars"
     private const val DAY_MILLIS = 24L * 60L * 60L * 1000L
@@ -429,6 +432,19 @@ object QuizRepository {
         private set
     var aiMaxQuestions by mutableStateOf(20)
         private set
+    internal val askStyles = listOf("默认", "简洁", "详细", "通俗")
+    var askStyle by mutableStateOf("默认")
+        private set
+    var askInstruction by mutableStateOf("")
+        private set
+
+    fun saveAskPreferences(style: String, instruction: String) {
+        askStyle = style.takeIf { it in askStyles } ?: "默认"
+        askInstruction = instruction.trim().take(500)
+        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit()
+            ?.putString(KEY_ASK_STYLE, askStyle)?.putString(KEY_ASK_INSTRUCTION, askInstruction)?.apply()
+    }
+
     var aiTimeoutSeconds by mutableStateOf(60)
         private set
     var aiRefactorMaxChars by mutableStateOf(30000)
@@ -672,6 +688,8 @@ object QuizRepository {
         aiOnlyAnomaly = prefs.getBoolean(KEY_AI_ONLY_ANOMALY, true)
         aiRequireConfirm = prefs.getBoolean(KEY_AI_REQUIRE_CONFIRM, true)
         aiMaxQuestions = prefs.getInt(KEY_AI_MAX_QUESTIONS, 20).coerceIn(5, 100)
+        askStyle = prefs.getString(KEY_ASK_STYLE, null)?.takeIf { it in askStyles } ?: "默认"
+        askInstruction = prefs.getString(KEY_ASK_INSTRUCTION, "").orEmpty()
         aiTimeoutSeconds = prefs.getInt(KEY_AI_TIMEOUT_SECONDS, 60).coerceIn(15, 180)
         aiRefactorMaxChars = prefs.getInt(KEY_AI_REFACTOR_MAX_CHARS, 30000).coerceIn(5000, 80000)
 
@@ -1113,6 +1131,23 @@ object QuizRepository {
         return false
     }
 
+    internal fun noteFor(bankId: String?, questionId: String): StudyNote? =
+        banks.firstOrNull { it.id == bankId }?.studyNotes?.get(questionId)
+
+    internal fun saveNote(bankId: String, questionId: String, note: StudyNote): Boolean {
+        val context = appContext ?: return false
+        val index = banks.indexOfFirst { it.id == bankId }
+        if (index < 0) return false
+        val bank = banks[index]
+        if (bank.questions.none { it.id == questionId }) return false
+        val notes = if (note.empty) bank.studyNotes - questionId else bank.studyNotes + (questionId to note)
+        val updated = bank.copy(studyNotes = notes)
+        val all = banks.toMutableList().apply { set(index, updated) }
+        if (!commitBankValues(context, mapOf(KEY_BANKS to banksToJson(all)))) return false
+        banks[index] = updated
+        return true
+    }
+
     fun replaceBankQuestions(context: Context, bankId: String, questions: List<Question>): Boolean {
         appContext = context.applicationContext
         val bankIndex = banks.indexOfFirst { it.id == bankId }
@@ -1120,9 +1155,8 @@ object QuizRepository {
 
         val bank = banks[bankIndex]
         val cleanQuestions = sanitizeBank(bank.copy(questions = questions)).questions
-        banks[bankIndex] = bank.copy(questions = cleanQuestions)
-
         val questionById = cleanQuestions.associateBy { it.id }
+        banks[bankIndex] = bank.copy(questions = cleanQuestions, studyNotes = bank.studyNotes.filterKeys { it in questionById })
         for (i in wrongBook.indices.reversed()) {
             val entry = wrongBook[i]
             if (entry.bankId == bankId) {
@@ -4379,7 +4413,7 @@ object QuizRepository {
         root.put("exportedBy", "native")
         root.put("exportedAt", System.currentTimeMillis())
         root.put("activeBankId", activeBankId)
-        root.put("banks", JSONArray(banksToJson(if (includeStudyRecords) selectedBanks else selectedBanks.map { it.copy(practicedIds = emptySet()) }, assetMapping)))
+        root.put("banks", JSONArray(banksToJson(if (includeStudyRecords) selectedBanks else selectedBanks.map { it.copy(practicedIds = emptySet(), studyNotes = emptyMap()) }, assetMapping)))
         if (includeWrongBook) root.put("wrongBook", JSONArray(wrongBookToJson(wrongBook, assetMapping)))
         if (includeSlashedQuestions) root.put("slashedQuestions", JSONArray(slashedQuestionsToJson(slashedQuestions)))
         if (includeFavorites) root.put("favoriteQuestions", JSONArray(favoriteQuestionsToJson(favoriteQuestions, assetMapping)))
@@ -5230,7 +5264,12 @@ object QuizRepository {
                 repaired = repairedQuestion
             )
         }
-        val repairedBank = cleanBank.copy(questions = repairs.map { it.repaired })
+        val questions = repairs.map { it.repaired }
+        val notes = if (cleanBank.studyNotes.isEmpty()) emptyMap() else {
+            val ids = questions.map { it.id }.toSet()
+            cleanBank.studyNotes.filterKeys { it in ids && it !in affectedLegacyIds }
+        }
+        val repairedBank = cleanBank.copy(questions = questions, studyNotes = notes)
         return BankQuestionIdRepair(
             bank = repairedBank,
             repairs = repairs,
@@ -6191,6 +6230,11 @@ object QuizRepository {
             val bankJson = JSONObject()
             bankJson.put("id", bank.id)
             bankJson.put("name", bank.name)
+            if (bank.studyNotes.isNotEmpty()) {
+                val notes = JSONObject()
+                bank.studyNotes.forEach { (id, note) -> notes.put(id, note.json()) }
+                bankJson.put("studyNotes", notes)
+            }
             if (bank.practicedIds.isNotEmpty()) bankJson.put("practicedIds", JSONArray(bank.practicedIds))
             bankJson.put("groupName", normalizeBankGroupName(bank.groupName))
             if (bank.chapters.isNotEmpty()) {
@@ -6327,6 +6371,7 @@ object QuizRepository {
                         questions = parseQuestionsArray(bankJson.optJSONArray("questions")),
                         groupName = normalizeBankGroupName(bankJson.optString("groupName", DEFAULT_BANK_GROUP_NAME)),
                         chapters = readBankChapters(bankJson),
+                        studyNotes = StudyNote.readAll(bankJson),
                         practicedIds = bankJson.optJSONArray("practicedIds")?.let { ids ->
                             (0 until ids.length()).map { ids.getString(it) }.toSet()
                         }.orEmpty()

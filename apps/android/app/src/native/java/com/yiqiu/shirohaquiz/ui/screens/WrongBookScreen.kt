@@ -192,9 +192,11 @@ fun WrongBookScreen(
     val currentChaptersByQuestionId = remember(chapterBank) {
         chapterBank?.questions?.associate { it.id to it.chapterId }.orEmpty()
     }
-    val wrongBook = if (selectedChapters == null) bankWrongBook else bankWrongBook.filter { entry ->
+    var notesOnly by rememberSaveable { mutableStateOf(false) }
+    val scopedWrong = if (selectedChapters == null) bankWrongBook else bankWrongBook.filter { entry ->
         currentChaptersByQuestionId[entry.question.id].orEmpty() in selectedChapters
     }
+    val wrongBook = if (notesOnly) scopedWrong.filter { QuizRepository.noteFor(it.bankId, it.question.id) != null } else scopedWrong
     val scopeLabel = selectedBank?.name ?: if (inRange) "当前练习范围" else "全部题库"
     val isSingleBankScope = selectedBank != null
 
@@ -378,7 +380,7 @@ fun WrongBookScreen(
                     icon = Icons.Rounded.DeleteOutline,
                     text = if (isSingleBankScope) "清空本库" else "清空",
                     primary = false,
-                    enabled = bankWrongBook.isNotEmpty(),
+                    enabled = !notesOnly && bankWrongBook.isNotEmpty(),
                     modifier = Modifier.height(42.dp),
                     onClick = { showClearWrongBookConfirm = true }
                 )
@@ -441,12 +443,13 @@ fun WrongBookScreen(
                 SelectionField("章节范围", title, detail = "${wrongBook.size} 题") { showChapterPicker = true }
             }
 
+            StudyChoice(notesOnly, { notesOnly = !notesOnly }) { Text("仅看有笔记") }
             if (bankWrongBook.isEmpty()) {
                 Spacer(Modifier.height(14.dp))
                 NoticeCard("当前题库暂无错题。可以切换到其他题库或全部题库。")
             } else if (wrongBook.isEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                NoticeCard("所选章节暂无错题。可调整章节范围。")
+                NoticeCard(if (notesOnly) "当前范围暂无带笔记的错题。" else "所选章节暂无错题。可调整章节范围。")
             } else {
                 if (smartReviewEnabled) {
                     Spacer(Modifier.height(16.dp))
@@ -906,9 +909,8 @@ private fun WrongQuestionPreview(entry: WrongQuestionEntry) {
     }
 
     GlassCard {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        StudyCardHeader(entry.bankId, entry.question.id) {
             StatusChip(displayWrongStatus(entry.status), selected = entry.status != WrongStatus.MASTERED.label)
-                HistoryLink(entry.bankId,entry.question.id)
             StatusChip(typeLabel(entry.question.type))
             StatusChip(entry.bankName)
         }

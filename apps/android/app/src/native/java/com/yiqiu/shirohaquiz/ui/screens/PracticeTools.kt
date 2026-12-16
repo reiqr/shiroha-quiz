@@ -1,6 +1,10 @@
 package com.yiqiu.shirohaquiz.ui.screens
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import com.yiqiu.shirohaquiz.ui.components.GlassCard
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -64,48 +68,93 @@ internal fun ProgressChoices(seen: Int, total: Int, analysis: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AskDialog(question: Question, submitted: Boolean, close: () -> Unit) {
+internal fun AskDialog(question: Question, submitted: Boolean, bank: String?, close: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var input by rememberSaveable { mutableStateOf("") }
-    var history by rememberSaveable { mutableStateOf("") }
+    val clipboard = LocalClipboardManager.current
+    var input by rememberSaveable(bank, question.id) { mutableStateOf("") }
+    var turns by remember(bank, question.id) { mutableStateOf(emptyList<Pair<String, String>>()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scroll = rememberScrollState()
-    LaunchedEffect(history) { scroll.scrollTo(scroll.maxValue) }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("问 AI") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (submitted) "附带本题、答案和解析" else "仅附带题干和选项，优先讲解概念", style = MaterialTheme.typography.bodySmall)
-                if (history.isNotEmpty()) Text(history, Modifier.weight(1f, fill = false).verticalScroll(scroll))
-                OutlinedTextField(input, { input = it }, label = { Text("想了解哪个概念？") },
-                    enabled = !loading, maxLines = 4)
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-        },
-        dismissButton = { TextButton(onClick = close) { Text("关闭") } },
-        confirmButton = {
-            Button(enabled = !loading && input.isNotBlank(), onClick = {
-                error = null
-                loading = true
-                scope.launch {
-                    try {
-                        val reply = withContext(Dispatchers.IO) {
-                            ShirohaAiClient.askConcept(Quiz.aiApiBaseUrl, Quiz.aiApiKey, Quiz.aiModelName,
-                                Quiz.aiTimeoutSeconds, question, submitted, history, input.trim())
-                        }
-                        history += "我 · ${input.trim()}\n\n$reply\n\n"
-                        input = ""
-                    } catch (cancel: CancellationException) {
-                        throw cancel
-                    } catch (failure: Exception) {
-                        error = failure.message ?: "提问失败，请检查 AI 设置。"
-                    } finally { loading = false }
-                }
-            }) { Text("发送") }
+    val note = Quiz.noteFor(bank, question.id) ?: StudyNote()
+    val canSave = remember(bank, question.id) {
+        bank != null && Quiz.banks.any { it.id == bank && it.questions.any { q -> q.id == question.id } }
+    }
+    LaunchedEffect(turns.size) {
+        if (turns.isNotEmpty()) {
+            withFrameNanos { }
+            scroll.scrollTo(scroll.maxValue)
         }
-    )
+    }
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.82f).imePadding().padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("问 AI", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick = close) { Text("关闭") }
+            }
+            Text(if (submitted) "附带本题、答案和解析" else "仅附带题干和选项，优先讲解概念",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (turns.isEmpty()) {
+                    Text("想了解哪个概念？", style = MaterialTheme.typography.titleMedium)
+                    Text(question.question, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    Text("关闭后对话会清除，需要的回答可先复制或保存。", style = MaterialTheme.typography.bodySmall)
+                }
+                turns.forEach { (query, reply) ->
+                    Surface(Modifier.align(Alignment.End), shape = MaterialTheme.shapes.large,
+                        color = ShirohaColors.BrandPrimarySoft, contentColor = MaterialTheme.colorScheme.onSurface) {
+                        SelectionContainer { Text(query, Modifier.padding(12.dp)) }
+                    }
+                    GlassCard(animated = false, contentPadding = 14.dp) {
+                        Text("AI 回答", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.height(8.dp))
+                        AnswerMarkdown(reply)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = { clipboard.setText(AnnotatedString(reply)) }) { Text("复制") }
+                            if (canSave && bank != null) {
+                                val excerpt = "$query\n\n$reply"
+                                val saved = excerpt in note.excerpts
+                                TextButton(enabled = !saved, onClick = {
+                                    error = if (Quiz.saveNote(bank, question.id, note.copy(excerpts = note.excerpts + excerpt)))
+                                        null else "保存失败，请检查题目或存储空间。"
+                                }) { Text(if (saved) "已保存到笔记" else "保存到笔记") }
+                            }
+                        }
+                    }
+                }
+            }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, maxLines = 3) }
+            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(input, { input = it }, Modifier.weight(1f),
+                    placeholder = { Text(if (turns.isEmpty()) "输入问题" else "继续追问") }, enabled = !loading, maxLines = 3)
+                Button(enabled = !loading && input.isNotBlank(), onClick = {
+                    val query = input.trim()
+                    val history = turns.joinToString("\n\n") { (q, a) -> "我 · $q\nAI · $a" }
+                    error = null
+                    loading = true
+                    scope.launch {
+                        try {
+                            val reply = withContext(Dispatchers.IO) {
+                                ShirohaAiClient.askConcept(Quiz.aiApiBaseUrl, Quiz.aiApiKey, Quiz.aiModelName,
+                                    Quiz.aiTimeoutSeconds, question, submitted, history, query, Quiz.askStyle, Quiz.askInstruction)
+                            }
+                            turns = turns + (query to reply)
+                            input = ""
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (failure: Exception) {
+                            error = failure.message ?: "提问失败，请检查 AI 设置。"
+                        } finally { loading = false }
+                    }
+                }) { Text("发送") }
+            }
+        }
+    }
 }
