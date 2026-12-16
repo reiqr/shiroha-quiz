@@ -10076,6 +10076,16 @@ function hitAccuracy(hits){
   const graded=hits.filter(h=>h.graded);
   return graded.length?graded.filter(h=>h.d.correct).length*100/graded.length:null;
 }
+function sortQuestionEntries(entries,sort,source,seen){
+  const order=new Map([...source.keys()].map((key,index)=>[key,index]));
+  return entries.map(([key,hits])=>{
+    const wrong=hits.filter(h=>h.graded&&!h.d.correct).length;
+    const last=hits.reduce((t,h)=>Math.max(t,Date.parse(h.d.time)||Date.parse(h.r.date)||0),0);
+    const index=order.get(key)??Infinity;
+    const rank=[-wrong,hitAccuracy(hits)??Infinity,last||Infinity,seen.has(key)?1:0,index][sort];
+    return {entry:[key,hits],rank,index};
+  }).sort((a,b)=>a.rank-b.rank||a.index-b.index).map(row=>row.entry);
+}
 function repeatHits(hits){
   return [...groupStudy(hits.filter(h=>h.graded),h=>h.key).values()].flatMap(group=>{
     group.sort((a,b)=>new Date(a.r.date)-new Date(b.r.date));
@@ -10260,29 +10270,35 @@ function renderReport(items,groups,banks){
       const keys=f.category>=0?groups[f.category].map(practiceItemKeyV8916):
         [wrong.map(h=>h.key),[...byKey].filter(([,a])=>errorCount(a.filter(h=>h.graded).slice(0,2))===2).map(([k])=>k),
           repeat.filter(h=>!h.d.correct).map(h=>h.key),wrong.filter(h=>stars.has(h.key)).map(h=>h.key),[...source.keys()]][f.kind];
-      entries=[...new Set(keys)].filter(k=>!f.part||part(k)===f.part).map(k=>[k,byKey.get(k)||[]]).sort((a,b)=>errorCount(b[1])-errorCount(a[1]));
+      entries=sortQuestionEntries([...new Set(keys)].filter(k=>!f.part||part(k)===f.part).map(k=>[k,byKey.get(k)||[]]),f.sort,source,seenKeys());
       controls=`<div class="report-pills">${['高频错题','连续答错','错后仍错','收藏错题','全部题目'].map((name,i)=>action(()=>change({kind:i,category:-1,checked:new Set()}),name,'ghost',f.category<0&&f.kind===i)).join('')}</div>`+
-        options(studyStates,'category')+'<small>题目状态按当前题库展示，作答数据依照上方筛选。</small>';
+        options(studyStates,'category')+'<small>题目状态按当前题库展示，作答数据依照上方筛选。正确率只计已判分作答。</small>'+
+        options(['错误最多','正确率最低','最久未练','未练优先','题库顺序'],'sort');
     }
     const available=entries.filter(([k])=>source.has(k));
     const pick=()=>available.filter(([k])=>f.checked.has(k)).map(([k])=>source.get(k));
     const start=action(()=>reportTrain(f.checked.size?pick():available.slice(0,20).map(([k])=>source.get(k)),'专项练习'),
       f.checked.size?'练习所选 · '+f.checked.size+' 题':'专项练习 · '+Math.min(available.length,20)+' 题','',false,available.length?'':'disabled');
-    csv=[['题库','题目','作答次数','答错次数','平均毫秒','最长毫秒','累计毫秒','最近作答']];
+    const positions=new Map();
+    for(const b of banks)b.questions.forEach((q,i)=>positions.set(b.id+'#'+q.id,i+1));
+    const peakErrors=entries.reduce((peak,[,hits])=>Math.max(peak,errorCount(hits)),0);
+    csv=[['题库','题号','题型','题目','作答次数','答对次数','答错次数','正确率','平均毫秒','最长毫秒','累计毫秒','最近作答']];
     const lines=entries.map(([k,a],i)=>{
       const item=source.get(k),bank=item?.bankName||a[0]?.d.sourceBankName||a[0]?.r.bankName||'',q=item?.question.question||a[0]?.d.question||'';
       const slow=a.filter(h=>h.ms).sort((a,b)=>b.ms-a.ms)[0],sum=a.reduce((s,h)=>s+(h.ms||0),0);
-      const last=a.map(h=>localDay(h.r.date)).sort().at(-1)||'—';
-      csv.push([bank,q,a.length,errorCount(a),hitMean(a),slow?.ms,sum||null,last]);
+      const last=a.map(h=>localDay(h.d.time)||localDay(h.r.date)).sort().at(-1)||'—';
+      const number=positions.get(k),type=item?label(item.question.type):a[0]?.type||'';
+      const right=a.filter(h=>h.graded&&h.d.correct).length,errors=errorCount(a),accuracy=pct(hitAccuracy(a));
+      csv.push([bank,number,type,q,a.length,right,errors,accuracy,hitMean(a),slow?.ms,sum||null,last]);
       if(i>=f.limit)return '';
       return `<tr><td>${item?`<input type="checkbox" data-key="${esc(k)}" aria-label="选择题目 ${i+1}" ${f.checked.has(k)?'checked':''}>`:''}</td>
-        <td>${action(()=>showProfile(k,item),esc(short(q,65)),'report-link')}<small>${esc(bank)} · ${last}</small></td>
-        <td>${a.length}</td><td>${errorCount(a)}</td><td>${secondsText(hitMean(a))}</td><td>${secondsText(sum)}</td>
+        <td>${action(()=>showProfile(k,item),esc(short(q,65)),'report-link')}<small>${esc(bank)}${number?' · 第 '+number+' 题':''} · ${esc(type)} · ${last}</small></td>
+        <td>${a.length}</td><td>${right}</td><td>${errors}${tab===4&&errors?`<progress style="width:48px;margin-left:6px" value="${errors}" max="${peakErrors}" aria-label="答错 ${errors} 次"></progress>`:''}</td><td>${accuracy}</td><td>${secondsText(hitMean(a))}</td><td>${secondsText(sum)}</td>
         <td>${slow?action(()=>showRecord(slow.r,slow.d),secondsText(slow.ms)+' ›','report-link'):'—'}</td></tr>`;
     }).join('');
     html+=card((tab===2?'耗时排行':'题目明细')+' · '+entries.length+' 题',controls+
       `<div class="study-row">${start}${f.checked.size?action(()=>change({checked:new Set()}),'清除选择'):''}</div>
-      <div class="report-table"><table><thead><tr><th></th><th>题目 · 点击查看档案</th><th>作答</th><th>答错</th><th>平均</th><th>累计</th><th>最长 · 原题</th></tr></thead><tbody>${lines}</tbody></table></div>`+
+      <div class="report-table"><table><thead><tr><th></th><th>题目 · 点击查看档案</th><th>作答</th><th>答对</th><th>答错</th><th>正确率</th><th>平均</th><th>累计</th><th>最长 · 原题</th></tr></thead><tbody>${lines}</tbody></table></div>`+
       (!entries.length?'当前条件下没有匹配的题目':entries.length>f.limit?action(()=>change({limit:f.limit+30}),'查看更多'):''));
   }
   $('#report-filters').innerHTML=`<div class="study-row"><select id="report-period" aria-label="时间范围">${[['1','今日'],['7','近 7 天'],['30','近 30 天'],['all','全部日期'],['custom','自定义日期']].map(([id,l])=>`<option value="${id}" ${f.period===id?'selected':''}>${l}</option>`).join('')}</select>

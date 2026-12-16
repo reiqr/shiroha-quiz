@@ -4,13 +4,21 @@ const path=require('node:path');
 const vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'..','app.js'),'utf8');
 const test=source.replace(/\ninit\(\);\s*\n\}\)\(\);/,
-  'globalThis.api={state,normalizeBackupPayloadV23,buildBackupPayloadV23,hydrateStudyState,scopedRecords,studySummary,progressPool,focusStudy,timedDetail,reportRows,reportHits,repeatHits,hitAccuracy,medianTime,bandOf};})();');
+  'globalThis.api={state,normalizeBackupPayloadV23,buildBackupPayloadV23,hydrateStudyState,scopedRecords,studySummary,progressPool,focusStudy,timedDetail,reportRows,reportHits,repeatHits,hitAccuracy,sortQuestionEntries,medianTime,bandOf};})();');
 const filter={value:'new'};
 let clock=0;
 const context={console,window:{},document:{querySelector:s=>s==='#done-filter'?filter:null},
   performance:{now:()=>clock},localStorage:{getItem:()=>null},crypto:require('node:crypto').webcrypto,TextDecoder,Blob,URL,btoa,setTimeout:()=>0};
 vm.runInNewContext(test,context);
 const api=context.api;
+const rows=[['a',[]],['b',[{graded:true,d:{correct:false},r:{date:'2026-02-02'}}]],['c',[{graded:true,d:{correct:true},r:{date:'2026-01-01'}}]]];
+const order=new Map([['c',1],['a',1],['b',1]]);
+const sorted=n=>Array.from(api.sortQuestionEntries(rows,n,order,new Set(['c','b'])),r=>r[0]).join('');
+assert.equal(sorted(0),'bca');
+assert.equal(sorted(1),'bca');
+assert.equal(sorted(2),'cba');
+assert.equal(sorted(3),'acb');
+assert.equal(sorted(4),'cab');
 const question={id:'q',type:'single',question:'Test',answer:['A'],options:[{key:'A',text:'a'},{key:'B',text:'b'}]};
 const banks=['a','b','c'].map(id=>({id,name:id,groupName:id,questions:[question],practicedIds:id==='c'?['q']:[]}));
 const results=banks.slice(0,2).map((b,i)=>({question,userAnswer:['A'],sourceBankId:b.id,correct:true,elapsedMs:i?3000:1000}));
