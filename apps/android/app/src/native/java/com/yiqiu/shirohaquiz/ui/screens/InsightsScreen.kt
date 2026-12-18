@@ -32,9 +32,23 @@ internal fun InsightsScreen(
     settings: () -> Unit, exam: () -> Unit
 ) {
     var range by rememberSaveable(initial) { mutableStateOf(1) }
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    if (choosing) AlertDialog(
+        onDismissRequest = { choosing = false }, title = { Text("指定题库") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Quiz.banks.forEach { bank ->
+                    TextButton(onClick = { selectedId = bank.id; range = 0; choosing = false }) {
+                        Text(com.yiqiu.shirohaquiz.ui.util.bankDisplayPath(bank), Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }, confirmButton = { TextButton(onClick = { choosing = false }) { Text("取消") } }
+    )
     var useConditions by rememberSaveable(initial) { mutableStateOf(initial != null) }
     val banks = when (range) {
-        0 -> listOfNotNull(Quiz.activeBank())
+        0 -> Quiz.banks.filter { it.id == selectedId }
         1 -> Quiz.currentPracticeScopeBanks()
         else -> Quiz.banks.toList()
     }
@@ -124,7 +138,7 @@ internal fun InsightsScreen(
             }
             com.yiqiu.shirohaquiz.ui.components.IllustrationHeroCard(
                 title = when (range) {
-                    0 -> Quiz.activeBank()?.name ?: "当前题库"
+                    0 -> banks.firstOrNull()?.name ?: "指定题库"
                     1 -> "当前练习范围"
                     else -> "全部题库"
                 },
@@ -133,10 +147,10 @@ internal fun InsightsScreen(
                 modifier = Modifier.heightIn(min = 112.dp), imageSize = 72.dp
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("当前题库", "练习范围", "全部题库").forEachIndexed { i, name ->
+                listOf(1 to "练习范围", 2 to "全部题库", 0 to "指定题库").forEach { (i, name) ->
                     val selected = range == i
                     Surface(
-                        selected = selected, onClick = { range = i },
+                        selected = selected, onClick = { if (i == 0) choosing = true else range = i },
                         modifier = Modifier.weight(1f), shape = androidx.compose.foundation.shape.CircleShape,
                         color = if (selected) ShirohaColors.BrandPrimarySoft else ShirohaColors.CardSoft,
                         border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary.copy(alpha = .5f) else ShirohaColors.LineSoft)

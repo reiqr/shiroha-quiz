@@ -305,14 +305,6 @@ private fun RecordScopeDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                QuizRepository.activeBank()?.let { current ->
-                    RecordScopeOption(
-                        title = "当前题库 · ${current.name}",
-                        desc = "仅查看本题库",
-                        selected = selectedScopeKey == RECORD_SCOPE_BANK_PREFIX + current.id,
-                        onClick = { onSelect(RECORD_SCOPE_BANK_PREFIX + current.id) }
-                    )
-                }
                 RecordScopeOption(
                     title = "当前练习范围",
                     desc = QuizRepository.currentPracticeScopeSummary(),

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -63,9 +64,9 @@ fun HomeScreen(
     onOpenFavorites: () -> Unit,
     onOpenRecords: () -> Unit
 ) {
-    val activeBank = QuizRepository.activeBank()
+    var picking by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (picking) PracticeScopePicker { picking = false }
     val bankCount = QuizRepository.banks.size
-    val practiceScopeTitle = if (QuizRepository.isGroupPracticeScope()) "当前练习范围" else "当前题库"
     val practiceScopeName = QuizRepository.currentPracticeScopeLabel()
     val practiceScopeSummary = QuizRepository.currentPracticeScopeSummary()
     val todayPracticeCount = QuizRepository.studyRecords
@@ -127,13 +128,13 @@ fun HomeScreen(
             Spacer(Modifier.height(homeSectionGap))
 
             TodayStatusCard(
-                scopeTitle = practiceScopeTitle,
+                onChoose = { if (bankCount == 0) onGoImport() else picking = true },
                 scopeName = practiceScopeName,
                 scopeSummary = practiceScopeSummary,
                 todayPracticeCount = todayPracticeCount,
                 pendingReviewTitle = pendingReviewTitle,
                 pendingReviewCount = pendingReviewCount,
-                examButtonText = if (QuizRepository.isGroupPracticeScope()) "当前题库考试" else "模拟考试",
+                examButtonText = "模拟考试",
                 onGoPractice = onGoPractice,
                 onGoExam = onGoExam
             )
@@ -171,7 +172,7 @@ fun HomeScreen(
 
 @Composable
 private fun TodayStatusCard(
-    scopeTitle: String,
+    onChoose: () -> Unit,
     scopeName: String,
     scopeSummary: String,
     todayPracticeCount: Int,
@@ -181,7 +182,6 @@ private fun TodayStatusCard(
     onGoPractice: () -> Unit,
     onGoExam: () -> Unit
 ) {
-    val currentBankHeight = 60.dp
     val metricCardHeight = 56.dp
     val actionButtonHeight = 46.dp
 
@@ -194,13 +194,19 @@ private fun TodayStatusCard(
             overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(8.dp))
-        MiniStatusCard(
-            title = scopeTitle,
-            value = "$scopeName · $scopeSummary",
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(currentBankHeight)
-        )
+        Surface(
+            modifier = Modifier.fillMaxWidth().shirohaNoRippleClickable(onClick = onChoose),
+            shape = RoundedCornerShape(22.dp), color = ShirohaColors.CardWhite62,
+            border = BorderStroke(ShirohaDimens.Hairline, ShirohaColors.LineSoft)
+        ) {
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("练习范围 · $scopeSummary", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text(scopeName, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(Icons.Rounded.ChevronRight, "更改练习范围", tint = MaterialTheme.colorScheme.primary)
+            }
+        }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             MiniStatusCard(

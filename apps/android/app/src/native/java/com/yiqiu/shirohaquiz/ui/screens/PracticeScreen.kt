@@ -155,19 +155,21 @@ fun PracticeScreen(
     onGoExam: () -> Unit = {},
     onOpenRecords: () -> Unit = {},
     onOpenQuickEdit: () -> Unit = {},
+    temporaryBankId: String? = null,
     chapterSelection: ChapterPracticeScope? = null,
     onChapterSelectionChange: (ChapterPracticeScope?) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val scopedBank = QuizRepository.currentPracticeScopeBanks().singleOrNull()
-    val chapterBank = scopedBank?.takeUnless { QuizRepository.isGroupPracticeScope() }
+    val temporaryBank = QuizRepository.banks.firstOrNull { it.id == temporaryBankId }
+    val scopedBank = temporaryBank ?: QuizRepository.currentPracticeScopeBanks().singleOrNull()
+    val chapterBank = scopedBank?.takeUnless { temporaryBank == null && QuizRepository.isGroupPracticeScope() }
         ?.takeIf { it.chapters.isNotEmpty() || chapterSelection?.bankId == it.id }
     val chapter = chapterSelection?.takeIf { chapterBank?.id == it.bankId }
     val chapterTitle = chapter?.let { scope -> scopedBank?.let(scope::titleIn) ?: "章节已移除" }
-    val settingsScopeKey = QuizRepository.currentPracticeScopeKey()
+    val settingsScopeKey = temporaryBank?.let { "BANK:${it.id}" } ?: QuizRepository.currentPracticeScopeKey()
     val practiceScopeKey = chapter?.progressKey ?: settingsScopeKey
     var showChapterPicker by rememberSaveable(chapterBank?.id) { mutableStateOf(false) }
-    val practiceScopeLabel = QuizRepository.currentPracticeScopeLabel()
+    val practiceScopeLabel = temporaryBank?.name ?: QuizRepository.currentPracticeScopeLabel()
     val practiceSourceLabel = listOfNotNull(practiceScopeLabel, chapterTitle).joinToString(" · ")
     val autoNextScope = rememberCoroutineScope()
     val singleQuestionAiSessions = remember(QuizRepository.practiceOptionShuffleSeed) {
@@ -182,10 +184,10 @@ fun PracticeScreen(
     val isReciteMode = QuizRepository.practiceSessionReciteMode
     val slashedVersion = QuizRepository.slashedQuestions.joinToString("|") { "${it.bankId}:${it.questionKey}" }
     val sources = remember(practiceScopeKey, QuizRepository.banks.toList(), slashedVersion) {
-        chapter?.let(QuizRepository::chapterPracticeSources) ?: QuizRepository.activePracticePoolSources()
+        chapter?.let(QuizRepository::chapterPracticeSources) ?: QuizRepository.activePracticePoolSources(temporaryBank)
     }
     val practiceCandidateQuestions = remember(sources) { sources.map { it.question } }
-    val practiceScopeSummary = QuizRepository.currentPracticeScopeSummary()
+    val practiceScopeSummary = if (temporaryBank != null) "单独练习 · ${sources.size} 题" else QuizRepository.currentPracticeScopeSummary()
     val availableCounts = remember(practiceCandidateQuestions) {
         QuizRepository.questionTypeCounts(practiceCandidateQuestions)
     }
@@ -265,7 +267,7 @@ fun PracticeScreen(
         setupReciteMode
     ) {
         QuizRepository.sequentialPracticeProgressIndex(
-            bank = null,
+            bank = temporaryBank,
             allowedTypes = effectiveSelectedTypes,
             reciteMode = setupReciteMode,
             chapter = chapter
@@ -286,7 +288,7 @@ fun PracticeScreen(
             allowedTypes = effectiveSelectedTypes,
             startMode = sequentialStartMode,
             customStartNumber = sequentialCustomStartNumber,
-            bank = null,
+            bank = temporaryBank,
             reciteMode = setupReciteMode,
             chapter = chapter
         )
@@ -321,6 +323,7 @@ fun PracticeScreen(
                     practiceMode = if (setupReciteMode) QuizRepository.PRACTICE_MODE_INSTANT else selectedPracticeMode,
                     batchGroupSize = selectedBatchGroupSize.coerceIn(1, count),
                     reciteMode = setupReciteMode,
+                    bank = temporaryBank,
                     chapter = chapter,
                     sourceLabel = practiceSourceLabel
                 )
@@ -343,6 +346,7 @@ fun PracticeScreen(
                     practiceMode = if (QuizRepository.practiceReciteModeEnabled) QuizRepository.PRACTICE_MODE_INSTANT else selectedPracticeMode,
                     batchGroupSize = selectedBatchGroupSize.coerceIn(1, count),
                     reciteMode = setupReciteMode,
+                    bank = temporaryBank,
                     chapter = chapter,
                     sourceLabel = practiceSourceLabel
                 )
@@ -352,7 +356,7 @@ fun PracticeScreen(
                     allowedTypes = safeTypes,
                     sourceLabel = practiceSourceLabel,
                     sourceItems = QuizRepository.filterProgress(eligible),
-                    sessionScopeType = QuizRepository.practiceScopeType,
+                    sessionScopeType = if (temporaryBank != null) QuizRepository.PRACTICE_SCOPE_BANK else QuizRepository.practiceScopeType,
                     sessionScopeName = chapterTitle?.let { practiceSourceLabel },
                     randomize = true,
                     practiceMode = if (QuizRepository.practiceReciteModeEnabled) QuizRepository.PRACTICE_MODE_INSTANT else selectedPracticeMode,

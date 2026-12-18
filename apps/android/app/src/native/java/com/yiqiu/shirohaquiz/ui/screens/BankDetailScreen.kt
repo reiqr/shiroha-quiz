@@ -64,7 +64,7 @@ import com.yiqiu.shirohaquiz.ui.util.bankDisplayPath
 fun BankDetailScreen(
     bankId: String?,
     onBack: () -> Unit,
-    onGoPractice: () -> Unit,
+    onGoPractice: (String) -> Unit,
     onGoExam: () -> Unit,
     onOpenReview: () -> Unit,
     onPracticeChapter: (ChapterPracticeScope) -> Unit,
@@ -76,7 +76,6 @@ fun BankDetailScreen(
     } else {
         QuizRepository.banks.firstOrNull { it.id == bankId }
     }
-    val isActive = bank?.id == QuizRepository.activeBank()?.id
     var showSlashedList by remember(bank?.id) { mutableStateOf(false) }
     var showChapters by remember(bank?.id) { mutableStateOf(false) }
     var showDeleteBankConfirm by remember(bank?.id) { mutableStateOf(false) }
@@ -87,9 +86,7 @@ fun BankDetailScreen(
         BankChapterScreen(
             bank = bank,
             onBack = { showChapters = false },
-            onPractice = { scope ->
-                if (QuizRepository.setPracticeBankScope(context, bank.id)) onPracticeChapter(scope)
-            }
+            onPractice = onPracticeChapter
         )
         return
     }
@@ -163,17 +160,6 @@ fun BankDetailScreen(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
                 )
-                ActionPillButton(
-                    icon = Icons.Rounded.Done,
-                    text = if (isActive) "当前题库" else "设为当前",
-                    primary = true,
-                    modifier = Modifier.height(44.dp),
-                    onClick = {
-                        if (!isActive) {
-                            QuizRepository.setActiveBank(context, bank.id)
-                        }
-                    }
-                )
             }
             Spacer(Modifier.height(12.dp))
             Row(
@@ -183,7 +169,6 @@ fun BankDetailScreen(
             ) {
                 StatusChip("${bank.questions.size} 题", selected = true)
                 StatusChip(bank.groupName.ifBlank { DEFAULT_BANK_GROUP_NAME }, selected = false)
-                StatusChip(if (isActive) "活动题库" else "可切换题库", selected = isActive)
                 Spacer(Modifier.weight(1f))
                 SlashedBankChip(
                     count = QuizRepository.slashedQuestionCount(bank.id),
@@ -203,17 +188,17 @@ fun BankDetailScreen(
             ) {
                 ActionPillButton(
                     icon = Icons.Rounded.PlayArrow,
-                    text = "进入练习",
-                    primary = false,
+                    text = "单独练习",
+                    primary = true,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
                     fillWidthContent = true,
-                    onClick = onGoPractice
+                    onClick = { onGoPractice(bank.id) }
                 )
                 ActionPillButton(
                     icon = Icons.Rounded.Timer,
-                    text = "进入考试",
+                    text = "模拟考试",
                     primary = false,
                     modifier = Modifier
                         .weight(1f)
@@ -324,7 +309,7 @@ private fun SlashedQuestionListCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "当前题库斩题本",
+                    text = "本库斩题本",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold
                 )

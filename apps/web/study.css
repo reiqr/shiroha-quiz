@@ -168,3 +168,77 @@ html body .view :is(.page-art-strip,.import-stage-art,.hero-visual-card,.favorit
 html[data-study-mode=dark] body #settings .card .ghost {background:var(--bg)!important;color:var(--ink)!important}
 
 #dashboard .dashboard-home-hero .dashboard-character-card .hero-mascot-main {opacity:1!important;filter:none!important}
+
+/* Desktop bank browser and practice selection */
+.side #save-all-btn {width:100%;margin:12px 0 46px;padding:10px 12px;font-size:14px}
+body .scope-link.ghost {
+  display:flex;align-items:center;gap:12px;max-width:100%;min-width:0;
+  padding:12px 16px;border-radius:16px;background:var(--blue2);color:var(--ink);
+  border:1px solid var(--line);text-align:left;margin:12px 0
+}
+.scope-link span,.scope-link small {white-space:nowrap;font-size:14px}
+.scope-link span:last-child,.library-row span {color:var(--blue);margin-left:auto}
+.scope-link strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px}
+#banks.view.active {display:block!important}
+#banks .bank-overview,#banks .bank-workspace {display:grid;gap:18px;align-items:start;grid-template-columns:minmax(330px,35%) minmax(0,1fr)}
+#banks .bank-overview {align-items:center;margin-bottom:16px;grid-template-columns:minmax(245px,35%) minmax(0,1fr);background:var(--card);border-radius:22px;padding:0 20px;border:1px solid var(--line)}
+#banks .bank-overview .page-art-strip {margin:0;padding:0!important;box-shadow:none!important;border:0!important;background:transparent!important}
+#banks .bank-overview .page-art-strip b {font-size:20px!important}
+#banks .bank-overview .page-art-strip img {height:86px!important;object-fit:contain}
+#banks .bank-overview>* {min-width:0}
+#banks .scope-link {width:100%}
+#banks .bank-workspace>.card {margin:0;min-width:0;padding:20px}
+#banks [hidden] {display:none!important}
+#banks .section-head {display:flex;align-items:center;justify-content:space-between;gap:12px}
+#banks .section-head h2 {margin:0;overflow-wrap:anywhere;font-size:20px}
+#banks .section-head button {flex:none}
+.bank-tools {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
+#banks .bank-tools input,#range-dialog .bank-tools input,#banks #merge-bank-select {flex:1;min-width:90px;width:auto;height:42px;margin:0}
+#banks .bank-tools select {width:auto;max-width:100%;margin:0}
+#banks .bank-tools input::placeholder,#range-dialog input::placeholder {color:var(--muted);opacity:1}
+#banks .bank-workspace:has(.bank-detail[hidden]) {grid-template-columns:1fr}
+#banks .bank-tools button,#banks .bank-library button {padding:9px 12px;font-size:14px}
+#banks #bank-list {display:block;max-height:60vh;overflow:auto;background:none;padding:0;border:none}
+.library-group+.library-group {margin-top:12px;border-top:1px solid var(--line)}
+.library-group>div {display:flex;align-items:center;justify-content:space-between;gap:6px}
+#banks .library-group button.ghost,#range-dialog .range-groups button {
+  background:transparent;border:0;box-shadow:none;color:var(--ink);text-align:left;
+  overflow-wrap:anywhere;white-space:normal;font-weight:600;border-radius:12px
+}
+#banks .library-group [data-practice-group-v8916] {flex:none;color:var(--blue);font-size:13px}
+#banks .library-row button {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;flex:1;padding:12px 16px}
+#banks .library-row b {grid-column:1/-1}
+.library-row small,.library-row span {font-size:13px;font-weight:500}
+.library-row input {width:18px;height:18px;accent-color:var(--blue)}
+#banks .library-row.viewing button,#range-dialog .range-groups [aria-pressed=true] {background:var(--blue2)!important;box-shadow:inset 3px 0 var(--blue)}
+#banks .library-row button:hover,#range-dialog .range-groups button:hover,#range-dialog label:hover {background:var(--bg)}
+#bank-organize {padding:12px 0;border-block:1px solid var(--line)}
+#bank-organize summary {cursor:pointer;font-weight:600}
+#bank-organize .form-grid {grid-template-columns:repeat(2,minmax(0,1fr));margin-block:12px}
+#banks .table-wrap {overflow:auto;max-height:55vh}
+#banks #bank-preview {min-width:0;width:100%}
+#bank-preview td {overflow-wrap:anywhere}
+#bank-preview td:nth-child(2),#bank-preview td:last-child {white-space:nowrap}
+#bank-preview th {white-space:nowrap;position:sticky;top:0;background:var(--card)}
+#bank-preview td:nth-child(3) {width:48%}
+select[data-study-range] {max-width:min(440px,50vw)}
+#range-dialog {width:min(780px,90vw);border-radius:24px;background:var(--card);color:var(--ink)}
+#range-dialog h2 {margin:0}
+#range-dialog .range-body {display:grid;grid-template-columns:30% 1fr;height:min(430px,48vh);border-block:1px solid var(--line)}
+#range-dialog .range-body>div {overflow:auto;padding:10px 8px}
+#range-dialog .range-groups {border-right:1px solid var(--line)}
+#range-dialog .range-groups button,#range-dialog .range-options label {display:flex;align-items:center;gap:10px;width:100%;padding:12px;border-radius:12px;cursor:pointer}
+#range-dialog .range-options label:first-child {font-weight:700}
+#range-dialog .range-options input {flex:none;margin:0}
+#range-dialog .range-body span {overflow-wrap:anywhere}
+#range-dialog .range-options label {color:var(--ink)!important}
+#range-dialog .range-options input:checked + span {font-weight:650}
+#range-dialog small {margin-left:auto;white-space:nowrap;font-size:13px}
+#range-dialog footer {margin:0;padding:18px 0 0}
+@media (max-width:1290px) {
+  #banks .bank-workspace {grid-template-columns:minmax(286px,35%) minmax(0,1fr);gap:14px}
+  #banks .bank-workspace>.card {padding:16px}
+  #banks .bank-tools button,#banks .bank-library button {padding:9px;font-size:13px}
+  #banks #bank-preview :is(td,th) {padding:10px 6px}
+  #banks .bank-tools {gap:6px}
+}

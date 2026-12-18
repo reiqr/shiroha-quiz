@@ -31,6 +31,24 @@ class StudyProgressTest {
         quiz.selectBanks(listOf("a", "b"))
     }
 
+    @Test fun temporaryPracticeAndScopeChangesKeepTheirOwnSources() {
+        seed()
+        val bank = quiz.banks.last()
+        val types = setOf(QuestionType.SINGLE)
+        assertTrue(quiz.startSequentialPracticeSession(1, types, bank = bank, sourceLabel = bank.name))
+        assertEquals("c", quiz.currentPracticeSourceBank()?.id)
+        assertEquals(listOf("a", "b"), quiz.currentPracticeScopeBanks().map { it.id })
+        quiz.selectBanks(emptyList())
+        assertEquals(2, quiz.currentPracticeScopeBanks().size)
+        quiz.selectBanks(listOf("b"))
+        assertEquals("BANK:b", quiz.currentPracticeScopeKey())
+        assertEquals("c", quiz.currentPracticeSourceBank()?.id)
+        assertEquals("b", quiz.activePracticePoolSources().single().bankId)
+        assertTrue(quiz.startRandomPracticeRangeSession(1..1, types, bank = bank, sourceLabel = bank.name))
+        assertEquals("c", quiz.currentPracticeSourceBank()?.id)
+        assertEquals("BANK:b", quiz.currentPracticeScopeKey())
+    }
+
     @Test fun notesArePrivatePerBankAndSurviveRestartAndFullRestore() {
         seed()
         val context = org.robolectric.RuntimeEnvironment.getApplication()

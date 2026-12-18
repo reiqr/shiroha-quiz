@@ -4,7 +4,7 @@ const path=require('node:path');
 const vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'..','app.js'),'utf8');
 const test=source.replace(/\ninit\(\);\s*\n\}\)\(\);/,
-  'globalThis.api={state,normalizeBackupPayloadV23,buildBackupPayloadV23,hydrateStudyState,scopedRecords,studySummary,progressPool,focusStudy,timedDetail,reportRows,reportHits,repeatHits,hitAccuracy,sortQuestionEntries,medianTime,bandOf};})();');
+  'globalThis.api={state,practiceScopeV8916,filteredExamItemsV113,rangeBanks,normalizeBackupPayloadV23,buildBackupPayloadV23,hydrateStudyState,scopedRecords,studySummary,progressPool,focusStudy,timedDetail,reportRows,reportHits,repeatHits,hitAccuracy,sortQuestionEntries,medianTime,bandOf};})();');
 const filter={value:'new'};
 let clock=0;
 const context={console,window:{},document:{querySelector:s=>s==='#done-filter'?filter:null},
@@ -62,3 +62,14 @@ assert.equal(api.reportRows(attempts,{period:'7'},'练习','2026-12-09').length,
 assert.equal(api.reportRows(attempts,{period:'custom',from:'2026-12-02',to:'2026-12-02'},'考试').length,1);
 assert.equal(api.bandOf(30000),1);
 assert.equal(api.bandOf(30001),2);
+
+api.state.banks=banks;
+api.state.activeBankId='c';
+api.state.settings.practiceScope={type:'multi',value:['a','b']};
+context.document.querySelector=s=>s==='#range-records'?{value:'bank:c'}:null;
+assert.deepEqual(Array.from(api.rangeBanks('records'),b=>b.id),['c']);
+assert.deepEqual(Array.from(api.filteredExamItemsV113('all','sequence',2),i=>i.bankId),['a','b']);
+api.state.settings.practiceScope={type:'multi',value:['a','removed']};
+assert.equal(api.practiceScopeV8916().type,'bank');
+assert.equal(api.practiceScopeV8916().value,'a');
+assert.equal(api.state.activeBankId,'c');

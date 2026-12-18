@@ -62,10 +62,12 @@ import com.yiqiu.shirohaquiz.ui.util.bankDisplayPath
 fun BankListScreen(
     onBack: () -> Unit,
     onOpenQuestionSearch: () -> Unit,
+    onPracticeBank: (String) -> Unit,
     onOpenBankDetail: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val activeBank = QuizRepository.activeBank()
+    var picking by rememberSaveable { mutableStateOf(false) }
+    if (picking) PracticeScopePicker { picking = false }
     val practiceScopeType = QuizRepository.practiceScopeType
     val practiceScopeValue = QuizRepository.practiceScopeValue
     var editTarget by remember { mutableStateOf<QuizBank?>(null) }
@@ -74,10 +76,7 @@ fun BankListScreen(
     var moveGroupText by remember { mutableStateOf(DEFAULT_BANK_GROUP_NAME) }
     var deleteTarget by remember { mutableStateOf<QuizBank?>(null) }
     var expandedGroups by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
-    val chosen = QuizRepository.currentPracticeScopeBanks().map { it.id }
-    var draft by rememberSaveable(chosen, practiceScopeType) { mutableStateOf<List<String>?>(null) }
-    val checked = (draft ?: chosen).toSet()
-    val count = QuizRepository.banks.filter { it.id in checked }.sumOf { it.questions.size }
+    val checked = QuizRepository.currentPracticeScopeBanks().map { it.id }.toSet()
     var samples by remember { mutableStateOf(false) }
     if (samples) AlertDialog(
         onDismissRequest = { samples = false },
@@ -86,9 +85,6 @@ fun BankListScreen(
         confirmButton = { TextButton(onClick = { QuizRepository.loadTrialBanks(true); samples = false }) { Text("附带模拟记录") } },
         dismissButton = { TextButton(onClick = { QuizRepository.loadTrialBanks(false); samples = false }) { Text("仅载入题库") } }
     )
-    fun toggle(ids: List<String>) {
-        draft = (if (checked.containsAll(ids)) checked - ids.toSet() else checked + ids).toList()
-    }
     var sampleLoadFailed by remember { mutableStateOf(false) }
 
     if (editTarget != null) {
@@ -181,16 +177,6 @@ fun BankListScreen(
         .sortedBy { entry -> if (entry.key == DEFAULT_BANK_GROUP_NAME) "" else entry.key }
 
     Column(Modifier.fillMaxWidth()) {
-        if (draft != null) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${checked.size} 库 · $count 题", Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
-                androidx.compose.material3.TextButton(onClick = { draft = null }) { Text("取消") }
-                androidx.compose.material3.Button(onClick = { QuizRepository.selectBanks(checked); draft = null }) {
-                    Text(if (checked.isEmpty()) "恢复当前题库" else "应用范围")
-                }
-            }
-        }
-
         Column(
             modifier = Modifier
                 .verticalScroll(rememberScrollState())
@@ -225,26 +211,18 @@ fun BankListScreen(
                 if (sampleLoadFailed) NoticeCard("未能保存章节练习示例。", warning = true)
             }
 
-            GlassCard(contentPadding = 16.dp) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "当前题库：${activeBank?.name ?: "未选择"}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = if (draft != null) (if (checked.isEmpty()) "应用后恢复当前题库" else "待应用：${checked.size} 库 · $count 题") else "练习范围：${QuizRepository.currentPracticeScopeLabel()} · ${QuizRepository.currentPracticeScopeSummary()}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    androidx.compose.material3.TextButton(onClick = { draft = QuizRepository.banks.map { it.id } }) { Text("全选") }
-                    androidx.compose.material3.TextButton(onClick = { draft = emptyList() }) { Text("清除多选") }
-                    androidx.compose.material3.TextButton(onClick = {
-                        expandedGroups = if (expandedGroups.isEmpty()) groupedBanks.map { it.key } else emptyList()
-                    }) { Text(if (expandedGroups.isEmpty()) "展开全部" else "收起全部") }
+            if (checked.isNotEmpty()) GlassCard(
+                modifier = Modifier.shirohaNoRippleClickable { picking = true }, contentPadding = 16.dp
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("练习范围 · ${QuizRepository.currentPracticeScopeSummary()}",
+                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        Text(QuizRepository.currentPracticeScopeLabel(), style = MaterialTheme.typography.titleMedium,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text("更改", color = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.primary)
                 }
             }
 
@@ -328,42 +306,31 @@ fun BankListScreen(
                                 )
                             }
                         }
-                        androidx.compose.material3.TriStateCheckbox(
-                            state = when (picked) {
-                                0 -> androidx.compose.ui.state.ToggleableState.Off
-                                ids.size -> androidx.compose.ui.state.ToggleableState.On
-                                else -> androidx.compose.ui.state.ToggleableState.Indeterminate
-                            }, onClick = { toggle(ids) }
-                        )
-                        if (draft == null) {
-                            var menu by remember(groupName) { mutableStateOf(false) }
-                            Box {
-                                androidx.compose.material3.IconButton(onClick = { menu = true }) {
-                                    Icon(Icons.Rounded.MoreVert, "分组操作")
-                                }
-                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                    val current = practiceScopeType == QuizRepository.PRACTICE_SCOPE_GROUP && practiceScopeValue == groupName
-                                    DropdownMenuItem(text = { Text(if (current) "当前练习组" else "练整组") },
-                                        enabled = !current, onClick = {
-                                            menu = false
-                                            QuizRepository.setPracticeGroupScope(context, groupName)
-                                        })
-                                }
+                        var menu by remember(groupName) { mutableStateOf(false) }
+                        Box {
+                            androidx.compose.material3.IconButton(onClick = { menu = true }) {
+                                Icon(Icons.Rounded.MoreVert, "分组操作")
+                            }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                val current = practiceScopeType == QuizRepository.PRACTICE_SCOPE_GROUP && practiceScopeValue == groupName
+                                DropdownMenuItem(text = { Text(if (current) "当前练习组" else "设为练习范围") },
+                                    enabled = !current, onClick = {
+                                        menu = false
+                                        QuizRepository.setPracticeGroupScope(context, groupName)
+                                    })
                             }
                         }
                     }
 
                     if (isExpanded) {
                         Spacer(Modifier.height(12.dp))
-                        banksInGroup.forEach { bank ->
+                        banksInGroup.forEachIndexed { index, bank ->
+                            if (index > 0) androidx.compose.material3.HorizontalDivider(color = ShirohaColors.LineSoft)
                             BankCard(
                                 bank = bank,
-                                selecting = draft != null,
-                                isActive = bank.id == activeBank?.id,
                                 isPracticeScope = bank.id in checked,
-                                onToggle = { toggle(listOf(bank.id)) },
                                 onOpenBankDetail = onOpenBankDetail,
-                                onSetActive = { QuizRepository.setActiveBank(context, bank.id) },
+                                onPractice = { onPracticeBank(bank.id) },
                                 onEdit = {
                                     editTarget = bank
                                     editNameText = bank.name
@@ -378,7 +345,6 @@ fun BankListScreen(
                                     }
                                 }
                             )
-                            Spacer(Modifier.height(12.dp))
                         }
                     }
                 }
@@ -396,7 +362,7 @@ fun BankListScreen(
                     onClick = onBack
                 )
             }
-            if (BuildConfig.DEBUG && BuildConfig.APPLICATION_ID.endsWith(".trial") && draft == null) {
+            if (BuildConfig.DEBUG && BuildConfig.APPLICATION_ID.endsWith(".trial")) {
                 TextButton(onClick = { samples = true }) { Text("载入示例题库 · 4 库 80 题") }
             }
             Spacer(Modifier.height(ShirohaSpacing.Xl))
@@ -407,36 +373,32 @@ fun BankListScreen(
 @Composable
 private fun BankCard(
     bank: QuizBank,
-    selecting: Boolean,
-    isActive: Boolean,
     isPracticeScope: Boolean,
-    onToggle: () -> Unit,
     onOpenBankDetail: (String) -> Unit,
-    onSetActive: () -> Unit,
+    onPractice: () -> Unit,
     onEdit: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit
 ) {
     var moreMenuExpanded by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().shirohaNoRippleClickable { if (selecting) onToggle() else onOpenBankDetail(bank.id) }
+        Modifier.fillMaxWidth().shirohaNoRippleClickable { onOpenBankDetail(bank.id) }
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
             Text(bank.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("${bank.questions.size} 题" + if (isActive) "  ·  当前题库" else "",
+            Text("${bank.questions.size} 题" + if (isPracticeScope) "  ·  已选入练习范围" else "",
                 style = MaterialTheme.typography.bodySmall,
-                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                color = if (isPracticeScope) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        androidx.compose.material3.Checkbox(checked = isPracticeScope, onCheckedChange = { onToggle() })
-        if (!selecting) Box {
+        Box {
             androidx.compose.material3.IconButton(onClick = { moreMenuExpanded = true }) {
                 Icon(Icons.Rounded.MoreVert, "更多操作")
             }
             DropdownMenu(expanded = moreMenuExpanded, onDismissRequest = { moreMenuExpanded = false }) {
                 DropdownMenuItem(text = { Text("题库详情") }, onClick = { moreMenuExpanded = false; onOpenBankDetail(bank.id) })
-                DropdownMenuItem(text = { Text("设为当前并单独练习") }, onClick = { moreMenuExpanded = false; onSetActive() })
+                DropdownMenuItem(text = { Text("单独练习") }, onClick = { moreMenuExpanded = false; onPractice() })
                 DropdownMenuItem(text = { Text("编辑名称") }, onClick = { moreMenuExpanded = false; onEdit() })
                 DropdownMenuItem(text = { Text("移动到分组") }, onClick = { moreMenuExpanded = false; onMove() })
                 DropdownMenuItem(text = { Text("删除题库", color = MaterialTheme.colorScheme.error) },

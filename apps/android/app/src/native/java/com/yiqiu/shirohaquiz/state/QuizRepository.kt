@@ -1243,9 +1243,11 @@ object QuizRepository {
 
     fun selectBanks(ids: Collection<String>) {
         val selected = banks.map { it.id }.filter { it in ids }
-        if (selected.isEmpty()) fallbackPracticeScopeToActiveBank()
-        else if (selected.size == 1 && selected.first() == activeBankId) fallbackPracticeScopeToActiveBank()
-        else {
+        if (selected.isEmpty()) return
+        if (selected.size == 1) {
+            practiceScopeType = PRACTICE_SCOPE_BANK
+            practiceScopeValue = selected.single()
+        } else {
             practiceScopeType = MULTI
             practiceScopeValue = JSONArray(selected).toString()
         }
@@ -1264,18 +1266,21 @@ object QuizRepository {
 
     fun currentPracticeScopeLabel(): String {
         ensureValidPracticeScope()
-        if (practiceScopeType == MULTI) return "已选 ${selectedIds().size} 个题库"
+        if (practiceScopeType == MULTI) {
+            val selected = currentPracticeScopeBanks()
+            return selected.take(2).joinToString("、") { it.name } + if (selected.size > 2) "等" else ""
+        }
         return if (practiceScopeType == PRACTICE_SCOPE_GROUP) {
             normalizeBankGroupName(practiceScopeValue)
         } else {
-            currentPracticeScopeBank()?.name ?: "当前题库"
+            currentPracticeScopeBank()?.name ?: "暂无题库"
         }
     }
 
     fun currentPracticeScopeSummary(): String {
         val scopeBanks = currentPracticeScopeBanks()
         val total = scopeBanks.sumOf { bank -> bank.questions.count { !isQuestionSlashed(bank.id, it) } }
-        return if (practiceScopeType == PRACTICE_SCOPE_GROUP) {
+        return if (isGroupPracticeScope()) {
             "${scopeBanks.size} 个题库 · $total 题"
         } else {
             "$total 题"
@@ -1344,8 +1349,8 @@ object QuizRepository {
     }
 
     fun chapterPracticeSources(scope: ChapterPracticeScope): List<PracticeQuestionSource> {
-        val bank = currentPracticeScopeBanks().singleOrNull() ?: return emptyList()
-        if (isGroupPracticeScope() || scope.titleIn(bank) == null) return emptyList()
+        val bank = banks.firstOrNull { it.id == scope.bankId } ?: return emptyList()
+        if (scope.titleIn(bank) == null) return emptyList()
         return activePracticePoolSources(bank).filter { it.question.chapterId in scope.chapterIds }
     }
 
@@ -1406,10 +1411,11 @@ object QuizRepository {
         batchGroupSize: Int = preferredPracticeBatchGroupSize(),
         chapter: ChapterPracticeScope? = null,
         sourceLabel: String = currentPracticeScopeLabel(),
-        reciteMode: Boolean = practiceReciteModeEnabled
+        reciteMode: Boolean = practiceReciteModeEnabled,
+        bank: QuizBank? = null
     ): Boolean {
         // Match the 1-based order used by sequential practice after scope and type filtering.
-        val source = sequentialPracticeSource(null, allowedTypes, chapter)
+        val source = sequentialPracticeSource(bank, allowedTypes, chapter)
         if (range.isEmpty() || range.first < 1 || range.last > source.size) return false
         val candidates = source.subList(range.first - 1, range.last)
         return startPracticeSession(
@@ -1420,7 +1426,7 @@ object QuizRepository {
             randomize = true,
             practiceMode = practiceMode,
             batchGroupSize = batchGroupSize.coerceIn(1, candidates.size),
-            sessionScopeType = practiceScopeType,
+            sessionScopeType = if (bank != null || chapter != null) PRACTICE_SCOPE_BANK else practiceScopeType,
             sessionScopeName = sourceLabel,
             reciteMode = reciteMode
         )
@@ -1435,11 +1441,12 @@ object QuizRepository {
         batchGroupSize: Int = preferredPracticeBatchGroupSize(),
         chapter: ChapterPracticeScope? = null,
         sourceLabel: String = currentPracticeScopeLabel(),
-        reciteMode: Boolean = practiceReciteModeEnabled
+        reciteMode: Boolean = practiceReciteModeEnabled,
+        bank: QuizBank? = null
     ): Boolean {
-        val source = sequentialPracticeSource(null, allowedTypes, chapter)
+        val source = sequentialPracticeSource(bank, allowedTypes, chapter)
         if (source.isEmpty()) return false
-        val progressKey = chapter?.progressKey ?: sequentialProgressKey(null)
+        val progressKey = chapter?.progressKey ?: sequentialProgressKey(bank)
         val useReciteProgress = reciteMode
         val startIndex = resolveSequentialPracticeStartIndex(
             progressKey = progressKey,
@@ -1459,7 +1466,7 @@ object QuizRepository {
             randomize = false,
             practiceMode = practiceMode,
             batchGroupSize = batchGroupSize.coerceIn(1, selectedSources.size),
-            sessionScopeType = practiceScopeType,
+            sessionScopeType = if (bank != null || chapter != null) PRACTICE_SCOPE_BANK else practiceScopeType,
             sessionScopeName = sourceLabel,
             reciteMode = reciteMode
         )
@@ -5848,7 +5855,10 @@ object QuizRepository {
             val ids = runCatching { selectedIds() }.getOrNull().orEmpty()
             val valid = banks.map { it.id }.filter { it in ids }
             if (valid.isEmpty()) fallbackPracticeScopeToActiveBank()
-            else practiceScopeValue = JSONArray(valid).toString()
+            else if (valid.size == 1) {
+                practiceScopeType = PRACTICE_SCOPE_BANK
+                practiceScopeValue = valid.single()
+            } else practiceScopeValue = JSONArray(valid).toString()
             return
         }
         if (practiceScopeType == PRACTICE_SCOPE_GROUP) {

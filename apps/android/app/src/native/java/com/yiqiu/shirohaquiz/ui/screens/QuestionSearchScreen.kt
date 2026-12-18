@@ -60,7 +60,7 @@ import com.yiqiu.shirohaquiz.ui.theme.ShirohaRadius
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaSpacing
 import com.yiqiu.shirohaquiz.ui.util.bankDisplayPath
 
-private const val SCOPE_ACTIVE = "active"
+private const val SCOPE_PRACTICE = "practice"
 private const val SCOPE_ALL = "all"
 private const val SCOPE_BANK_PREFIX = "bank:"
 
@@ -70,19 +70,19 @@ fun QuestionSearchScreen(
     onOpenBankDetail: (String) -> Unit
 ) {
     val banks = QuizRepository.banks
-    val activeBank = QuizRepository.activeBank()
+    val practiceBanks = QuizRepository.currentPracticeScopeBanks()
     var query by rememberSaveable { mutableStateOf("") }
     var selectedScopeKey by rememberSaveable {
-        mutableStateOf(if (activeBank != null) SCOPE_ACTIVE else SCOPE_ALL)
+        mutableStateOf(SCOPE_PRACTICE)
     }
     var showScopeDialog by remember { mutableStateOf(false) }
     var expandedResultKeys by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
 
-    val scope = selectedScopeKey.toSearchScope(activeBank?.id)
-    val scopeLabel = selectedScopeKey.scopeLabel(banks, activeBank)
+    val scope = selectedScopeKey.toSearchScope()
+    val scopeLabel = selectedScopeKey.scopeLabel(banks)
     val results = QuestionSearchEngine.search(
-        banks = banks,
-        activeBankId = activeBank?.id,
+        banks = if (selectedScopeKey == SCOPE_PRACTICE) practiceBanks else banks,
+        activeBankId = null,
         query = query,
         scope = scope
     )
@@ -90,7 +90,6 @@ fun QuestionSearchScreen(
     if (showScopeDialog) {
         SearchScopeDialog(
             banks = banks,
-            activeBank = activeBank,
             selectedScopeKey = selectedScopeKey,
             onSelect = { key ->
                 selectedScopeKey = key
@@ -150,7 +149,7 @@ fun QuestionSearchScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "可切换当前题库、全部题库或指定题库",
+                            text = "可切换练习范围、全部题库或指定题库",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -224,7 +223,6 @@ fun QuestionSearchScreen(
 @Composable
 private fun SearchScopeDialog(
     banks: List<QuizBank>,
-    activeBank: QuizBank?,
     selectedScopeKey: String,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit
@@ -244,14 +242,12 @@ private fun SearchScopeDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                activeBank?.let { bank ->
-                    SearchScopeOption(
-                        title = "当前题库：${bank.name}",
-                        desc = bankDisplayPath(bank),
-                        selected = selectedScopeKey == SCOPE_ACTIVE,
-                        onClick = { onSelect(SCOPE_ACTIVE) }
-                    )
-                }
+                SearchScopeOption(
+                    title = "练习范围",
+                    desc = QuizRepository.currentPracticeScopeSummary(),
+                    selected = selectedScopeKey == SCOPE_PRACTICE,
+                    onClick = { onSelect(SCOPE_PRACTICE) }
+                )
                 SearchScopeOption(
                     title = "全部题库",
                     desc = "搜索所有分组和题库",
@@ -499,18 +495,17 @@ private fun SearchInfoBlock(label: String, text: String) {
     )
 }
 
-private fun String.toSearchScope(activeBankId: String?): QuestionSearchScope {
+private fun String.toSearchScope(): QuestionSearchScope {
     return when {
-        this == SCOPE_ACTIVE && activeBankId != null -> QuestionSearchScope.ActiveBank
         this == SCOPE_ALL -> QuestionSearchScope.AllBanks
         startsWith(SCOPE_BANK_PREFIX) -> QuestionSearchScope.Bank(removePrefix(SCOPE_BANK_PREFIX))
         else -> QuestionSearchScope.AllBanks
     }
 }
 
-private fun String.scopeLabel(banks: List<QuizBank>, activeBank: QuizBank?): String {
+private fun String.scopeLabel(banks: List<QuizBank>): String {
     return when {
-        this == SCOPE_ACTIVE && activeBank != null -> "当前题库：${activeBank.name}"
+        this == SCOPE_PRACTICE -> "练习范围 · ${QuizRepository.currentPracticeScopeLabel()}"
         this == SCOPE_ALL -> "全部题库"
         startsWith(SCOPE_BANK_PREFIX) -> {
             val bankId = removePrefix(SCOPE_BANK_PREFIX)

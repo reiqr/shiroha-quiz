@@ -54,26 +54,17 @@
       <button class="nav" data-view="records">记录</button>
       <button class="nav" data-view="ai-settings">AI 设置</button>
       <button class="nav" data-view="settings">设置/导出</button>
+      <button id="save-all-btn" class="ghost">保存数据</button>
     </aside>
 
     <main class="main">
-      <header class="topbar">
-        <div>
-          <p class="kicker">Shiroha Quiz</p>
-          <h1 id="page-title">首页</h1>
-        </div>
-        <div class="top-actions">
-          <select id="active-bank-select"></select>
-          <button id="save-all-btn" class="ghost">保存数据</button>
-        </div>
-      </header>
 
       <section id="dashboard" class="view active">
         <div class="hero-card dashboard-home-hero">
           <div class="dashboard-home-main">
             <p class="kicker home-edition">Shiroha Quiz</p>
             <h2>今天练什么？</h2>
-            <p class="dashboard-home-desc">继续刷题，或从导入一份新题库开始。</p><div id="home-practice-scope-v8916" class="practice-scope-summary-v8916 home-practice-scope-v8916"></div>
+            <p class="dashboard-home-desc">继续刷题，或从导入一份新题库开始。</p><div id="home-practice-scope-v8916"></div>
             <div class="dashboard-action-grid" aria-label="首页快捷入口">
               <button type="button" class="dashboard-action-card blue" onclick="var n=document.querySelector('.nav[data-view=&quot;practice&quot;]');if(n)n.click();">
                 <span class="home-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="m8 5 12 7-12 7z"/></svg></span><span>开始刷题</span><small>进入练习设置</small>
@@ -284,30 +275,42 @@ C. 判断题
       </section>
 
       <section id="banks" class="view">
-        <div class="card">
-          <div class="section-head"><div><p class="kicker">Banks</p><h2>题库列表</h2></div><button id="dedupe-btn" class="ghost">当前题库去重</button></div>
+        <div class="bank-overview">
           <div class="page-art-strip bank-art-strip">
-            <div><b>题库列表与批量管理</b><span>没有题库时可先导入或新建空题库；已有题库可在这里整理、复制、合并和批量导出。</span></div>
-            <img src="./media/empty_state_no_question_bank.webp?v=transparent2" alt="题库整理" />
+            <div><b>题库管理</b><span>选择题库查看详情，或更改练习范围。</span></div>
+            <img src="./media/empty_state_no_question_bank.webp?v=transparent2" alt="" />
           </div>
-          <div id="bank-practice-scope-v8916" class="bank-scope-status-v8916"></div>
-          <div class="form-grid">
-            <label>当前题库名称<input id="bank-rename-input" placeholder="输入新名称后点击重命名" /></label>
-            <label>合并来源题库<select id="merge-bank-select"></select></label>
-            <label>管理操作<select id="bank-sort-mode"><option value="created">按创建时间</option><option value="name">按名称</option><option value="count">按题量</option></select></label>
+          <div id="bank-practice-scope-v8916"></div>
+        </div>
+        <div class="bank-workspace">
+        <div class="card bank-library">
+          <div class="section-head"><h2>题库列表</h2><button id="new-empty-bank-btn" class="ghost">新建题库</button></div>
+          <div class="bank-tools">
+            <input type="search" id="bank-query" aria-label="搜索题库或分组" placeholder="搜索题库或分组">
+            <select id="bank-sort-mode" aria-label="题库排序"><option value="created">按创建时间</option><option value="name">按名称</option><option value="count">按题量</option></select>
           </div>
-          <div class="actions">
-            <button id="rename-bank-btn" class="primary">重命名当前题库</button>
-            <button id="duplicate-bank-btn" class="ghost">复制当前题库</button>
-            <button id="new-empty-bank-btn" class="ghost">新建空题库</button>
-            <button id="merge-bank-btn" class="ghost">把来源题库合并到当前题库</button>
-          </div>
-          <div class="study-row"><button id="pick-scope" class="primary">选择练习范围</button><button class="ghost" id="open-groups">展开全部</button><button class="ghost" id="close-groups">收起全部</button></div>
+          <div class="bank-tools"><button class="ghost" id="open-groups">展开全部</button><button class="ghost" id="close-groups">收起全部</button><button class="ghost" id="bulk-mode" aria-expanded="false">批量管理</button></div>
           <div id="bank-list" class="bank-list"></div>
         </div>
-        <div class="card">
-          <h2>当前题库预览</h2>
+        <div class="card bank-detail">
+          <div class="section-head"><h2 id="preview-title">题库预览</h2><button id="solo-bank" class="primary">单独练习</button></div>
+          <div class="bank-tools">
+            <button id="edit-preview" class="ghost">编辑题库</button>
+            <button id="duplicate-bank-btn" class="ghost">复制</button>
+            <button id="dedupe-btn" class="ghost">去重</button>
+            <button id="export-preview" class="ghost">导出 JSON</button>
+          </div>
+          <details id="bank-organize"><summary>更多管理操作</summary>
+            <div class="form-grid">
+              <label>题库名称<input id="bank-rename-input" placeholder="输入新名称" /></label>
+            </div>
+            <button id="rename-bank-btn" class="ghost">保存名称和分组</button>
+            <div class="bank-tools"><select aria-label="合并来源题库" id="merge-bank-select"></select><button id="merge-bank-btn" class="ghost">合并到此库</button></div>
+            <button id="delete-preview" class="ghost danger">删除此题库</button>
+          </details>
+          <div class="bank-tools"><input type="search" id="preview-query" placeholder="搜索题干" aria-label="搜索题干"><select id="preview-type" aria-label="题型筛选"></select></div>
           <div class="table-wrap"><table id="bank-preview"><thead><tr><th>#</th><th>题型</th><th>题干</th><th>答案</th><th>分类</th><th>分值</th></tr></thead><tbody></tbody></table></div>
+        </div>
         </div>
       </section>
 
@@ -319,7 +322,7 @@ C. 判断题
             <img src="./media/quiz_in_progress_study.webp?v=transparent2" alt="刷题学习素材" />
           </div>
           <div class="study-row"><div id="coverage"></div><select id="chapter-filter" hidden aria-label="练习章节"></select><select id="done-filter" aria-label="练习进度"><option value="all">全部</option><option value="new">只练未做</option><option value="seen">只练已做</option></select><button id="practice-analysis" class="ghost">学习分析 ›</button></div>
-          <div id="practice-scope-summary-v8916" class="practice-scope-summary-v8916"></div>
+          <div id="practice-scope-summary-v8916"></div>
           <div class="form-grid">
             <label>题型<select id="practice-type"><option value="all">全部</option><option value="single">单选</option><option value="multiple">多选</option><option value="multi">多选兼容</option><option value="judge">判断</option><option value="blank">填空</option><option value="short">简答</option><option value="cloze">完形填空</option></select></label>
             <label>来源<select id="practice-source"><option value="all">全部题目</option><option value="wrong">仅错题本</option><option value="favorite">仅收藏题</option></select></label>

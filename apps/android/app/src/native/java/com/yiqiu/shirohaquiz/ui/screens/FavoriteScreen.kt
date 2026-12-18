@@ -258,7 +258,7 @@ fun FavoriteScreen(
             if (visibleFavorites.isEmpty()) {
                 item {
                     GlassCard {
-                        NoticeCard(if (notesOnly) "当前范围暂无带笔记的收藏题。" else "当前题库暂无收藏题。可以切换到其他题库或全部题库。")
+                        NoticeCard(if (notesOnly) "当前范围暂无带笔记的收藏题。" else "当前范围暂无收藏题。可以切换到其他题库或全部题库。")
                     }
                 }
             } else {
@@ -297,14 +297,6 @@ private fun FavoriteScopeDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                QuizRepository.activeBank()?.let { current ->
-                    FavoriteScopeOption(
-                        title = "当前题库 · ${current.name}",
-                        desc = "仅查看本题库",
-                        selected = selectedScopeKey == FAVORITE_SCOPE_BANK_PREFIX + current.id,
-                        onClick = { onSelect(FAVORITE_SCOPE_BANK_PREFIX + current.id) }
-                    )
-                }
                 FavoriteScopeOption(
                     title = "当前练习范围",
                     desc = QuizRepository.currentPracticeScopeSummary(),

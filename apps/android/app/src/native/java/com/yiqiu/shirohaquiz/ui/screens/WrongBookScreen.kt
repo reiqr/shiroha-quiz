@@ -446,7 +446,7 @@ fun WrongBookScreen(
             StudyChoice(notesOnly, { notesOnly = !notesOnly }) { Text("仅看有笔记") }
             if (bankWrongBook.isEmpty()) {
                 Spacer(Modifier.height(14.dp))
-                NoticeCard("当前题库暂无错题。可以切换到其他题库或全部题库。")
+                NoticeCard("当前范围暂无错题。可以切换到其他题库或全部题库。")
             } else if (wrongBook.isEmpty()) {
                 Spacer(Modifier.height(14.dp))
                 NoticeCard(if (notesOnly) "当前范围暂无带笔记的错题。" else "所选章节暂无错题。可调整章节范围。")
@@ -719,14 +719,6 @@ private fun WrongBookScopeDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                QuizRepository.activeBank()?.let { current ->
-                    WrongBookScopeOption(
-                        title = "当前题库 · ${current.name}",
-                        desc = "仅查看本题库",
-                        selected = selectedScopeKey == WRONG_BOOK_PAGE_SCOPE_BANK_PREFIX + current.id,
-                        onClick = { onSelect(WRONG_BOOK_PAGE_SCOPE_BANK_PREFIX + current.id) }
-                    )
-                }
                 WrongBookScopeOption(
                     title = "当前练习范围",
                     desc = QuizRepository.currentPracticeScopeSummary(),

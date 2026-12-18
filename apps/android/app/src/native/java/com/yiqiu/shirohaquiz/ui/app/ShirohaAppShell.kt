@@ -190,6 +190,7 @@ fun ShirohaAppShell() {
     val importSourceDraft = remember { ImportSourceDraft() }
     var currentTab by rememberSaveable { mutableStateOf(MainTab.Home) }
     var detailBankId by rememberSaveable { mutableStateOf<String?>(null) }
+    var temporaryBankId by rememberSaveable { mutableStateOf<String?>(null) }
     var chapterBankId by rememberSaveable { mutableStateOf<String?>(null) }
     var practiceChapterIds by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var analysisPool by remember { mutableStateOf<List<com.yiqiu.shirohaquiz.state.PracticeQuestionSource>?>(null) }
@@ -226,12 +227,25 @@ fun ShirohaAppShell() {
     }
 
     fun navigateRoot(target: MainTab) {
+        if (target == MainTab.Practice) {
+            temporaryBankId = null
+            chapterBankId = null
+            practiceChapterIds = arrayListOf()
+        }
         if (target == MainTab.Insights) analysisPool = null
         routeBackStack = emptyList()
         currentTab = target
         if (target.showInBottomBar) {
             selectedRootTab = target
         }
+    }
+
+    fun practiceBank(id: String, chapters: Set<String> = emptySet()) {
+        temporaryBankId = id
+        chapterBankId = id
+        practiceChapterIds = chapters.toCollection(ArrayList())
+        navigateTo(MainTab.Practice)
+        selectedRootTab = MainTab.Practice
     }
 
     fun navigateBack() {
@@ -386,6 +400,7 @@ fun ShirohaAppShell() {
                             onGoExam = { navigateTo(MainTab.Exam) },
                             onOpenRecords = { navigateTo(MainTab.Records) },
                             onOpenQuickEdit = { navigateTo(MainTab.PracticeQuickEdit) },
+                            temporaryBankId = temporaryBankId,
                             chapterSelection = chapterBankId?.takeIf { practiceChapterIds.isNotEmpty() }
                                 ?.let { ChapterPracticeScope(it, practiceChapterIds.toSet()) },
                             onChapterSelectionChange = { scope ->
@@ -425,6 +440,7 @@ fun ShirohaAppShell() {
                             }
                         )
                         MainTab.BankList -> BankListScreen(
+                            onPracticeBank = { practiceBank(it) },
                             onBack = { navigateBack() },
                             onOpenQuestionSearch = { navigateTo(MainTab.QuestionSearch) },
                             onOpenBankDetail = { bankId ->
@@ -440,18 +456,10 @@ fun ShirohaAppShell() {
                         MainTab.BankDetail -> BankDetailScreen(
                             bankId = detailBankId,
                             onBack = { navigateBack() },
-                            onGoPractice = {
-                                chapterBankId = null
-                                navigateRoot(MainTab.Practice)
-                            },
+                            onGoPractice = { practiceBank(it) },
                             onGoExam = { navigateTo(MainTab.Exam) },
                             onOpenReview = { navigateTo(MainTab.BankReview) },
-                            onPracticeChapter = { scope ->
-                                chapterBankId = scope.bankId
-                                practiceChapterIds = scope.chapterIds.toCollection(ArrayList())
-                                navigateTo(MainTab.Practice)
-                                selectedRootTab = MainTab.Practice
-                            },
+                            onPracticeChapter = { practiceBank(it.bankId, it.chapterIds) },
                             onOpenBatchAnalysis = { navigateTo(MainTab.BankBatchAnalysis) }
                         )
                         MainTab.BankReview -> BankReviewScreen(
