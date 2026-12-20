@@ -4,7 +4,7 @@ const path=require('node:path');
 const vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'..','app.js'),'utf8');
 const test=source.replace(/\ninit\(\);\s*\n\}\)\(\);/,
-  'globalThis.api={state,practiceScopeV8916,filteredExamItemsV113,rangeBanks,normalizeBackupPayloadV23,buildBackupPayloadV23,hydrateStudyState,scopedRecords,studySummary,progressPool,focusStudy,timedDetail,reportRows,reportHits,repeatHits,hitAccuracy,sortQuestionEntries,medianTime,bandOf};})();');
+  'globalThis.api={state,practiceScopeV8916,filteredExamItemsV113,rangeBanks,normalizeBackupPayloadV23,buildBackupPayloadV23,hydrateStudyState,scopedRecords,studySummary,progressPool,focusStudy,timedDetail,reportRows,reportHits,repeatHits,hitAccuracy,sortQuestionEntries,medianTime,bandOf,mergeQuestions,chapterRangeRows,shareBank,restoreRound,studyMarkdown,practiceProgressKeyV58916};})();');
 const filter={value:'new'};
 let clock=0;
 const context={console,window:{},document:{querySelector:s=>s==='#done-filter'?filter:null},
@@ -73,3 +73,62 @@ api.state.settings.practiceScope={type:'multi',value:['a','removed']};
 assert.equal(api.practiceScopeV8916().type,'bank');
 assert.equal(api.practiceScopeV8916().value,'a');
 assert.equal(api.state.activeBankId,'c');
+
+// 章节按名称合并，不按跨库可能冲突的 ID 合并。题干相同也要核对题目内容。
+const base={...question,number:101,chapterId:'same',question:'1.5 加 1 等于多少？'};
+const target={...banks[0],chapters:[{id:'same',title:'数学'}],questions:[base]};
+const sourceBank={...banks[1],chapters:[{id:'other',title:'数学'},{id:'same',title:'应用'}],
+  questions:[{...base,chapterId:'other'},{...base,chapterId:'other',answer:['B']},
+    {...base,chapterId:'other',question:'15 加 1 等于多少？'},
+    {...base,chapterId:'other',options:[...base.options].reverse()},
+    {...base,chapterId:'same',number:'0102'}]};
+const batch=api.mergeQuestions(target,sourceBank);
+assert.equal(batch.questions.length,4);
+assert.equal(batch.chapters.length,2);
+assert.equal(batch.questions[0].chapterId,'same');
+assert.equal(batch.questions.at(-1).chapterId,batch.chapters[1].id);
+assert.notEqual(batch.chapters[1].id,'same');
+assert.equal(batch.questions.at(-1).number,'0102');
+assert.equal(api.chapterRangeRows(batch.questions,'101～102','new').length,4);
+assert.equal(api.chapterRangeRows(batch.questions,'101-102','same').length,1);
+assert.equal(api.chapterRangeRows(batch.questions,'102-101','new'),null);
+assert.equal(api.chapterRangeRows([{number:'101-A'}],'101','new').length,0);
+
+// 笔记只属于原库。分享题库和完整备份必须采用不同的导出范围。
+target.studyNotes={q:{text:'个人理解',reasons:['遗忘'],excerpts:['摘录']}};
+target.slashed={q:12345};
+const backup=api.buildBackupPayloadV23([target],'all',true);
+const restored=api.normalizeBackupPayloadV23(backup,'backup.json').banks[0];
+assert.equal(backup.crossPlatform.slashedQuestions[0].questionKey,'q');
+assert.equal(restored.slashed.q,12345);
+assert.equal(api.shareBank(target).slashed,undefined);
+api.state.banks=[restored];
+api.state.activeBankId=restored.id;
+assert.equal(api.filteredExamItemsV113('all','sequence',10).length,0);
+assert.equal(api.progressPool('all','all',{type:'bank',value:'a'}).length,0);
+assert.equal(restored.studyNotes.q.excerpts[0],'摘录');
+assert.equal(restored.questions[0].chapterId,restored.chapters[0].id);
+assert.doesNotMatch(JSON.stringify(api.shareBank(target)),/studyNotes|个人理解/);
+assert.doesNotMatch(JSON.stringify(api.buildBackupPayloadV23([target])),/studyNotes|个人理解/);
+assert.doesNotMatch(api.studyMarkdown('**题目**<script>alert(1)</script>'),/<script>/);
+
+// 两个题库可以有相同题目 ID，恢复时按库和题目双重定位。
+const saved={refs:[{bankId:'b',id:'q',key:'b#q'},{bankId:'a',id:'q',key:'a#q'}],
+  idx:1,elapsed:1200,times:[['b#q',700]],details:[{sourceBankId:'b',questionId:'q'}],
+  answerState:{'a#q':{chosen:['B']}},optionOrders:{'a#q':['B','A']}};
+const round=api.restoreRound(saved,[target,banks[1]]);
+assert.equal(round.items[round.idx].bankId,'a');
+assert.equal(round.details[0].nativeQuestion.question,'Test');
+assert.equal(round.times.get('b#q'),700);
+assert.equal(round.answerState['a#q'].chosen[0],'B');
+assert.equal(api.restoreRound(saved,[target]),null);
+let recite=false,chapters=['same'];
+context.document.querySelector=s=>s==='#chapter-filter'?{value:JSON.stringify(chapters)}:
+  s==='#study-mode-choice'?{value:recite?'recite':'practice'}:null;
+const key=()=>api.practiceProgressKeyV58916({type:'bank',value:'a'},'all','all');
+const practiceKey=key();
+recite=true;
+assert.notEqual(key(),practiceKey);
+recite=false;chapters.push('other');
+assert.notEqual(key(),practiceKey);
+console.log('Chapter ranges, merge, private notes and cross-bank round recovery passed');

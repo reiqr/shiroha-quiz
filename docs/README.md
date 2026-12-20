@@ -4,7 +4,7 @@
 
 公开主线为 Web 与原生 Android Compose。下载的版本以 [GitHub Releases](https://github.com/reiqr/shiroha-quiz/releases/latest) 中的附件为准；已合入但尚未发包的变更见 [CHANGELOG](../CHANGELOG.md)。Android 公式引擎的发布与开发状态见 [原生开发进度](./native/原生开发进度.md)。
 
-当前源码为 Android v0.9.25-native 和 Web v0.8.15.1-alpha。两端分别修复了 Excel 空题号和带格式空单元格的导入问题。AI 整理题库时，建议按[普通题库 JSON 示例](./标准题库格式示例/标准题库格式示例.md#std-16)输出，减少选项拆分和答案匹配错误。
+当前源码对应统一版 v2.8.19-beta（Android v0.9.25-native、Web v0.8.16-alpha）。两端都支持按题号批量分章。Web 新增背题、练习恢复与笔记。AI 整理题库时，建议按[普通题库 JSON 示例](./标准题库格式示例/标准题库格式示例.md#std-16)输出，减少选项拆分和答案匹配错误。
 
 ## 目录
 
@@ -22,7 +22,7 @@
   [Markdown](./标准题库格式示例/标准题库格式示例.md) / [Word](./标准题库格式示例/标准题库格式示例.docx) / [PDF](./标准题库格式示例/标准题库格式示例.pdf) / [Excel 通用模板](./标准题库格式示例/Shiroha_Quiz_Excel题库导入通用模板.xlsx)
 - 题库导入格式支持说明：支持哪些文件格式、每种格式怎么写。  
   [Markdown](./题库导入格式支持说明/Shiroha_Quiz_题库导入格式支持说明.md) / [Word](./题库导入格式支持说明/Shiroha_Quiz_题库导入格式支持说明.docx)
-- 题库导入策略与使用指南：导入入口、AI 辅助、预览检查和备份恢复。第十节介绍双端如何选练习范围、单独练一库和筛选学习数据。<br>
+- 题库导入策略与使用指南：导入入口、AI 辅助、预览检查和备份恢复。第十节介绍练习范围、桌面分章、背题与进度恢复、学习笔记和数据筛选。<br>
   [Markdown](./题库导入策略与使用指南/Shiroha%20Quiz%20题库导入策略与使用指南.md) / [Word](./题库导入策略与使用指南/Shiroha%20Quiz%20题库导入策略与使用指南.docx)
 - 题目导入解析方法说明：解释软件如何识别题号、选项、答案、解析、集中答案区和异常提示。<br>
   [Markdown](./题目导入解析方法说明/Shiroha%20Quiz%20题目导入解析方法说明.md) / [Word](./题目导入解析方法说明/Shiroha%20Quiz%20题目导入解析方法说明.docx)

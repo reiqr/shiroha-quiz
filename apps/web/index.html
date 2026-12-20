@@ -284,7 +284,7 @@ C. 判断题
         </div>
         <div class="bank-workspace">
         <div class="card bank-library">
-          <div class="section-head"><h2>题库列表</h2><button id="new-empty-bank-btn" class="ghost">新建题库</button></div>
+          <div class="section-head"><h2>题库列表</h2><button id="search-library" class="ghost">搜题与笔记</button><button id="new-empty-bank-btn" class="ghost">新建</button></div>
           <div class="bank-tools">
             <input type="search" id="bank-query" aria-label="搜索题库或分组" placeholder="搜索题库或分组">
             <select id="bank-sort-mode" aria-label="题库排序"><option value="created">按创建时间</option><option value="name">按名称</option><option value="count">按题量</option></select>
@@ -295,6 +295,8 @@ C. 判断题
         <div class="card bank-detail">
           <div class="section-head"><h2 id="preview-title">题库预览</h2><button id="solo-bank" class="primary">单独练习</button></div>
           <div class="bank-tools">
+            <button id="manage-chapters" class="ghost">章节管理</button>
+            <button id="restore-slashed" class="ghost" hidden>斩题本</button>
             <button id="edit-preview" class="ghost">编辑题库</button>
             <button id="duplicate-bank-btn" class="ghost">复制</button>
             <button id="dedupe-btn" class="ghost">去重</button>
@@ -308,8 +310,9 @@ C. 判断题
             <div class="bank-tools"><select aria-label="合并来源题库" id="merge-bank-select"></select><button id="merge-bank-btn" class="ghost">合并到此库</button></div>
             <button id="delete-preview" class="ghost danger">删除此题库</button>
           </details>
-          <div class="bank-tools"><input type="search" id="preview-query" placeholder="搜索题干" aria-label="搜索题干"><select id="preview-type" aria-label="题型筛选"></select></div>
-          <div class="table-wrap"><table id="bank-preview"><thead><tr><th>#</th><th>题型</th><th>题干</th><th>答案</th><th>分类</th><th>分值</th></tr></thead><tbody></tbody></table></div>
+          <div class="bank-tools"><input type="search" id="preview-query" placeholder="题号或题干" aria-label="搜索题号或题干"><select id="preview-chapter" aria-label="章节筛选"></select><select id="preview-type" aria-label="题型筛选"></select></div>
+          <div class="table-wrap"><table id="bank-preview"><thead><tr><th>题号</th><th>题型</th><th>题干</th><th>答案</th><th>章节 / 分类</th><th>分值</th></tr></thead><tbody></tbody></table></div>
+          <div id="preview-pages" class="study-pages"></div>
         </div>
         </div>
       </section>
@@ -321,13 +324,14 @@ C. 判断题
             <div><b>选择题型和题量后开始练习</b><span>可按已练进度筛选题目，也可以从上次停下的位置继续。</span></div>
             <img src="./media/quiz_in_progress_study.webp?v=transparent2" alt="刷题学习素材" />
           </div>
-          <div class="study-row"><div id="coverage"></div><select id="chapter-filter" hidden aria-label="练习章节"></select><select id="done-filter" aria-label="练习进度"><option value="all">全部</option><option value="new">只练未做</option><option value="seen">只练已做</option></select><button id="practice-analysis" class="ghost">学习分析 ›</button></div>
+          <div id="saved-round" hidden></div>
+          <div class="study-row"><div id="coverage"></div><button type="button" id="chapter-filter" class="ghost" hidden>全部章节</button><select id="done-filter" aria-label="练习进度"><option value="all">全部</option><option value="new">只练未做</option><option value="seen">只练已做</option></select><button id="practice-analysis" class="ghost">学习分析 ›</button></div>
           <div id="practice-scope-summary-v8916"></div>
           <div class="form-grid">
             <label>题型<select id="practice-type"><option value="all">全部</option><option value="single">单选</option><option value="multiple">多选</option><option value="multi">多选兼容</option><option value="judge">判断</option><option value="blank">填空</option><option value="short">简答</option><option value="cloze">完形填空</option></select></label>
             <label>来源<select id="practice-source"><option value="all">全部题目</option><option value="wrong">仅错题本</option><option value="favorite">仅收藏题</option></select></label>
             <label>顺序<select id="practice-order"><option value="sequence">顺序</option><option value="random">随机</option></select></label>
-            <label class="practice-unanswered-priority-v391"><input id="practice-unanswered-priority-v391" type="checkbox">随机练习优先未做题</label>
+            <label>学习方式<select id="study-mode-choice"><option value="practice">答题练习</option><option value="recite">背题 · 直接看答案</option></select></label>
             <label class="practice-start-field-v58916">练习起点<select id="practice-start-mode-v58916"><option value="from_start">从头开始</option><option value="continue">继续上次</option><option value="custom">自选题号</option></select></label>
             <label class="limit-field-v60 practice-range-field-v58916"><span id="practice-range-label-v58916">题量</span><div id="practice-limit-control-v58916" class="limit-control-v60"><select id="practice-limit"><option value="custom" selected>自定义</option><option value="50">50题</option><option value="100">100题</option><option value="half">一半</option><option value="all">全部</option></select><input id="practice-custom-count" type="number" value="20" min="1" inputmode="numeric" aria-label="自定义练习题量" /></div><input id="practice-number-range-v58916" class="practice-number-range-v58916" type="text" inputmode="text" placeholder="如：1,3,5-10,20" aria-label="自选练习题号" title="按当前题型、来源筛选后的顺序编号；一级分组按汇总顺序计算" hidden /></label>
             <div class="settings-action-cell web-settings-action-cell">
@@ -338,7 +342,7 @@ C. 判断题
               </div>
             </div>
           </div>
-          <p class="muted">点击开始后会进入沉浸练习页面，隐藏上方和侧边导航干扰；练习结束或退出后返回设置页。</p>
+          <label class="practice-unanswered-priority-v391"><input id="practice-unanswered-priority-v391" type="checkbox">随机练习优先未做题</label>
         </div>
         <div class="card quiz-card" id="practice-card">
           <div class="empty">选择条件后点击“开始练习”。</div>
@@ -399,6 +403,8 @@ C. 判断题
       </section>
       <dialog id="record-dialog" class="study-dialog"></dialog>
       <dialog id="range-dialog" class="study-dialog"></dialog>
+      <dialog id="library-dialog" class="study-dialog" aria-labelledby="library-title"></dialog>
+      <dialog id="note-dialog" class="study-dialog" aria-labelledby="note-title"></dialog>
       <section id="wrongbook" class="view"><div class="card"><div class="section-head"><div><p class="kicker">Wrongbook</p><h2>错题整理</h2></div><button id="clear-wrong-btn" class="danger">清空错题</button></div><div class="page-art-strip wrongbook-art-strip"><div><b>错题复习与掌握状态</b><span>按掌握状态整理错题，到期的题目会出现在学习分析里。</span></div><img src="./media/wrong_question_review_clipboard.webp?v=transparent2" alt="错题复习素材" /></div><div class="form-grid wrongbook-controls-v60"><label>掌握状态筛选<select id="wrong-status-filter"><option value="active">未掌握/复习中</option><option value="all">全部错题记录</option><option value="未掌握">未掌握</option><option value="复习中">复习中</option><option value="已掌握">已掌握</option></select></label><label>排序<select id="wrong-sort-mode"><option value="lastWrong">最近答错优先</option><option value="wrongCount">错误次数最多</option><option value="status">按掌握状态</option></select></label><label class="limit-field-v60">错题重练题量<div class="limit-control-v60"><select id="wrong-practice-limit"><option value="custom" selected>自定义</option><option value="50">50题</option><option value="100">100题</option><option value="half">一半</option><option value="all">全部</option></select><input id="wrong-practice-custom-count" type="number" value="20" min="1" inputmode="numeric" aria-label="自定义错题重练题量" /></div></label><label class="quick-action-field-v60">快捷操作<button id="practice-wrong-btn" class="primary" type="button">重练未掌握错题</button></label></div><div id="wrongbook-list" class="list"></div></div></section>
       <section id="favorites" class="view"><div class="card favorites-card-v596"><div class="section-head"><div><p class="kicker">Favorites</p><h2>收藏夹</h2></div><div class="pill" id="favorites-count-v596">0 道</div></div><div class="favorites-hero-v596"><img class="study-art" src="./media/favorites.webp" alt=""><div><b>收藏题独立复习</b><span>切换范围查看收藏，选择一道题回顾，或一起练习。</span></div><div class="favorites-actions-top-v596"><button id="practice-favorites-btn-v596" class="primary" type="button">练习收藏题</button><button id="clear-favorites-btn-v596" class="ghost danger" type="button">清空收藏</button></div></div><div id="favorites-list-v596" class="list favorites-list-v596"></div></div></section>
       <section id="records" class="view"><div class="card"><div class="section-head"><div><p class="kicker">Records</p><h2>记录筛选与导出</h2></div><div class="actions"><button id="export-records-btn" class="ghost">导出全部记录</button></div></div><div class="page-art-strip records-art-strip"><div><b>查看练习与考试记录</b><span>查看整场详情，或勾选记录批量导出、删除。删除记录会保留已练进度。</span></div><img src="./media/rest_sleep_pillow.webp?v=transparent2" alt="休息睡眠素材" /></div><div class="form-grid"><label>记录类型<select id="record-mode-filter"><option value="all">全部</option><option value="练习">练习</option><option value="考试">考试</option></select></label><label>题目筛选<select id="record-detail-filter-v385"><option value="all">全部题目</option><option value="wrong">只看错题</option></select></label><label>显示范围<select id="record-limit"><option value="30">最近30条</option><option value="100">最近100条</option><option value="all">全部</option></select></label><label>统计<button id="record-refresh-btn" class="ghost" type="button">刷新记录</button></label></div><div class="study-row" id="record-actions"></div><div id="records-list" class="list"></div></div></section>
@@ -474,6 +480,7 @@ C. 判断题
             <h3>外观偏好</h3>
             <div class="study-row"><label>显示模式 <select id="study-mode"><option value="light">浅色</option><option value="dark">深色</option><option value="auto">跟随系统</option></select></label>
               <label>主题配色 <select id="study-color"><option value="#2563eb">晴海蓝</option><option value="#24795f">森林绿</option><option value="#7952bd">丁香紫</option><option value="#b54770">樱花粉</option><option value="#a05b12">琥珀橙</option><option value="custom">自定义</option></select></label>
+              <label>答题字号<select id="reading-size"><option value="default">默认</option><option value="large">大</option><option value="larger">更大</option></select></label>
               <label><input type="checkbox" id="show-ink">显示手写批注入口</label><input id="study-custom" type="color" value="#2563eb" aria-label="自定义颜色">
             </div>
           </div>

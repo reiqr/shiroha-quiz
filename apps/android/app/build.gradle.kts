@@ -29,14 +29,14 @@ android {
         create("web") {
             dimension = "variant"
             applicationId = "com.yiqiu.shirohaquiz"
-            versionCode = 64
-            versionName = "0.8.15.1-alpha"
+            versionCode = 65
+            versionName = "0.8.16-alpha"
         }
         create("native") {
             dimension = "variant"
             testInstrumentationRunner = "com.yiqiu.shirohaquiz.state.QuizRepositoryCloudRestoreSafetyInstrumentation"
             applicationId = "com.reqir.shirohaquiz"
-            buildConfigField("String", "UNIFIED_VERSION", "\"2.8.18-beta\"")
+            buildConfigField("String", "UNIFIED_VERSION", "\"2.8.19-beta\"")
             versionCode = if (latexComparison != null) 229 else 228
             buildConfigField("boolean", "MATH_RENDERING_ENABLED", (latexSource != "lite").toString())
             buildConfigField("boolean", "LATEX_COMPARISON_ENABLED", (latexComparison != null).toString())

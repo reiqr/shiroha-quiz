@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const appSource = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
 const testSource = appSource.replace(
   /\ninit\(\);\s*\n\}\)\(\);/,
-  '\nglobalThis.xlsxTestApi = { extractXlsxSheetsV49, tableSheetsToQuestionsV49, readTableImportFileV49 };\n})();'
+  '\nglobalThis.xlsxTestApi = { extractXlsxSheetsV49, tableSheetsToQuestionsV49, readTableImportFileV49, prepareBankQuestions };\n})();'
 );
 assert.notEqual(testSource, appSource, 'Could not expose the current Web import functions');
 const context = {
@@ -96,8 +96,13 @@ async function main() {
       assert.deepEqual(Array.from(q.options, o => [o.key,o.text]), [['A',row[3]],['B',row[4]]], mode);
       assert.deepEqual(Array.from(q.answer), [row[10]], mode);
       assert.equal(q.analysis, row[11] ? '答案：A。' + row[11] : '', mode);
-      if (row[12]) assert.equal(q.category, row[12], mode);
+      if (row[12]) assert.equal(q.importChapterTitle, row[12], mode);
     });
+    const saved = context.xlsxTestApi.prepareBankQuestions(questions);
+    assert.deepEqual(Array.from(saved.questions, q => q.number), [1,2,42], mode);
+    assert.deepEqual(Array.from(saved.chapters, c => c.title), ['天文','数学'], mode);
+    assert.equal(saved.questions[1].chapterId, saved.chapters[1].id);
+    assert.equal(saved.questions[2].chapterId, undefined);
   }
   const sheetRels = '<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>';
   const drawing = `<xdr:wsDr><xdr:oneCellAnchor><xdr:from><xdr:row>0</xdr:row></xdr:from><a:blip r:embed="rId1"/></xdr:oneCellAnchor>

@@ -235,6 +235,117 @@ select[data-study-range] {max-width:min(440px,50vw)}
 #range-dialog .range-options input:checked + span {font-weight:650}
 #range-dialog small {margin-left:auto;white-space:nowrap;font-size:13px}
 #range-dialog footer {margin:0;padding:18px 0 0}
+/* Desktop chapter assignment, notebooks and round controls */
+#library-dialog {width:min(940px,94vw);max-height:90vh;padding-bottom:14px}
+:is(#library-dialog,#note-dialog) :is(h2,p) {margin:0 0 12px}
+:is(#library-dialog,#note-dialog) label {color:var(--ink)!important}
+:is(#library-dialog,#note-dialog) input[type=checkbox] {width:18px;height:18px;accent-color:var(--blue);flex:none;margin:0}
+:is(#library-dialog,#note-dialog) .section-head {display:flex;justify-content:space-between;align-items:center;gap:12px}
+:is(#library-dialog,#note-dialog) footer {margin-bottom:0;z-index:1;bottom:-14px}
+.chapter-layout {display:grid;grid-template-columns:minmax(205px,29%) minmax(0,1fr);gap:20px}
+.chapter-layout aside {border-right:1px solid var(--line);padding-right:14px}
+.chapter-heading,.chapter-line>button,.chapter-line>div {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.chapter-heading {font-weight:650;margin:0 0 12px;padding-left:10px}
+#library-dialog .chapter-line button {box-shadow:none;background:transparent;border:none;color:var(--ink);border-radius:12px;text-align:left;white-space:normal;padding:12px}
+#library-dialog .chapter-line>button {width:100%}
+#library-dialog .chapter-line>button[aria-pressed=true] {background:var(--blue2)!important;box-shadow:inset 3px 0 var(--blue)}
+#library-dialog .chapter-line>div {justify-content:flex-end;gap:0}
+#library-dialog .chapter-line>div button {padding:6px 10px;font-size:13px}
+#library-dialog .chapter-line [data-delete] {color:var(--red)}
+#library-dialog small {white-space:nowrap;color:var(--muted);font-weight:500}
+#library-dialog [data-chapters] {max-height:46vh;overflow:auto}
+#library-dialog .bank-tools {margin-top:0}
+#library-dialog .bank-tools input {flex:1;min-width:120px;margin:0}
+#library-dialog .bank-tools button {width:145px}
+#library-dialog .library-scroll {overflow:auto;max-height:52vh}
+#library-dialog [data-questions] {height:clamp(184px,34vh,415px)}
+#library-dialog .library-scroll label {border-bottom:1px solid var(--line);cursor:pointer;min-height:46px;padding:12px;gap:14px}
+#library-dialog .library-scroll label>span:not(.raw-number) {flex:1}
+#library-dialog .library-scroll .raw-number {color:var(--muted);min-width:34px;max-width:90px;font-variant-numeric:tabular-nums}
+#library-dialog [data-questions] small {max-width:28%;white-space:normal}
+#library-dialog .library-scroll label:has(input:disabled) {color:var(--muted)!important;cursor:default}
+#library-dialog .library-scroll label:hover {background:var(--bg)}
+#library-dialog .library-scroll label:has(input:checked) {background:var(--blue2)}
+#library-dialog .study-pages,#preview-pages {display:flex;position:static;font-size:14px;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 0 0;background:transparent}
+#library-dialog .study-pages button,#preview-pages button {font-size:13px;padding:8px 12px}
+#library-dialog .study-pages span:first-child,#preview-pages span:first-child {margin-right:auto}
+#library-dialog [data-total] {max-width:55%}
+#banks #preview-chapter {max-width:36%}
+#banks #bank-preview td:first-child {max-width:76px}
+#banks .bank-workspace .table-wrap {min-width:0}
+#practice #chapter-filter,#wrongbook-chapters,#favorites-chapters {max-width:260px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#practice [hidden],#wrongbook [hidden],#favorites [hidden] {display:none!important}
+#practice #saved-round:not([hidden]) {display:flex;gap:10px;align-items:center;background:var(--blue2);border-radius:16px;padding:16px;margin:12px 0}
+#saved-round div {flex:1;min-width:0}
+#saved-round b,#saved-round small {display:block;overflow-wrap:anywhere}
+#saved-round small {margin-top:4px}
+#practice-card .practice-tools-v26 {flex-wrap:wrap;gap:6px}
+#practice-card .practice-focus-head {flex-wrap:wrap;gap:8px}
+#practice-card .practice-focus-head>b {overflow-wrap:anywhere;min-width:0}
+#practice-card .practice-stat-card-v30 progress {width:100%;accent-color:var(--blue)}
+#practice-card #recite-number {margin:6px 0}
+#practice-card #recite-go {margin:6px 8px 6px 0}
+#practice-card .source-number {align-self:center}
+#practice-card #practice-nav-v26 {max-height:340px;overflow:auto!important}
+#practice-card #practice-nav-v26 .practice-nav-grid-v26 .current {outline:2px solid var(--blue)}
+#practice #practice-card #practice-stat-card-v30 {background:var(--card)!important;color:var(--ink)!important;border-color:var(--line)!important}
+html[data-study-mode=dark] #practice #practice-card #practice-stat-card-v30 :is(.practice-stat-list-v31>div,button),
+html[data-study-mode=dark] #practice #practice-card #practice-nav-v26 button:not(.ok,.bad) {
+  color:var(--ink)!important;background:var(--bg)!important;border-color:var(--line)!important
+}
+html[data-study-mode=dark] #practice #practice-card #practice-nav-v26 button.current {background:var(--blue2)!important}
+html[data-study-mode=dark] #practice #practice-card #practice-stat-card-v30 :is(b,label,p) {color:var(--ink)!important}
+.recite-jump {display:flex;gap:8px;align-items:center;margin-left:auto;font-size:14px}
+#practice-card .recite-jump input {width:86px;padding:8px}
+#practice-card .recite-jump button {font-size:14px;padding:9px 12px}
+#library-dialog .bank-tools select {width:auto;max-width:280px;margin:0}
+#library-dialog .question-find {padding:12px 4px}
+#library-dialog .question-find .bank-tools {margin:0}
+#library-dialog .question-find p {margin:8px 0;white-space:pre-wrap}
+#library-dialog .question-find summary {font-size:14px}
+#library-dialog .question-find details {border:0;padding:6px}
+#library-dialog [data-find-results] {height:48vh}
+#library-dialog .chapter-line button[data-delete] {color:var(--red)!important}
+#library-dialog input::placeholder,#note-dialog textarea::placeholder {color:var(--muted);opacity:1}
+#note-dialog .note-reasons,.answer-tools {display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+#note-dialog .note-reasons label {padding:8px 12px;background:var(--bg);border-radius:14px;cursor:pointer;font-size:14px}
+#note-dialog .note-reasons label:has(input:checked) {background:var(--blue2)}
+#note-dialog textarea,.ask-settings textarea {min-height:96px;width:100%;margin:8px 0}
+.concept-reply {padding:12px 16px;border-radius:14px;line-height:1.7;margin:10px 0;background:var(--bg);overflow-wrap:anywhere}
+.concept-reply[data-role=user] {background:var(--blue2);white-space:pre-wrap}
+.answer-tools {margin-bottom:0;justify-content:flex-end}
+.ask-settings {margin:14px 0;padding:16px;border:1px solid var(--line);border-radius:16px}
+.ask-settings summary {cursor:pointer;font-weight:600}
+html[data-reading-size=large] {--answer-size:20px}
+html[data-reading-size=larger] {--answer-size:23px}
+html:is([data-reading-size=large],[data-reading-size=larger]) body :is(#practice-card,#exam-card) :is(.question-title,.option-text,.option-key,.text-answer,.feedback){
+  font-size:var(--answer-size)!important;line-height:1.65!important
+}
+#library-dialog .bank-tools label:has(input[type=checkbox]) {padding:6px;gap:6px}
+#library-dialog .bank-tools input[type=checkbox] {min-width:18px;flex:none;width:18px;height:18px}
+#library-dialog .question-find .bank-tools button {width:auto}
+#library-dialog .question-find details[open] {width:100%}
+#practice-card .source-number {font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+#practice-card .recite-answer {background:var(--blue2);color:var(--ink);border:1px solid var(--line)}
+#practice-card .recite-answer p {margin:10px 0 0}
+body.practice-focus #practice-card .practice-nav-grid-v26 button.done:not(.ok,.bad,.current) {
+  background:var(--blue2)!important;color:var(--ink)!important;box-shadow:inset 0 -3px var(--blue)
+}
+body.practice-focus #practice-card .practice-tools-v26 {display:flex!important;flex-wrap:wrap!important;gap:6px!important}
+body.practice-focus #practice-card .practice-tools-v26 button {font-size:14px!important;padding:8px 12px!important}
+body.practice-focus #practice-card .practice-focus-head {flex-wrap:wrap!important;gap:10px!important}
+body.practice-focus #practice-card .practice-focus-head>b {flex:1;min-width:110px}
+body.practice-focus #practice-card #p-save-round {color:var(--blue);background:var(--blue2)}
+body.practice-focus #app-toast {top:auto!important;bottom:16px!important;pointer-events:none}
+body.practice-focus #app-toast button {pointer-events:auto}
+@media(min-width:1200px) and (max-width:1430px){
+  body.practice-focus:not(.practice-rail-collapsed-v34) #practice #practice-card {width:calc(100vw - 500px)!important}
+}
+@media(max-width:1199px){
+  body.practice-focus #practice #practice-card>.practice-side-v31 {position:static!important;width:100%!important;max-height:none!important}
+  body.practice-focus #practice #practice-card #practice-stat-card-v30 {width:100%!important;position:static!important;margin-top:12px!important}
+  body.practice-focus #practice-card #recite-number {width:90px}
+}
 @media (max-width:1290px) {
   #banks .bank-workspace {grid-template-columns:minmax(286px,35%) minmax(0,1fr);gap:14px}
   #banks .bank-workspace>.card {padding:16px}
