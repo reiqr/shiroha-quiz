@@ -37,7 +37,7 @@ fun AboutScreen(
         ShirohaHeader(
             kicker = "About",
             title = "关于 Shiroha Quiz",
-            subtitle = "统一版 v${BuildConfig.UNIFIED_VERSION} · Android v${BuildConfig.VERSION_NAME}"
+            subtitle = "Android v${BuildConfig.VERSION_NAME} · 上次统一版 v${BuildConfig.UNIFIED_VERSION}"
         )
 
         GlassCard {
