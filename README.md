@@ -21,7 +21,7 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 > [!IMPORTANT]
 > **当前版本与下载**
 >
-> - 当前源码为 Android 原生 `v0.9.25-native` 和 Windows Web `v0.8.15-alpha`。本次仅更新 Android，支持按题号范围分章，修复了 Excel 空题号引起的列错位。两端统一使用「练习范围」选择出题题库，浏览题库和临时单独练习都能保留原选择。
+> - Android 原生 `v0.9.25-native` 支持按题号范围分章，修复了 Excel 题号留空时的列错位。Windows Web `v0.8.15.1-alpha` 修复了带格式的空单元格导致的漏题、列错位和空行后的图片错配。上一次双端统一版为 `v2.8.18-beta`。
 > - [下载最新公开版](https://github.com/reiqr/shiroha-quiz/releases/latest)。如果新版本尚在准备中，下载页会显示上一版。更新前请先备份。
 
 <br clear="right">

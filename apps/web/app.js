@@ -1,5 +1,5 @@
 (function(){
-const APP_VERSION='V42：统一练习范围';
+const APP_VERSION='V43：修复 Excel 空单元格导入';
 const RICH_CONTENT_VERSION_V57='shiroha-web-rich-v1';
 const BANK_DEFAULT_GROUP_V58='未分组';
 const CURRENT_SCHEMA_VERSION=1;
@@ -2106,9 +2106,10 @@ function parseXlsxWorkbookRelsV49(xml){
   return out;
 }
 function parseXlsxSheetRowsV49(xml,sharedStrings=[]){
-  const rows=[];let rm;const rowRe=/<row\b[^>]*>[\s\S]*?<\/row>/g;
+  // 带格式的空行和空单元格可自闭合，不能把下一行或下一列当作其内容。
+  const rows=[];let rm;const rowRe=/<row\b[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g;
   while((rm=rowRe.exec(String(xml||'')))){
-    const rowXml=rm[0];const row=[];let cm;const cRe=/<c\b([^>]*)>([\s\S]*?)<\/c>/g;
+    const rowXml=rm[0];const row=[];let cm;const cRe=/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
     while((cm=cRe.exec(rowXml))){
       const attrs=cm[1]||'',body=cm[2]||'';
       const ref=(attrs.match(/r="([A-Z]+)\d+"/)||[])[1]||'';

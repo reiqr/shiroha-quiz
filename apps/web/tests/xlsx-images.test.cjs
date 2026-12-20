@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const appSource = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
 const testSource = appSource.replace(
   /\ninit\(\);\s*\n\}\)\(\);/,
-  '\nglobalThis.xlsxTestApi = { extractXlsxSheetsV49, tableSheetsToQuestionsV49 };\n})();'
+  '\nglobalThis.xlsxTestApi = { extractXlsxSheetsV49, tableSheetsToQuestionsV49, readTableImportFileV49 };\n})();'
 );
 assert.notEqual(testSource, appSource, 'Could not expose the current Web import functions');
 const context = {
@@ -61,11 +61,44 @@ function makeStoredZip(parts) {
 async function main() {
   const sheet = `<worksheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetData>
     <row r="1"><c r="A1" t="inlineStr"><is><t>题型</t></is></c><c r="B1" t="inlineStr"><is><t>题干</t></is></c><c r="C1" t="inlineStr"><is><t>答案</t></is></c></row>
+    <row r="2" />
     <row r="3"><c r="A3" t="inlineStr"><is><t>判断题</t></is></c><c r="B3" t="inlineStr"><is><t>有图题</t></is></c><c r="C3" t="inlineStr"><is><t>正确</t></is></c></row>
     <row r="4"><c r="A4" t="inlineStr"><is><t>判断题</t></is></c><c r="B4" t="inlineStr"><is><t>无图题</t></is></c><c r="C4" t="inlineStr"><is><t>错误</t></is></c></row>
     </sheetData><drawing r:id="rId1"/></worksheet>`;
   const workbook = '<workbook><sheets><sheet name="题库" r:id="rId1"/></sheets></workbook>';
   const workbookRels = '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>';
+  // Match Android's SpreadsheetImportTest, including Excel's styled empty cells.
+  const rows = [
+    ['题号','题型','题干','选项A','选项B','选项C','选项D','选项E','选项F','选项G','正确答案','解析','章节'],
+    ['', '单选题','地球的卫星','月球','火星','','','','','','A','月球绕地球公转','天文'],
+    ['', '', '最小的质数','1','2','','','','','','B','','数学'],
+    ['42','单选题','水的化学式','H2O','CO2','','','','','','A','',''],
+  ];
+  for (const mode of ['csv', 'omitted', 'styled']) {
+    const xml = rows.map((row, i) => '<row r="' + (i+1) + '">' + row.map((value, j) => {
+      const ref = String.fromCharCode(65+j) + (i+1);
+      if (!value) return mode === 'styled' ? `<c r="${ref}" s="1"/>` : '';
+      return `<c r="${ref}" t="inlineStr"><is><t>${value}</t></is></c>`;
+    }).join('') + '</row>').join('');
+    const bytes = makeStoredZip({
+      'xl/workbook.xml': workbook,
+      'xl/_rels/workbook.xml.rels': workbookRels,
+      'xl/worksheets/sheet1.xml': '<worksheet><sheetData>' + xml + '</sheetData></worksheet>',
+    });
+    const { questions } = await context.xlsxTestApi.readTableImportFileV49(mode === 'csv'
+      ? { name:'questions.csv', text:async () => rows.map(row => row.join(',')).join('\r\n') }
+      : { name:'questions.xlsx', arrayBuffer:async () => Uint8Array.from(bytes).buffer });
+    assert.deepEqual(Array.from(questions, q => Number(q.number)), [1,2,42], mode);
+    questions.forEach((q,i) => {
+      const row = rows[i+1];
+      assert.equal(q.type, 'single', mode);
+      assert.equal(q.question, row[2], mode);
+      assert.deepEqual(Array.from(q.options, o => [o.key,o.text]), [['A',row[3]],['B',row[4]]], mode);
+      assert.deepEqual(Array.from(q.answer), [row[10]], mode);
+      assert.equal(q.analysis, row[11] ? '答案：A。' + row[11] : '', mode);
+      if (row[12]) assert.equal(q.category, row[12], mode);
+    });
+  }
   const sheetRels = '<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>';
   const drawing = `<xdr:wsDr><xdr:oneCellAnchor><xdr:from><xdr:row>0</xdr:row></xdr:from><a:blip r:embed="rId1"/></xdr:oneCellAnchor>
     <xdr:oneCellAnchor><xdr:from><xdr:row>2</xdr:row></xdr:from><a:blip r:embed="rId2"/></xdr:oneCellAnchor></xdr:wsDr>`;
@@ -98,7 +131,7 @@ async function main() {
   assert.equal(brokenResult.questions.length, 2);
   assert.equal(brokenResult.questions[0].images.length, 0);
   assert.ok(brokenResult.warnings.some(warning => warning.includes('图片格式或内容损坏')));
-  console.log('XLSX image row binding passed');
+  console.log('CSV and XLSX empty columns, styled blank rows and image binding passed');
 }
 
 main().catch(error => {
