@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -30,11 +31,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import com.yiqiu.shirohaquiz.state.BankChapter
 import com.yiqiu.shirohaquiz.state.ChapterPracticeScope
 import com.yiqiu.shirohaquiz.state.QuizBank
 import com.yiqiu.shirohaquiz.state.QuizRepository
+import com.yiqiu.shirohaquiz.state.assignmentNumber
+import com.yiqiu.shirohaquiz.state.chapterRangeIds
 import com.yiqiu.shirohaquiz.ui.components.ActionPillButton
 import com.yiqiu.shirohaquiz.ui.components.GlassCard
 import com.yiqiu.shirohaquiz.ui.components.NoticeCard
@@ -71,7 +75,7 @@ internal fun BankChapterScreen(
         verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Md)
     ) {
         TextButton(onClick = onBack) { Text("返回题库") }
-        ShirohaHeader(kicker = "", title = "章节练习", subtitle = bank.name)
+        ShirohaHeader(kicker = "", title = "章节管理", subtitle = bank.name)
         TextButton(onClick = {
             chapterName = ""
             editChapter = BankChapter("", "")
@@ -214,12 +218,14 @@ private fun ChapterAssignmentScreen(
 ) {
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(emptySet<String>()) }
+    var showRange by remember { mutableStateOf(false) }
     var showConfirm by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
-    val candidates = remember(bank.questions, query) {
-        bank.questions.filter {
-            it.chapterId != target.id &&
-                (query.isBlank() || it.number.contains(query.trim(), true) || it.question.contains(query.trim(), true))
+    val candidates = remember(bank.questions, target.id, query) {
+        val term = query.trim()
+        bank.questions.withIndex().filter { (index, question) ->
+            question.chapterId != target.id && (term.isEmpty() ||
+                question.assignmentNumber(index).contains(term, true) || question.question.contains(term, true))
         }
     }
     val titles = remember(bank.chapters) { bank.chapters.associate { it.id to it.title } }
@@ -227,7 +233,12 @@ private fun ChapterAssignmentScreen(
         modifier = Modifier.fillMaxSize().padding(ShirohaDimens.PageHorizontalPadding),
         verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Md)
     ) {
-        TextButton(onClick = onBack) { Text("返回章节") }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = onBack) { Text("返回章节") }
+            TextButton(onClick = { showRange = true }, enabled = bank.questions.isNotEmpty()) {
+                Text("按题号选择")
+            }
+        }
         ShirohaHeader(kicker = "", title = "分配题目", subtitle = target.title)
         OutlinedTextField(
             value = query,
@@ -239,14 +250,14 @@ private fun ChapterAssignmentScreen(
         if (error) NoticeCard("题目章节保存失败，请重试。")
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Xs)) {
             if (candidates.isEmpty()) item { NoticeCard("没有可选题目。", warning = false) }
-            items(candidates, key = { it.id }) { question ->
+            items(candidates, key = { it.value.id }) { (index, question) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = question.id in selected, onCheckedChange = { checked ->
                         selected = if (checked) selected + question.id else selected - question.id
                     })
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            listOf(question.number, question.question).filter { it.isNotBlank() }.joinToString(" · "),
+                            "${question.assignmentNumber(index)} · ${question.question}",
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -262,6 +273,13 @@ private fun ChapterAssignmentScreen(
             onClick = { showConfirm = true }
         )
     }
+    if (showRange) {
+        ChapterRangeDialog(bank, target.id, selected, onDismiss = { showRange = false }) { added ->
+            selected = selected + added
+            query = ""
+            showRange = false
+        }
+    }
     if (showConfirm) {
         AlertDialog(
             onDismissRequest = { showConfirm = false },
@@ -274,4 +292,75 @@ private fun ChapterAssignmentScreen(
             dismissButton = { TextButton(onClick = { showConfirm = false }) { Text("取消") } }
         )
     }
+}
+
+@Composable
+private fun ChapterRangeDialog(
+    bank: QuizBank,
+    targetId: String,
+    selected: Set<String>,
+    onDismiss: () -> Unit,
+    onAdd: (Set<String>) -> Unit
+) {
+    var start by remember { mutableStateOf("") }
+    var end by remember { mutableStateOf("") }
+    val first = start.toIntOrNull()
+    val last = end.toIntOrNull()
+    val invalid = when {
+        start.isNotEmpty() && (first == null || first < 1) -> "起始题号须为正整数"
+        end.isNotEmpty() && (last == null || last < 1) -> "结束题号须为正整数"
+        first != null && last != null && first > last -> "结束题号不能小于起始题号"
+        else -> null
+    }
+    val added = remember(bank.questions, targetId, selected, first, last) {
+        if (invalid == null && first != null && last != null) {
+            chapterRangeIds(bank.questions, targetId, selected, first..last)
+        } else emptySet()
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("按题号选择") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Sm)) {
+                Text(
+                    "按整库数字题号选择，包含首尾。空题号按题库顺序计算，重复题号会一起选中。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(ShirohaSpacing.Sm)) {
+                    OutlinedTextField(
+                        value = start,
+                        onValueChange = { start = it },
+                        label = { Text("起始题号") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        isError = invalid != null,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = end,
+                        onValueChange = { end = it },
+                        label = { Text("结束题号") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        isError = invalid != null,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Text(
+                    invalid ?: when {
+                        first == null || last == null -> "已选 ${selected.size} 题，可多次添加范围"
+                        added.isEmpty() -> "范围内没有可新增的题目"
+                        else -> "新增 ${added.size} 题，共选中 ${selected.size + added.size} 题"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (invalid != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = added.isNotEmpty(), onClick = { onAdd(added) }) { Text("加入选择") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+    )
 }

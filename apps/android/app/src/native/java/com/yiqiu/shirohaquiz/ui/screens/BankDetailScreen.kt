@@ -233,7 +233,7 @@ fun BankDetailScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(ShirohaSpacing.Sm)
             ) {
-                TextButton(onClick = { showChapters = true }) { Text("章节练习") }
+                TextButton(onClick = { showChapters = true }) { Text("章节管理") }
                 TextButton(onClick = onOpenBatchAnalysis) { Text("批量 AI") }
             }
             Spacer(Modifier.height(12.dp))
