@@ -36,6 +36,7 @@ android {
             dimension = "variant"
             testInstrumentationRunner = "com.yiqiu.shirohaquiz.state.QuizRepositoryCloudRestoreSafetyInstrumentation"
             applicationId = "com.reqir.shirohaquiz"
+            buildConfigField("String", "UNIFIED_VERSION", "\"2.8.18-beta\"")
             versionCode = if (latexComparison != null) 227 else 226
             buildConfigField("boolean", "MATH_RENDERING_ENABLED", (latexSource != "lite").toString())
             buildConfigField("boolean", "LATEX_COMPARISON_ENABLED", (latexComparison != null).toString())

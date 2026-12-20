@@ -38,7 +38,8 @@ object QuestionTextNormalizer {
 
     private fun stripProfileHeaderBeforeQuestion(line: String): String {
         val marker = Regex("""^.*?(?:姓名|单位|岗位|班级|部门)\s*[:：]\s*(?=(?:第\s*)?\d{1,4}\s*(?:题)?\s*[.、．:：)）])""")
-        return marker.replace(line, "").trimStart()
+        // Leading tabs represent empty spreadsheet cells, including an optional question number.
+        return marker.replace(line, "").trimStart { it.isWhitespace() && it != '\t' }
     }
 
     private fun normalizeFullWidthAscii(text: String): String {

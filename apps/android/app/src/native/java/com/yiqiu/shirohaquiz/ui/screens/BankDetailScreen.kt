@@ -223,7 +223,7 @@ fun BankDetailScreen(
                 )
                 ActionPillButton(
                     icon = Icons.Rounded.Edit,
-                    text = "二次核对",
+                    text = "编辑题库",
                     primary = false,
                     modifier = Modifier.height(42.dp),
                     onClick = onOpenReview
@@ -237,7 +237,7 @@ fun BankDetailScreen(
                 TextButton(onClick = onOpenBatchAnalysis) { Text("批量 AI") }
             }
             Spacer(Modifier.height(12.dp))
-            NoticeCard("这里只显示前 5 题。点击“二次核对”可进入完整沉浸核对页，逐题查看和修改整份题库。", warning = false)
+            NoticeCard("这里只显示前 5 题，点击「编辑题库」可查看和修改全部题目。", warning = false)
             Spacer(Modifier.height(12.dp))
             bank.questions.take(5).forEach { question ->
                 QuestionPreviewBlock(
@@ -374,7 +374,7 @@ private fun QuestionPreviewBlock(
             Spacer(Modifier.weight(1f))
             ActionPillButton(
                 icon = Icons.Rounded.Edit,
-                text = "修改",
+                text = "编辑题目",
                 primary = false,
                 modifier = Modifier.height(38.dp),
                 onClick = onEdit
@@ -431,7 +431,7 @@ private fun QuestionEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("修改题目") },
+        title = { Text("编辑题目") },
         text = {
             Column(
                 modifier = Modifier
@@ -532,7 +532,7 @@ private fun QuestionEditDialog(
                         )
                     )
                 }
-            ) { Text("保存") }
+            ) { Text("保存修改") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("取消") }

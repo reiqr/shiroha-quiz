@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.yiqiu.shirohaquiz.BuildConfig
 import com.yiqiu.shirohaquiz.ui.components.ActionPillButton
 import com.yiqiu.shirohaquiz.ui.components.GlassCard
 import com.yiqiu.shirohaquiz.ui.components.ShirohaHeader
@@ -36,7 +37,7 @@ fun AboutScreen(
         ShirohaHeader(
             kicker = "About",
             title = "关于 Shiroha Quiz",
-            subtitle = "我是 Shiroha，欢迎关注。"
+            subtitle = "统一版 v${BuildConfig.UNIFIED_VERSION} · Android v${BuildConfig.VERSION_NAME}"
         )
 
         GlassCard {
@@ -69,7 +70,7 @@ fun AboutScreen(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Shiroha Quiz 是一个面向本地题库导入、练习、考试、错题复习和学习记录管理的刷题工具。原生安卓版本重点优化移动端操作体验、题库核对和本地数据管理。",
+                text = "Shiroha Quiz 是一个面向本地题库导入、练习、考试、错题复习和学习记录管理的刷题工具。原生安卓版本重点优化移动端操作体验、题库编辑和本地数据管理。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

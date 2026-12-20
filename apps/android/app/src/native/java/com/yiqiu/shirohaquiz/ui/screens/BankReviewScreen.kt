@@ -97,8 +97,8 @@ fun BankReviewScreen(
         ) {
             ShirohaHeader(
                 kicker = "Review",
-                title = "题库核对",
-                subtitle = "没有找到需要核对的题库。"
+                title = "编辑题库",
+                subtitle = "未找到要编辑的题库。"
             )
             EmptyStateIllustration(
                 title = "题库不存在",
@@ -215,7 +215,7 @@ fun BankReviewScreen(
     if (showRemoveImagesConfirm && editableQuestions.isNotEmpty()) {
         ShirohaDangerConfirmDialog(
             title = "确认移除本题图片？",
-            message = "这会从当前核对题目中移除已绑定图片。需要点击保存返回后才会写入题库。",
+            message = "点击「保存修改」后，这张图片将从本题移除。",
             confirmText = "确认移除",
             onDismiss = { showRemoveImagesConfirm = false },
             onConfirm = {
@@ -231,7 +231,7 @@ fun BankReviewScreen(
     if (showDeleteLastOptionConfirm && editableQuestions.isNotEmpty()) {
         ShirohaDangerConfirmDialog(
             title = "确认删除最后一个选项？",
-            message = "这会删除当前题目的最后一个选项。需要点击保存返回后才会写入题库。",
+            message = "点击「保存修改」后，本题的最后一个选项将被删除。",
             confirmText = "确认删除",
             onDismiss = { showDeleteLastOptionConfirm = false },
             onConfirm = {
@@ -247,7 +247,7 @@ fun BankReviewScreen(
     if (showDeleteQuestionConfirm && editableQuestions.isNotEmpty()) {
         ShirohaDangerConfirmDialog(
             title = "确认删除本题？",
-            message = "这会从当前核对列表中删除本题。需要点击保存返回后才会真正写入题库。",
+            message = "点击「保存修改」后，本题将从题库中删除。",
             confirmText = "确认删除",
             onDismiss = { showDeleteQuestionConfirm = false },
             onConfirm = {
@@ -268,13 +268,13 @@ fun BankReviewScreen(
     ) {
         ShirohaHeader(
             kicker = "Review",
-            title = "题库核对",
+            title = "编辑题库",
             subtitle = "${bank.name} · ${editableQuestions.size} 题。"
         )
 
         GlassCard {
             Text(
-                text = "核对筛选",
+                text = "筛选题目",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -318,7 +318,7 @@ fun BankReviewScreen(
                 Spacer(Modifier.height(12.dp))
                 ActionPillButton(
                     icon = Icons.Rounded.Done,
-                    text = "保存并返回",
+                    text = "保存修改",
                     primary = true,
                     onClick = {
                         saveReview()
@@ -384,7 +384,7 @@ fun BankReviewScreen(
                     }
                     ReviewCompactButton(
                         icon = Icons.Rounded.CheckCircle,
-                        text = "保存返回",
+                        text = "保存修改",
                         primary = true,
                         onClick = {
                             saveReview()
@@ -556,7 +556,7 @@ fun BankReviewScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Spacer(Modifier.height(8.dp))
-                    NoticeCard("图片绑定整道题。保存返回后才会写入题库。", warning = false)
+                    NoticeCard("图片绑定整道题，点击「保存修改」后写入题库。", warning = false)
                     Spacer(Modifier.height(12.dp))
                     ActionPillButton(
                         icon = Icons.Rounded.Add,
@@ -774,7 +774,7 @@ fun BankReviewScreen(
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "如果解析器把说明文字、页眉页脚或碎片段识别成题目，可以删除本题。删除后需要点击保存返回才会真正写入题库。",
+                    text = "如果解析器把说明文字、页眉页脚或碎片段识别成题目，可以删除本题。点击「保存修改」后删除生效。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

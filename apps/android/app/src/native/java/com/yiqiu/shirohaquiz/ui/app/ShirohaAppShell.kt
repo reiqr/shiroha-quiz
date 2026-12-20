@@ -112,7 +112,7 @@ private enum class MainTab(
     BankList("题库管理", Icons.Rounded.Dashboard, showInBottomBar = false),
     QuestionSearch("题目搜索", Icons.Rounded.Search, showInBottomBar = false),
     BankDetail("题库详情", Icons.Rounded.Dashboard, showInBottomBar = false),
-    BankReview("题库核对", Icons.Rounded.Dashboard, showInBottomBar = false),
+    BankReview("编辑题库", Icons.Rounded.Dashboard, showInBottomBar = false),
     BankBatchAnalysis("批量 AI", Icons.Rounded.Dashboard, showInBottomBar = false),
     WrongBook("错题本", Icons.Rounded.School, showInBottomBar = false),
     Favorites("收藏夹", Icons.Rounded.School, showInBottomBar = false),
