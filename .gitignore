@@ -42,6 +42,7 @@ apps/android/app/src/main.zip
 
 # Source design assets (PNG source files, WebP equivalents already committed)
 # Local build scripts
+/release.ps1
 build-release.cmd
 build-release.ps1
 build-release-native.cmd
