@@ -19,7 +19,7 @@ const AI_ANALYSIS_DEFAULT_BATCH_V991=10;
 const AI_PROVIDER_PRESETS_V99={ollama:{label:'Ollama',endpoint:'http://127.0.0.1:11434/v1/chat/completions'},lmstudio:{label:'LM Studio',endpoint:'http://127.0.0.1:1234/v1/chat/completions'},local:{label:'内网本地模型',endpoint:''},custom:{label:'自定义接口',endpoint:''}};
 const TYPE_LABEL={single:'单选题',multiple:'多选题',multi:'多选题',judge:'判断题',cloze:'完形填空',blank:'填空题',short:'简答题',short_answer:'简答题'};
 const state=loadState();
-let importCache=[];let tableImportResultV49=null;let importWarnings=[];let importReport='';let importDiagnostics=null;let importPreviewFilter='priority';let importSelected=new Set();let importSourceMetaV376={name:'',size:0,type:''};let bankEditSessionV45=null;let practiceEditSessionV120=null;let exportBankSelectedV23=new Set();let backupImportModeV23='merge';let ocrImportState={file:null,text:'',pages:[],running:false};let practice={items:[],idx:0,answered:0,correct:0,wrong:0,start:0};let exam={items:[],answers:{},start:0,timer:null,deadline:0,submitted:false};let editBlankGroupsV58914=[];let editMultiBlankEnabledV58914=false;let editClozeItemsV391=[];let editQuestionImagesV391=[];let editImageSourceImagesV391=[];let editImagesChangedV391=false;let editImageSessionTokenV391=0;let importCommitBusyV5911=false;let aiImportRequestV99={running:false,controller:null};let aiImportSilentCancelV99=false;let aiConnectionStateV99='idle';let aiDiagnosticsVisibleV375=false;let aiLastDiagnosticV375=null;let aiPreviewRequestV991={running:false,mode:'',cancelled:false,controller:null};let aiPreviewPanelModeV991='review';let aiReviewSuggestionsV991=new Map();let aiAnalysisSuggestionsV991=new Map();let aiImportTextSelectionV992={start:0,end:0,text:''};let webdavRuntimeV378={busy:false,action:'',backups:[],latestFile:'',status:'',statusKind:'',diagnostic:null,pendingRestore:null,formLoaded:false};
+let importCache=[];let multiBankMetaV1120=null;let tableImportResultV49=null;let importWarnings=[];let importReport='';let importDiagnostics=null;let importPreviewFilter='priority';let importSelected=new Set();let importSourceMetaV376={name:'',size:0,type:''};let bankEditSessionV45=null;let practiceEditSessionV120=null;let exportBankSelectedV23=new Set();let backupImportModeV23='merge';let ocrImportState={file:null,text:'',pages:[],running:false};let practice={items:[],idx:0,answered:0,correct:0,wrong:0,start:0};let exam={items:[],answers:{},start:0,timer:null,deadline:0,submitted:false};let editBlankGroupsV58914=[];let editMultiBlankEnabledV58914=false;let editClozeItemsV391=[];let editQuestionImagesV391=[];let editImageSourceImagesV391=[];let editImagesChangedV391=false;let editImageSessionTokenV391=0;let importCommitBusyV5911=false;let aiImportRequestV99={running:false,controller:null};let aiImportSilentCancelV99=false;let aiConnectionStateV99='idle';let aiDiagnosticsVisibleV375=false;let aiLastDiagnosticV375=null;let aiPreviewRequestV991={running:false,mode:'',cancelled:false,controller:null};let aiPreviewPanelModeV991='review';let aiReviewSuggestionsV991=new Map();let aiAnalysisSuggestionsV991=new Map();let aiImportTextSelectionV992={start:0,end:0,text:''};let webdavRuntimeV378={busy:false,action:'',backups:[],latestFile:'',status:'',statusKind:'',diagnostic:null,pendingRestore:null,formLoaded:false};
 const $=s=>document.querySelector(s);const $$=s=>[...document.querySelectorAll(s)];
 function ensureDefaultBank(){if(!state.banks.length&&!state.settings?.suppressDefaultBank) state.banks.push(defaultBank()); if(!state.activeBankId) state.activeBankId=state.banks[0]?.id||'';}
 function blankState(){return {schemaVersion:CURRENT_SCHEMA_VERSION,banks:[],activeBankId:'',wrongBook:{},favorites:{},records:[],settings:{},crossPlatformMeta:{favoriteQuestions:{}}}}
@@ -210,7 +210,7 @@ function invalidateImportPreview(){
   if(bankEditSessionV45)return;
   const visible=previewSource || importCache.length || importDiagnostics || importReport;
   previewSource=null;
-  importCache=[];importSelected.clear();importWarnings=[];importReport='';importDiagnostics=null;
+  importCache=[];multiBankMetaV1120=null;importSelected.clear();importWarnings=[];importReport='';importDiagnostics=null;
   importPreviewFilter='priority';
   resetAiSuggestionsV991();
   if(visible){closeAiPreviewPanelV991();renderImportPreview([])}
@@ -242,6 +242,7 @@ function resetImportForm(){
     const field=$('#'+id);if(field)field.selectedIndex=0;
   }
   importSourceMetaV376={name:'',size:0,type:''};
+  multiBankMetaV1120=null;
   aiImportTextSelectionV992={start:0,end:0,text:''};
   resetOcrImportState();closeAiImportPanelV99();syncAiImportActionV99();syncImportAppendUiV59();
 }
@@ -1515,6 +1516,8 @@ function explicitBlankCountV58914(value){return (String(value||'').match(/（\s*
 // v58.9.10：导入阶段内部原文定位元数据。使用 Symbol 避免写入题库 JSON/备份包。
 const SOURCE_META_V58910=Symbol('shiroha_source_meta_v58_9_10');
 const RECRUITMENT_OPTIONS_V58915=Symbol('shiroha_recruitment_options_v58_9_15');
+/* 多题库导入：只用于本次预览分组，Symbol 不会进入题库 JSON / 备份。 */
+const MULTI_BANK_INDEX_V1120=Symbol('shiroha_multi_bank_index_v1120');
 function getRecruitmentOptionsV58915(q){return q&&q[RECRUITMENT_OPTIONS_V58915]||null}
 function attachRecruitmentOptionsV58915(q,options){
   if(!q||!Array.isArray(options)||options.length<2)return q;
@@ -3654,6 +3657,42 @@ function tryParseAutoJsonImportV58922(text){
     return data&&typeof data==='object'?data:null;
   }catch(_){return null}
 }
+/* SHIROHA_WEB_MULTI_BANK_IMPORT_START */
+function multiBankEntriesV1120(data){
+  if(!data||typeof data!=='object')return null;
+  const entries=Array.isArray(data)?data:Array.isArray(data.banks)?data.banks:null;
+  if(!entries||!entries.length)return null;
+  if(!entries.every(x=>x&&typeof x==='object'&&!Array.isArray(x)&&Array.isArray(x.questions)))return null;
+  return entries;
+}
+function multiBankDisplayNameV1120(bank,index){
+  return String(bank&&(bank.name??bank.bankName??bank.title)||'').trim()||`题库${index+1}`;
+}
+function multiBankGroupNameV1120(bank){
+  return normalizeBankGroupNameV58(bank&&(bank.groupName??bank.group))||'';
+}
+function splitMultiBankRowsV1120(rows,meta){
+  if(!Array.isArray(meta)||!meta.length)return [];
+  const groups=meta.map(item=>({name:item.name,groupName:item.groupName||'',questions:[]}));
+  (rows||[]).forEach(q=>{
+    const index=Number(q&&q[MULTI_BANK_INDEX_V1120]);
+    if(Number.isInteger(index)&&groups[index])groups[index].questions.push(q);
+  });
+  return groups.filter(group=>group.questions.length);
+}
+function stripMultiBankTagsV1120(question){
+  const copy={...question};delete copy[MULTI_BANK_INDEX_V1120];return copy;
+}
+function multiBankNameForQuestionV1120(question){
+  const index=Number(question&&question[MULTI_BANK_INDEX_V1120]);
+  return Number.isInteger(index)&&multiBankMetaV1120&&multiBankMetaV1120[index]?multiBankMetaV1120[index].name:'';
+}
+function attachMultiBankIndexV1120(question,index){
+  if(!question)return question;
+  try{Object.defineProperty(question,MULTI_BANK_INDEX_V1120,{value:index,writable:true,configurable:true,enumerable:true})}catch(_){question[MULTI_BANK_INDEX_V1120]=index}
+  return question;
+}
+/* SHIROHA_WEB_MULTI_BANK_IMPORT_END */
 function parseImport(){
   if(editingBankInstead())return;
   if(readingImports.has('single')){toast('文件读取中，请稍候。','warn');return}
@@ -3672,9 +3711,40 @@ function parseImport(){
     const explicitJson=$('#import-mode').value==='json';
     const autoJson=explicitJson?null:tryParseAutoJsonImportV58922(text);
     if(explicitJson||autoJson!==null){
-      const data=explicitJson?JSON.parse(text):autoJson;const arr=Array.isArray(data)?data:(data.questions||[]);
-      const titles=chapterTitles(data);
-      importCache=arr.map((q,i)=>normalizeQuestion({...q,importChapterTitle:titles.get(q.chapterId)||q.importChapterTitle},i)).filter(q=>q.question);importReport='解析策略：JSON结构化导入。';importDiagnostics={mode:'JSON结构化导入',strategy:'JSON结构化导入',profile:{},candidates:[{name:'JSON结构化导入',questions:importCache.length,score:importCache.length*10,warnings:collectImportWarnings(importCache)}],expected:{total:0,types:{}},stats:countTypes(importCache)};
+      const data=explicitJson?JSON.parse(text):autoJson;
+      const multi=multiBankEntriesV1120(data);
+      const singleBank=multi&&multi.length===1?multi[0]:null;
+      if(multi&&multi.length>1){
+        const looksLikeBackup=!Array.isArray(data)&&['wrongBook','favorites','records','studyRecords','slashedQuestions','crossPlatform'].some(key=>data[key]!=null);
+        if(looksLikeBackup){
+          importCache=[];multiBankMetaV1120=null;renderImportPreview([]);
+          showNotice('识别失败','这是完整备份 JSON，请到“设置/导出 → 导入备份 JSON/ZIP”恢复，而不是普通题库导入。','warn');
+          return;
+        }
+        multiBankMetaV1120=multi.map((bank,index)=>({name:multiBankDisplayNameV1120(bank,index),groupName:multiBankGroupNameV1120(bank)}));
+        importCache=[];
+        multi.forEach((bank,bankIndex)=>{
+          const titles=chapterTitles(bank);
+          (bank.questions||[]).forEach((q,i)=>{
+            const question=normalizeQuestion({...q,importChapterTitle:titles.get(q.chapterId)||q.importChapterTitle},i);
+            if(question.question)importCache.push(attachMultiBankIndexV1120(question,bankIndex));
+          });
+        });
+        importReport=`解析策略：JSON 多题库导入（${multi.length} 个题库）。确认后将分别创建 ${multi.length} 个题库。`;
+        importDiagnostics={mode:'JSON 多题库导入',strategy:'JSON 多题库导入',profile:{},candidates:[{name:'JSON 多题库导入',questions:importCache.length,score:importCache.length*10,warnings:collectImportWarnings(importCache)}],expected:{total:0,types:{}},stats:countTypes(importCache)};
+      }else{
+        multiBankMetaV1120=null;
+        const payload=singleBank||data;
+        const payloadName=singleBank?multiBankDisplayNameV1120(singleBank,0):String(payload&&(payload.name??payload.bankName??payload.title)||'').trim();
+        const payloadGroup=singleBank?multiBankGroupNameV1120(singleBank):(normalizeBankGroupNameV58(payload&&(payload.groupName??payload.group))||'');
+        const nameInput=$('#import-bank-name');
+        if(payloadName&&nameInput&&!nameInput.value.trim())nameInput.value=payloadName;
+        const groupInput=$('#import-bank-group-v58');
+        if(payloadGroup&&groupInput&&!groupInput.value.trim())groupInput.value=payloadGroup;
+        const arr=Array.isArray(payload)?payload:(payload.questions||[]);
+        const titles=chapterTitles(payload);
+        importCache=arr.map((q,i)=>normalizeQuestion({...q,importChapterTitle:titles.get(q.chapterId)||q.importChapterTitle},i)).filter(q=>q.question);importReport='解析策略：JSON结构化导入。';importDiagnostics={mode:'JSON结构化导入',strategy:'JSON结构化导入',profile:{},candidates:[{name:'JSON结构化导入',questions:importCache.length,score:importCache.length*10,warnings:collectImportWarnings(importCache)}],expected:{total:0,types:{}},stats:countTypes(importCache)};
+      }
     }else importCache=parseTextQuestions(text,strategy);
     markImportPreview();
     importSelected.clear();
@@ -7605,7 +7675,7 @@ function renderImportPreview(arr){
     const severity=importStatusSeverity(status);
     const cls=severity==='ok'?'status-ok':severity==='error'?'status-error':'status-warn';
     const rowCls=severity==='ok'?'':severity==='error'?'error-row':'issue-row';
-    const seqInfo=[q.volume,q.importChapterTitle,q.group,q.number?`原${q.number}`:''].filter(Boolean).join(' · ');
+    const seqInfo=[multiBankNameForQuestionV1120(q),q.volume,q.importChapterTitle,q.group,q.number?`原${q.number}`:''].filter(Boolean).join(' · ');
     const checked=importSelected.has(i)?'checked':'';
     return `<tr class="${rowCls}"><td class="select-cell"><input type="checkbox" class="import-row-check" data-select-import="${i}" ${checked}></td><td class="seq-cell"><b>${i+1}</b>${seqInfo?`<small>${esc(seqInfo)}</small>`:''}</td><td>${label(q.type)}</td><td>${esc(short(q.question,72))}</td><td>${q.options.length}</td><td>${esc(q.answer.join(''))}</td><td class="${cls}">${esc(status)}</td><td><div class="row-actions"><button class="ghost mini-btn" data-edit-import="${i}">编辑</button><button class="ghost danger mini-btn" data-delete-import="${i}">删除</button></div></td></tr>${renderAiSuggestionRowV991(q,i)}`
   }).join('');
@@ -8023,12 +8093,15 @@ async function confirmImport(){
   }
   const warnings=collectImportWarnings(importCache);
   const saveMode=readImportSaveModeV59();
+  const multiGroups=multiBankMetaV1120?splitMultiBankRowsV1120(importCache,multiBankMetaV1120):[];
   if(saveMode==='append'){
+    if(multiBankMetaV1120){showNotice('追加失败','这个 JSON 包含多个题库，不能追加到单个题库；请把“导入方式”改为“新建题库”。','danger');return}
     const targetId=$('#import-target-bank-v59')?.value||state.activeBankId||'';
     const target=state.banks.find(b=>b.id===targetId);
     if(!target){showNotice('追加失败','没有找到要追加的目标题库，请先选择已有题库。','danger');return}
     return appendImportToBankV5911(target,warnings);
   }
+  if(multiBankMetaV1120&&multiGroups.length)return confirmMultiBankImportV1120(multiGroups,warnings);
   const name=$('#import-bank-name').value.trim()||'导入题库';
   const groupName=readImportBankGroupV58();
   const previousBanks=state.banks;const previousActiveBankId=state.activeBankId;const previousSettings=state.settings;
@@ -8063,6 +8136,46 @@ async function confirmImport(){
   renderAll();
   showNotice('导入成功',`已创建题库“${name}”，共 ${bank.questions.length} 道题。${warnings.length?`导入前有 ${warnings.length} 条提示，建议在题库管理中抽查。`:''}`,'ok');
   toast(`已导入题库：${name}，共 ${bank.questions.length} 题。`,'ok','导入成功');
+}
+
+async function confirmMultiBankImportV1120(groups,warnings){
+  const previousBanks=state.banks;const previousActiveBankId=state.activeBankId;const previousSettings=state.settings;
+  const hadPracticeScope=!!previousSettings&&typeof previousSettings==='object'&&Object.prototype.hasOwnProperty.call(previousSettings,'practiceScope');
+  const previousPracticeScope=hadPracticeScope&&previousSettings.practiceScope&&typeof previousSettings.practiceScope==='object'?{...previousSettings.practiceScope}:previousSettings?.practiceScope;
+  let created=[];
+  const total=groups.reduce((n,group)=>n+group.questions.length,0);
+  importCommitBusyV5911=true;setImportCommitBusyV5911(true,'正在保存…');
+  showNotice('正在导入',`正在分别创建 ${groups.length} 个题库，共 ${total} 道题，请勿重复点击或关闭页面。`,'warn');
+  const source=previewSource;
+  try{
+    await waitForImportCommitPaintV5911();
+    if(!previewMatchesSource(source)||!importCache.length){
+      if(source===previewSource)invalidateImportPreview();
+      showNotice('已取消保存','导入内容已更改，请核对当前预览后再确认。','warn');return;
+    }
+    const defaultGroup=readImportBankGroupV58();
+    created=groups.map(group=>{
+      const rows=group.questions.map(stripMultiBankTagsV1120);
+      return {id:makeId('bank'),name:group.name||'导入题库',groupName:group.groupName||defaultGroup||BANK_DEFAULT_GROUP_V58,createdAt:now(),updatedAt:now(),...prepareBankQuestions(rows)};
+    });
+    state.banks=[...previousBanks,...created];setPracticeBankScopeV8916(created[0].id,true);saveSilent();
+  }catch(error){
+    state.banks=previousBanks;state.activeBankId=previousActiveBankId;state.settings=previousSettings;
+    if(previousSettings&&typeof previousSettings==='object'){
+      if(hadPracticeScope)previousSettings.practiceScope=previousPracticeScope;
+      else delete previousSettings.practiceScope;
+    }
+    warnDev('多题库导入保存失败，已恢复导入前状态',error);
+    showNotice('导入未保存',importSaveFailureTextV5911(error,'导入'),'danger');
+    toast('导入保存失败，识别预览仍保留。','warn','导入未保存');
+    return;
+  }finally{
+    importCommitBusyV5911=false;setImportCommitBusyV5911(false);
+  }
+  resetImportForm();renderAll();
+  const detail=created.map(bank=>`“${bank.name}” ${bank.questions.length} 题`).join('、');
+  showNotice('导入成功',`已创建 ${created.length} 个题库：${detail}。${warnings.length?`导入前有 ${warnings.length} 条提示，建议在题库管理中抽查。`:''}`,'ok');
+  toast(`已导入 ${created.length} 个题库，共 ${total} 题。`,'ok','导入成功');
 }
 
 function renameActiveBank(){const b=activeBank();const val=$('#bank-rename-input').value.trim();if(!val){alert('请输入新的题库名称。');return}const oldGroup=bankGroupNameV58(b);b.name=val;b.groupName=normalizeBankGroupNameV58($('#bank-group-rename-input-v58')?.value??b.groupName);b.updatedAt=now();const scope=practiceScopeV8916();if(scope.type===PRACTICE_SCOPE_GROUP_V8916&&scope.value===oldGroup&&state.banks.every(x=>x.id===b.id||bankGroupNameV58(x)!==oldGroup)){ensurePracticeScopeV8916();toast('原分组已空，练习范围已更新。','warn')}$('#bank-rename-input').value=val;const g=$('#bank-group-rename-input-v58');if(g){g.dataset.lastBankIdV58='';}saveSilent();renderAll()}
