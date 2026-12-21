@@ -7648,6 +7648,12 @@ body.practice-focus.practice-rail-collapsed-v34 #practice-card > .practice-side-
   margin-bottom:8px;
 }
 .ai-settings-grid-v99 .ai-endpoint-field-v99{grid-column:2}
+.ai-model-field-v1100{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;font-weight:800;color:#334155}
+.ai-model-row-v1100{display:flex;gap:8px;align-items:stretch}
+.ai-model-row-v1100 input{flex:1;min-width:0}
+.ai-model-row-v1100 button{flex:none;white-space:nowrap}
+.ai-model-picker-v1100{width:100%}
+.ai-model-hint-v1100{display:block;font-weight:400;font-size:12px;color:var(--muted);line-height:1.5;white-space:normal;overflow-wrap:anywhere}
 .ai-checkbox-label-v99{align-content:start}
 .ai-checkbox-row-v99{
   display:flex;

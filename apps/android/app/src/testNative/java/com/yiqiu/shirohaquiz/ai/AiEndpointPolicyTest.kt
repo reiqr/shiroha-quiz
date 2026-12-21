@@ -18,6 +18,13 @@ class AiEndpointPolicyTest {
         assertEquals("https://api.openai.com/v1/chat/completions", AiEndpointPolicy.endpoint("https://api.openai.com/v1/chat/completions/").toString())
     }
 
+    @Test fun derivesModelsEndpointFromChatEndpoint() {
+        assertEquals("http://127.0.0.1:11434/v1/models", AiEndpointPolicy.modelsEndpoint("http://127.0.0.1:11434/").toString())
+        assertEquals("https://api.deepseek.com/models", AiEndpointPolicy.modelsEndpoint("https://api.deepseek.com").toString())
+        assertEquals("https://api.openai.com/v1/models", AiEndpointPolicy.modelsEndpoint("https://api.openai.com/v1/chat/completions/").toString())
+        assertEquals("https://api.example.com/custom/models", AiEndpointPolicy.modelsEndpoint("https://api.example.com/custom/chat/completions").toString())
+    }
+
     @Test fun acceptsOnlyPrivateOrLoopbackAddresses() {
         listOf("127.0.0.2", "10.0.0.1", "172.16.0.1", "172.31.255.254", "192.168.1.2", "::1", "fc00::1", "fd00::1", "fe80::1").forEach {
             assertTrue(it, AiEndpointPolicy.isPrivateAddress(InetAddress.getByName(it)))

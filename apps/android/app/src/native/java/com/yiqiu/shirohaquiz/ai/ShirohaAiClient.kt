@@ -94,6 +94,69 @@ object ShirohaAiClient {
         return if (content.isBlank()) "连接成功。" else "连接成功：${content.take(40)}"
     }
 
+    fun listModels(
+        apiBaseUrl: String,
+        apiKey: String,
+        timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS
+    ): List<String> {
+        checkAiInput(apiBaseUrl.trim().isNotBlank()) { "请先填写 API 地址。" }
+        val endpoint = AiEndpointPolicy.modelsEndpoint(apiBaseUrl)
+        val timeoutMillis = timeoutSeconds.coerceIn(15, 60) * 1000
+        val client = AiEndpointPolicy.client(endpoint, timeoutMillis.toLong())
+        return try {
+            val request = AiEndpointPolicy.request(endpoint, apiKey).get().build()
+            val (code, responseText) = client.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
+            if (code !in 200..299) {
+                val hint = when (code) {
+                    401, 403 -> "API Key 无效、余额不足或无权限"
+                    404 -> "当前接口没有提供 /models 模型列表，请手动填写模型名称"
+                    429 -> "请求过于频繁或额度受限"
+                    in 500..599 -> "服务商接口暂时异常"
+                    else -> "接口返回异常"
+                }
+                val apiMessage = extractApiErrorMessage(responseText)
+                throw IllegalStateException("获取模型列表失败：HTTP $code，$hint${if (apiMessage.isNotBlank()) "：$apiMessage" else ""}")
+            }
+            parseModelIds(responseText)
+        } catch (error: IllegalStateException) {
+            throw error
+        } catch (error: SocketTimeoutException) {
+            throw IllegalStateException("获取模型列表超时，请检查网络或稍后重试。", error)
+        } catch (error: UnknownHostException) {
+            throw IllegalStateException("无法连接 AI 接口域名：${error.message.orEmpty()}。请检查地址或网络；HTTP 仅支持回环或内网。", error)
+        } catch (error: IOException) {
+            throw IllegalStateException("获取模型列表网络请求失败：${error.message ?: "请检查接口地址和网络"}", error)
+        } catch (error: JSONException) {
+            throw IllegalStateException("模型列表返回格式无法解析，请确认接口兼容 OpenAI /models。", error)
+        }
+    }
+
+    internal fun parseModelIds(responseText: String): List<String> {
+        val text = responseText.trim()
+        if (text.isEmpty()) return emptyList()
+        val ids = LinkedHashSet<String>()
+        fun collect(items: JSONArray?) {
+            if (items == null) return
+            for (index in 0 until items.length()) {
+                val id = when (val item = items.opt(index)) {
+                    is String -> item
+                    is JSONObject -> item.optString("id").ifBlank { item.optString("name") }.ifBlank { item.optString("model") }
+                    else -> ""
+                }.trim()
+                if (id.isNotEmpty()) ids += id
+            }
+        }
+        if (text.startsWith("[")) collect(JSONArray(text)) else {
+            val obj = JSONObject(text)
+            when {
+                obj.optJSONArray("data") != null -> collect(obj.optJSONArray("data"))
+                obj.optJSONArray("models") != null -> collect(obj.optJSONArray("models"))
+                obj.optJSONArray("items") != null -> collect(obj.optJSONArray("items"))
+            }
+        }
+        return ids.sorted()
+    }
+
     fun reviewQuestions(
         apiBaseUrl: String,
         apiKey: String,

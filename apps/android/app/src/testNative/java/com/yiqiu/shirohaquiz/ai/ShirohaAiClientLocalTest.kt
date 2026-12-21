@@ -35,6 +35,49 @@ class ShirohaAiClientLocalTest {
         localRequest { url -> ShirohaAiClient.testConnection(url, "", "fake-local") }
     }
 
+    @Test fun modelListParsingSupportsOpenAiAndOllamaShapes() {
+        assertEquals(
+            listOf("deepseek-chat", "qwen3:8b"),
+            ShirohaAiClient.parseModelIds("""{"object":"list","data":[{"id":"qwen3:8b"},{"id":"deepseek-chat"},{"id":"qwen3:8b"}]}""")
+        )
+        assertEquals(listOf("llama3:8b"), ShirohaAiClient.parseModelIds("""{"models":[{"name":"llama3:8b"}]}"""))
+        assertEquals(listOf("a", "b"), ShirohaAiClient.parseModelIds("""["b",{"model":"a"},"b"]"""))
+        assertEquals(emptyList<String>(), ShirohaAiClient.parseModelIds("{}"))
+    }
+
+    @Test fun realModelListRequestUsesGetAndBearerKey() {
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+                server.soTimeout = 5000
+                val received = executor.submit<List<String>> {
+                    server.accept().use { socket ->
+                        socket.soTimeout = 5000
+                        val reader = socket.getInputStream().source().buffer()
+                        val headers = mutableListOf<String>()
+                        while (true) {
+                            val line = reader.readUtf8LineStrict()
+                            if (line.isEmpty()) break
+                            headers += line
+                        }
+                        val response = """{"object":"list","data":[{"id":"qwen3:8b"},{"id":"deepseek-chat"}]}""".toByteArray()
+                        socket.getOutputStream().apply {
+                            write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${response.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                            write(response)
+                            flush()
+                        }
+                        headers
+                    }
+                }
+                val models = ShirohaAiClient.listModels("http://127.0.0.1:${server.localPort}", "test-key", 15)
+                assertEquals(listOf("deepseek-chat", "qwen3:8b"), models)
+                val headers = received.get(5, TimeUnit.SECONDS)
+                assertEquals("GET /v1/models HTTP/1.1", headers.first())
+                assertTrue(headers.any { it.equals("Authorization: Bearer test-key", ignoreCase = true) })
+            }
+        } finally { executor.shutdownNow() }
+    }
+
     @Test fun conceptRequestKeepsAnswerPrivateUntilSubmission() {
         val question = com.yiqiu.shirohaquiz.importer.model.Question(
             type = com.yiqiu.shirohaquiz.importer.model.QuestionType.SINGLE,
