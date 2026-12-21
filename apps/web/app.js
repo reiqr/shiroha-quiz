@@ -706,6 +706,13 @@ function refreshAiImportPanelV99(){
   if(provider)provider.textContent=configured?aiProviderLabelV99(config.provider):'未配置';if(model)model.textContent=config.model||'—';if(size)size.textContent=`${range.text.length.toLocaleString('zh-CN')} 字`;if(preview)preview.textContent=`${importCache.length} 题`;if(badge)badge.textContent=configured?aiProviderLabelV99(config.provider):'未配置';
   if(hint)hint.textContent=range.scope==='selection'?`将只发送当前选中的 ${range.text.length.toLocaleString('zh-CN')} 字；成功后预览显示本次整理结果，导入框原文不变。`:'将整理导入框中的全部原始文本；成功后更新当前预览，导入框原文不变。';
   if(start){start.classList.toggle('ai-hidden-v99',!configured);start.disabled=aiImportRequestV99.running||!range.text||range.text.length>AI_IMPORT_MAX_CHARS_V99;start.textContent=aiImportRequestV99.running?'正在整理……':'开始整理'}
+  const limitHint=$('#ai-import-limit-hint-v992');
+  if(limitHint){
+    const limit=AI_IMPORT_MAX_CHARS_V99.toLocaleString('zh-CN');
+    const over=range.text.length>AI_IMPORT_MAX_CHARS_V99;
+    limitHint.classList.toggle('ai-hidden-v99',!configured||!over);
+    limitHint.textContent=over?`本次${range.label}共 ${range.text.length.toLocaleString('zh-CN')} 字，超过单次 ${limit} 字限制，无法开始整理。请改选“当前选中文本”并在导入框中只选中 ${limit} 字以内的内容，或把原文拆成多段分别整理。`:'';
+  }
   if(settings)settings.classList.toggle('ai-hidden-v99',configured);
   if(privacy){
     if(!configured){privacy.textContent='尚未配置 AI 服务。请先前往“AI 设置”填写接口地址和模型名称。';privacy.className='notice warn'}
