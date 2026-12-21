@@ -13,6 +13,10 @@ const WEBDAV_PASSWORD_SESSION_V378='shiroha_webdav_password_session_v378';
 const WEBDAV_PASSWORD_LOCAL_V378='shiroha_webdav_password_local_v378';
 const WEBDAV_BACKUP_FILE_RE_V378=/^shiroha-web-backup-(\d{8})-(\d{6})-([a-f0-9]{8})\.json$/i;
 const AI_IMPORT_MAX_CHARS_V99=50000;
+const AI_IMPORT_CHUNK_BUDGET_V993=15000;
+const AI_IMPORT_CHUNK_SOFT_MAX_V993=45000;
+const AI_IMPORT_CHUNK_MAX_SPLIT_DEPTH_V993=2;
+const AI_IMPORT_MAX_CHUNKS_V993=500;
 const AI_PREVIEW_MAX_ITEMS_V991=200;
 const AI_REVIEW_DEFAULT_BATCH_V991=20;
 const AI_ANALYSIS_DEFAULT_BATCH_V991=10;
@@ -705,7 +709,18 @@ function refreshAiImportPanelV99(){
   const range=aiImportRangeV992();const provider=$('#ai-import-provider-v99');const model=$('#ai-import-model-v99');const size=$('#ai-import-size-v99');const preview=$('#ai-import-preview-count-v99');const badge=$('#ai-import-badge-v99');const privacy=$('#ai-import-privacy-v99');const start=$('#ai-import-start-btn-v99');const settings=$('#ai-import-settings-btn-v99');const hint=$('#ai-import-range-hint-v992');
   if(provider)provider.textContent=configured?aiProviderLabelV99(config.provider):'未配置';if(model)model.textContent=config.model||'—';if(size)size.textContent=`${range.text.length.toLocaleString('zh-CN')} 字`;if(preview)preview.textContent=`${importCache.length} 题`;if(badge)badge.textContent=configured?aiProviderLabelV99(config.provider):'未配置';
   if(hint)hint.textContent=range.scope==='selection'?`将只发送当前选中的 ${range.text.length.toLocaleString('zh-CN')} 字；成功后预览显示本次整理结果，导入框原文不变。`:'将整理导入框中的全部原始文本；成功后更新当前预览，导入框原文不变。';
-  if(start){start.classList.toggle('ai-hidden-v99',!configured);start.disabled=aiImportRequestV99.running||!range.text||range.text.length>AI_IMPORT_MAX_CHARS_V99;start.textContent=aiImportRequestV99.running?'正在整理……':'开始整理'}
+  if(start){start.classList.toggle('ai-hidden-v99',!configured);start.disabled=aiImportRequestV99.running||!range.text;start.textContent=aiImportRequestV99.running?'正在整理……':'开始整理'}
+  const limitHint=$('#ai-import-limit-hint-v992');
+  if(limitHint){
+    const limit=AI_IMPORT_MAX_CHARS_V99.toLocaleString('zh-CN');
+    const over=range.text.length>AI_IMPORT_MAX_CHARS_V99;
+    limitHint.classList.toggle('ai-hidden-v99',!configured||!over);
+    if(over){
+      const chunkSize=AI_IMPORT_CHUNK_BUDGET_V993.toLocaleString('zh-CN');
+      const approx=Math.max(2,Math.ceil(range.text.length/AI_IMPORT_CHUNK_BUDGET_V993));
+      limitHint.textContent=`本次${range.label}共 ${range.text.length.toLocaleString('zh-CN')} 字，超过单次 ${limit} 字限制，将自动按章节/题目边界分成约 ${approx} 段（每段不超过约 ${chunkSize} 字）依次发送给 AI 整理并合并结果，仍只进入人工确认预览。`;
+    } else limitHint.textContent='';
+  }
   if(settings)settings.classList.toggle('ai-hidden-v99',configured);
   if(privacy){
     if(!configured){privacy.textContent='尚未配置 AI 服务。请先前往“AI 设置”填写接口地址和模型名称。';privacy.className='notice warn'}
@@ -719,6 +734,7 @@ function setAiImportStatusV99(message,type=''){
 function cancelAiImportRequestV99(silent){
   if(!aiImportRequestV99.running)return;
   aiImportSilentCancelV99=!!silent;
+  aiImportRequestV99.cancelled=true;
   if(aiImportRequestV99.controller)try{aiImportRequestV99.controller.abort()}catch(_){}
   if(!silent)setAiImportStatusV99('正在取消本次 AI 整理，现有识别结果不会被修改。','warn');
 }
@@ -1085,6 +1101,893 @@ function bindAiSuggestionActionsV991(){
   $$('[data-ai-analysis-ignore-v991]').forEach(btn=>btn.onclick=()=>{aiAnalysisSuggestionsV991.delete(btn.dataset.aiAnalysisIgnoreV991);renderImportPreview(importCache)});
 }
 
+/* SHIROHA_WEB_V99_3_AUTO_CHUNK_IMPORT_START
+   超大文本（> AI_IMPORT_MAX_CHARS_V99）按章节/题目/答案区等安全边界自动分段，
+   逐段调用 AI 并合并；<= 单次上限时仍走原有单请求路径。 */
+function splitTextLinesWithOffsetsV993(text){
+  const s=String(text||'');const lines=[];let pos=0;
+  while(pos<s.length){
+    const nl=s.indexOf('\n',pos);const end=nl<0?s.length:nl+1;
+    let body=s.slice(pos,end);if(body.endsWith('\n'))body=body.slice(0,-1);if(body.endsWith('\r'))body=body.slice(0,-1);
+    lines.push({start:pos,end,text:body});pos=end;
+  }
+  if(!lines.length)lines.push({start:0,end:0,text:''});
+  return lines;
+}
+function clozeHeadingLineV993(line){
+  return /^\s*(?:(?:第?[一二三四五六七八九十0-9]+)\s*[、.．:：)]\s*)?(?:英语)?(?:完形填空|完型填空|Cloze\s*(?:Test|Passage)?)\s*[:：.]?\s*$/i.test(String(line||''));
+}
+function clozeSectionHeadingLineV993(line){
+  return /^\s*(?:(?:第?[一二三四五六七八九十0-9]+)\s*[、.．:：)]\s*)?(?:阅读理解|单项选择|单选题|多项选择|多选题|判断题|填空题|简答题|书面表达|作文|翻译题|任务型阅读|Reading\s+Comprehension)\s*[:：.]?\s*$/i.test(String(line||''));
+}
+function collectAtomicRangesV993(text){
+  const s=String(text||'');const ranges=[];let m;
+  const add=(start,end,kind)=>{if(end>start)ranges.push({start,end,kind})};
+  const collect=(re,kind)=>{re.lastIndex=0;while((m=re.exec(s))){if(!m[0].length){re.lastIndex++;continue}add(m.index,m.index+m[0].length,kind)}};
+  collect(/```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/g,'code');
+  collect(/!\[[^\]]{0,120}\]\(data:image\/[^)]+\)/g,'image');
+  collect(/\[\[SHIROHA_IMAGE:[^\]\n]+\]\]|\[\[DOCX_IMAGE_\d+\]\]|【DOCX图片\d+[^】\n]*】/g,'image');
+  collect(/【DOCX表格开始】[\s\S]*?(?:【DOCX表格结束】|$)/g,'table');
+  collect(/【DOCX公式OMML(?::|：)[^】\n]*】|【DOCX公式OMML】/g,'formula');
+  collect(/\$\$[\s\S]*?\$\$/g,'math');
+  collect(/\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)/g,'math');
+  collect(/\$(?!\s)(?!\$)[^\n$]{1,400}\$/g,'math');
+  // 完形填空整节视为原子单元：标题 + 短文 + 选项组 + 答案必须一起解析。
+  const lines=splitTextLinesWithOffsetsV993(s);
+  for(let i=0;i<lines.length;i++){
+    if(!clozeHeadingLineV993(lines[i].text))continue;
+    let end=s.length;
+    for(let j=i+1;j<lines.length;j++){
+      const t=lines[j].text.trim();if(!t)continue;
+      if(clozeHeadingLineV993(t)||clozeSectionHeadingLineV993(t)||isVolumeHeading(t)){end=lines[j].start;break}
+      const next=lines.slice(j+1,j+9).map(x=>x.text.trim()).filter(Boolean);
+      if(isChapterHeadingV58911(t,next)||isAnswerSectionHeading(t,next)){end=lines[j].start;break}
+    }
+    add(lines[i].start,end,'cloze');
+    for(let j=i+1;j<lines.length&&lines[j].start<end;j++)i=j;
+  }
+  ranges.sort((a,b)=>a.start-b.start||b.end-a.end);
+  const merged=[];
+  for(const r of ranges){
+    const last=merged[merged.length-1];
+    if(last&&r.start<last.end){if(r.end>last.end)last.end=r.end;if(r.kind!==last.kind)last.kind='mixed';}
+    else merged.push({...r});
+  }
+  return merged;
+}
+function isPosInsideAtomicV993(pos,ranges){
+  return (ranges||[]).some(r=>r.start<pos&&pos<r.end);
+}
+function atomicRangeContainingV993(pos,ranges){
+  return (ranges||[]).find(r=>r.start<pos&&pos<r.end)||null;
+}
+function chunkKindLabelV993(kind){
+  return {answer:'答案解析区',cloze:'完形填空',shared:'共用材料',question:'题目',other:'说明/标题'}[kind]||'题目';
+}
+function makeAbortErrorV993(){
+  const error=new Error('AI 整理已取消');error.name='AbortError';return error;
+}
+
+function isQuestionBoundaryLineV993(line,nextLines=[],group=''){
+  const raw=String(line||'').trim();if(!raw)return false;
+  if(isOptionLine(raw)||isAnswerLine(raw)||isAnalysisLine(raw)||isStandaloneAnswerHeaderV58917(raw)||getHeadingType(raw)||isImportNoiseLine(raw))return false;
+  if(isAnswerAnalysisEntryLine(raw))return false;
+  if(clozeHeadingLineV993(raw)||clozeSectionHeadingLineV993(raw))return false;
+  if(isVolumeHeading(raw)||isChapterHeadingV58911(raw,nextLines))return false;
+  // 紧凑答案表：1.A 2.B 3.C
+  if(/^\s*\d{1,4}\s*[.、．:：]\s*[A-Ha-h]\s*(?:\s+\d{1,4}\s*[.、．:：])/.test(raw))return false;
+  if(getNumberedTypeQuestionLineV592(raw)||getNumberedTypeQuestionHeader(raw))return true;
+  if(hasStrongQuestionNo(raw))return looksLikeNewQuestionLine(raw,group||'');
+  return false;
+}
+function findSharedGroupEndV993(lines,startIdx){
+  const texts=lines.map(line=>String(line.text||'').trim());
+  for(let j=startIdx+1;j<lines.length;j++){
+    const t=texts[j];if(!t)continue;
+    const next=texts.slice(j+1,j+7).filter(Boolean);
+    if(clozeHeadingLineV993(t))return j;
+    if(sharedStemBoundaryV377(t,next))return j;
+  }
+  return lines.length;
+}
+function extractSharedContextV993(lines,startIdx,endIdx){
+  const raw=lines.slice(startIdx,Math.min(endIdx,startIdx+40)).map(line=>String(line.text||'').trim()).filter(Boolean).join('\n');
+  return raw.slice(0,800);
+}
+function isAnswerHeadingRawV993(line){
+  const s=String(line||'').trim().replace(/[\s　]+/g,'');
+  if(!s||s.length>30)return false;
+  if(/^(?:[一二三四五六七八九十]+[、.．:：]?)?(?:答案|参考答案|标准答案|正确答案|答案解析|答案及解析|答案与解析|答案详解|参考答案与解析|参考答案及解析|参考答案和解析|试题解析|真题答案|解析)$/.test(s))return true;
+  return /^(?:[一二三四五六七八九十]+[、.．:：]?)?(?:参考答案|标准答案|正确答案|答案解析|试题解析)(?:与|及|和)?(?:解析|详解|分析|答案)?$/.test(s);
+}
+function isAnswerHeadingLineV993(line,nextLines=[]){
+  if(isAnswerSectionHeading(line,nextLines))return true;
+  if(!isAnswerHeadingRawV993(line))return false;
+  const look=(nextLines||[]).slice(0,8).map(x=>String(x||'').trim()).filter(Boolean);
+  if(!look.length)return true;
+  if(look.some(isAnswerAnalysisEntryLine))return true;
+  if(look.some(l=>/【\s*(?:答案|解析)\s*】|(?:答案|正确答案|参考答案|标准答案|解析|分析)\s*[:：]|故(?:答案)?选|本题(?:答案)?(?:为|选)/.test(l)))return true;
+  // “参考答案与解析”等强标题即使首行不是标准条目格式，也直接进入答案解析区。
+  return /(?:与|及|和)?(?:解析|详解)/.test(String(line||'').replace(/\s+/g,''))||/^[一二三四五六七八九十]+[、.．:：]?(?:参考)?答案/.test(String(line||'').trim());
+}
+function isHeadingOnlyTextV993(value){
+  const lines=String(value||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  if(!lines.length)return true;
+  return lines.every(line=>isVolumeHeading(line)||isChapterHeadingV58911(line,[])||isAnswerHeadingRawV993(line)||isImportNoiseLine(line)||clozeHeadingLineV993(line)||clozeSectionHeadingLineV993(line));
+}
+function buildAiImportUnitsV993(text){
+  const s=String(text||'');const lines=splitTextLinesWithOffsetsV993(s);const atomicRanges=collectAtomicRangesV993(s);
+  const cuts=[];let volume='',chapter='',group='',answerMode=false;
+  let sharedRange=null,forceCutAt=-1,forceKind='question';
+  const kindNow=()=>answerMode?'answer':(sharedRange&&sharedRange.active?'shared':'question');
+  const addCut=(lineIndex,extra={})=>{
+    const line=lines[Math.min(lineIndex,lines.length-1)];
+    const startOffset=lineIndex>=lines.length?s.length:(line?.start||0);
+    const meta={lineIndex,startOffset,volume,chapter,group,kind:kindNow(),sharedLabel:sharedRange?.label||'',sharedContext:sharedRange?.context||'',...extra};
+    const prev=cuts[cuts.length-1];
+    if(prev&&prev.lineIndex===lineIndex){cuts[cuts.length-1]={...prev,...meta,heading:prev.heading||meta.heading,sharedLabel:meta.sharedLabel||prev.sharedLabel,sharedContext:meta.sharedContext||prev.sharedContext};}
+    else if(!prev||prev.lineIndex<lineIndex)cuts.push(meta);
+  };
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i];const raw=line.text;const t=raw.trim();
+    if(forceCutAt===i){
+      sharedRange=null;forceCutAt=-1;
+      if(t)addCut(i,{kind:answerMode?'answer':forceKind});
+    }
+    if(!t)continue;
+    if(sharedRange&&sharedRange.endIdx!=null&&i>=sharedRange.endIdx)sharedRange=null;
+    const atom=atomicRangeContainingV993(line.start,atomicRanges);
+    if(atom){
+      // 行首落在大原子结构内部（代码块/表格/多行公式/图片等）：不能作为切分点。
+      if(atom.kind==='cloze'&&atom.start===line.start){
+        const startIdx=i;let endIdx=lines.length;
+        for(let j=i+1;j<lines.length;j++){if(lines[j].start>=atom.end){endIdx=j;break;}}
+        answerMode=false;sharedRange=null;
+        addCut(startIdx,{kind:'cloze',heading:true,cloze:true});
+        i=Math.max(i,endIdx-1);forceCutAt=endIdx;forceKind='question';
+      }
+      continue;
+    }
+    const next=lines.slice(i+1,i+7).map(x=>x.text.trim()).filter(Boolean);
+    if(clozeHeadingLineV993(t)){
+      // 单独出现的完形填空标题通常会在 collectAtomicRangesV993 中形成 cloze 原子区；
+      // 这里作为兜底，仍把它作为新单元起点。
+      addCut(i,{kind:'cloze',heading:true,cloze:true});
+      continue;
+    }
+    if(isVolumeHeading(t)){volume=getVolumeLabel(t);chapter='';group='';answerMode=false;sharedRange=null;addCut(i,{kind:'question',heading:true,boundary:'volume'});continue;}
+    if(isChapterHeadingV58911(t,next)){chapter=t;group='';sharedRange=null;addCut(i,{heading:true,boundary:'chapter'});continue;}
+    if(isAnswerHeadingLineV993(t,next)){answerMode=true;sharedRange=null;addCut(i,{kind:'answer',heading:true,boundary:'answer'});continue;}
+    if(isGenericQuestionSectionHeading(t,next)){answerMode=false;sharedRange=null;group=t;addCut(i,{heading:true,boundary:'section'});continue;}
+    const heading=getHeadingType(t);
+    if(heading){answerMode=false;sharedRange=null;group=heading;addCut(i,{heading:true,boundary:'type',typeLabel:heading});continue;}
+    if(isImportNoiseLine(t))continue;
+    if(!answerMode){
+      const intro=sharedStemIntroV377(t);
+      if(intro){
+        const endIdx=findSharedGroupEndV993(lines,i);
+        const blockEnd=endIdx<lines.length?lines[endIdx].start:s.length;
+        const blockLen=blockEnd-line.start;
+        if(blockLen<=AI_IMPORT_CHUNK_SOFT_MAX_V993){
+          sharedRange={active:true,label:intro.label,context:'',endIdx};
+          addCut(i,{kind:'shared',heading:true,sharedLabel:intro.label});
+          i=Math.max(i,endIdx-1);forceCutAt=endIdx;forceKind='question';
+          continue;
+        }
+        sharedRange={active:true,label:intro.label,context:extractSharedContextV993(lines,i,endIdx),endIdx};
+        addCut(i,{kind:'shared',heading:true,sharedLabel:intro.label,sharedContext:sharedRange.context});
+        continue;
+      }
+    }
+    if(answerMode&&isAnswerAnalysisEntryLine(t)){addCut(i,{boundary:'answer_entry'});continue;}
+    if(answerMode&&/^\s*\d{1,4}\s*[.、．:：]\s*(?:【答案】\s*)?[A-Ha-h]{1,8}(?:\s|$|[。．.、，,；;：:]|【|\[|解析|分析|\d)/.test(t)){addCut(i,{boundary:'answer_entry'});continue;}
+    if(isQuestionBoundaryLineV993(t,next,group)){addCut(i,{boundary:'question'});continue;}
+  }
+  if(!cuts.length||cuts[0].startOffset>0)cuts.unshift({lineIndex:0,startOffset:0,volume:'',chapter:'',group:'',kind:'question'});
+  let units=[];
+  for(let i=0;i<cuts.length;i++){
+    const cut=cuts[i];const endOffset=i+1<cuts.length?cuts[i+1].startOffset:s.length;
+    if(endOffset<=cut.startOffset)continue;
+    const unit={startOffset:cut.startOffset,endOffset,kind:cut.kind||'question',volume:cut.volume||'',chapter:cut.chapter||'',group:cut.group||'',typeLabel:cut.typeLabel||'',sharedLabel:cut.sharedLabel||'',sharedContext:cut.sharedContext||''};
+    units.push(unit);
+  }
+  // 纯标题单元并入相邻题目单元，避免把只有标题的行单独发给 AI。
+  const merged=[];
+  for(let i=0;i<units.length;i++){
+    const unit=units[i];const body=s.slice(unit.startOffset,unit.endOffset);
+    if(isHeadingOnlyTextV993(body)&&i+1<units.length&&units[i+1].startOffset===unit.endOffset){
+      const next=units[i+1];next.startOffset=unit.startOffset;
+      if(unit.kind==='answer'||next.kind==='answer')next.kind='answer';
+      next.volume=next.volume||unit.volume;next.chapter=next.chapter||unit.chapter;next.group=next.group||unit.group;next.typeLabel=next.typeLabel||unit.typeLabel;
+      continue;
+    }
+    if(isHeadingOnlyTextV993(body)&&!units[i+1]&&merged.length&&merged[merged.length-1].kind===unit.kind&&merged[merged.length-1].endOffset===unit.startOffset){
+      const prev=merged[merged.length-1];prev.endOffset=unit.endOffset;
+      prev.volume=unit.volume||prev.volume;prev.chapter=unit.chapter||prev.chapter;prev.group=unit.group||prev.group;prev.typeLabel=unit.typeLabel||prev.typeLabel;
+      continue;
+    }
+    if(isHeadingOnlyTextV993(body)&&!merged.length&&!units[i+1]){merged.push(unit);continue;}
+    merged.push(unit);
+  }
+  return {units:merged,atomicRanges};
+}
+function chooseSafeCutV993(text,start,limitEnd,hardEnd,atomicRanges){
+  const slice=text.slice(start,limitEnd);const candidates=[];
+  const addCandidates=(re,score)=>{let m;re.lastIndex=0;while((m=re.exec(slice))){const pos=start+m.index+m[0].length;if(pos>start&&pos<limitEnd)candidates.push({pos,score});if(!m[0].length)re.lastIndex++;}};
+  addCandidates(/\n[ \t]*\n+/g,4);
+  addCandidates(/\n(?=[ \t]*(?:[A-Ha-h]\s*[、.．:：，,]|[（(]\s*[A-Ha-h1-9]\s*[）)]))/g,5);
+  addCandidates(/\n/g,3);
+  addCandidates(/[。！？!?；;](?:[”’」』）)\]]*)?(?=\s|$)/g,2);
+  addCandidates(/[。！？!?；;]/g,2);
+  addCandidates(/[ \t]+/g,1);
+  const minPos=start+Math.max(1,Math.floor((limitEnd-start)*0.25));
+  const safe=candidates.filter(c=>c.pos>=minPos&&!isPosInsideAtomicV993(c.pos,atomicRanges));
+  if(!safe.length)return -1;
+  safe.sort((a,b)=>b.pos-a.pos||b.score-a.score);
+  return safe[0].pos;
+}
+function splitOversizedRangeV993(text,unit,limit,atomicRanges){
+  const pieces=[];let pos=unit.startOffset;
+  while(pos<unit.endOffset){
+    if(unit.endOffset-pos<=limit){pieces.push({startOffset:pos,endOffset:unit.endOffset});break;}
+    const limitEnd=Math.min(unit.endOffset,pos+limit);
+    let cut=chooseSafeCutV993(text,pos,limitEnd,unit.endOffset,atomicRanges);
+    if(cut<=pos){
+      cut=limitEnd;
+      const atom=atomicRangeContainingV993(cut,atomicRanges);
+      if(atom){
+        if(atom.end<=unit.endOffset)cut=atom.end;
+        else if(atom.start>pos)cut=atom.start;
+      }
+      if(cut<=pos){
+        // 没有可选安全标点：退化到按硬上限切分，但尽量不落在原子结构内部。
+        cut=Math.min(unit.endOffset,pos+Math.max(1,limit));
+        const inside=atomicRangeContainingV993(cut,atomicRanges);
+        if(inside){if(inside.end<=unit.endOffset)cut=inside.end;else if(inside.start>pos)cut=inside.start;}
+        else if(cut<unit.endOffset){
+          const nl=text.lastIndexOf('\n',cut-1);
+          if(nl>pos)cut=nl+1;
+        }
+      }
+      if(cut<=pos)cut=Math.min(unit.endOffset,pos+Math.max(1,limit));
+    }
+    if(cut>=unit.endOffset){pieces.push({startOffset:pos,endOffset:unit.endOffset});break;}
+    pieces.push({startOffset:pos,endOffset:cut});pos=cut;
+  }
+  return pieces;
+}
+function buildAiImportChunksV993(text,options={}){
+  const s=String(text||'');
+  const budget=Math.max(500,Number(options.budget||AI_IMPORT_CHUNK_BUDGET_V993)||AI_IMPORT_CHUNK_BUDGET_V993);
+  const softMax=Math.max(budget,Number(options.softMax||AI_IMPORT_CHUNK_SOFT_MAX_V993)||AI_IMPORT_CHUNK_SOFT_MAX_V993);
+  const maxChunks=Math.max(1,Number(options.maxChunks||AI_IMPORT_MAX_CHUNKS_V993)||AI_IMPORT_MAX_CHUNKS_V993);
+  const {units,atomicRanges}=buildAiImportUnitsV993(s);
+  const rawChunks=[];let cur=null;
+  const flush=()=>{if(cur){rawChunks.push(cur);cur=null}};
+  const sameMeta=(a,b)=>a.kind===b.kind&&a.volume===b.volume&&a.chapter===b.chapter&&a.group===b.group&&a.sharedLabel===b.sharedLabel;
+  let continuationSeq=0;
+  units.forEach(unit=>{
+    const len=unit.endOffset-unit.startOffset;
+    if(len>softMax){
+      flush();
+      continuationSeq++;
+      const pieces=splitOversizedRangeV993(s,unit,budget,atomicRanges);
+      pieces.forEach((piece,idx)=>{
+        rawChunks.push({...unit,startOffset:piece.startOffset,endOffset:piece.endOffset,continuationGroup:`cont-${continuationSeq}`,partIndex:idx+1,partCount:pieces.length,continued:idx>0});
+      });
+      return;
+    }
+    if(len>budget){
+      if(cur&&sameMeta(cur,unit)&&cur.endOffset===unit.startOffset&&(cur.endOffset-cur.startOffset)+len<=softMax&&!cur.continuationGroup){
+        cur.endOffset=unit.endOffset;cur.typeLabel=cur.typeLabel||unit.typeLabel;cur.sharedContext=cur.sharedContext||unit.sharedContext;return;
+      }
+      flush();rawChunks.push({...unit});return;
+    }
+    if(cur&&sameMeta(cur,unit)&&cur.endOffset===unit.startOffset&&(cur.endOffset-cur.startOffset)+len<=budget&&!cur.continuationGroup){
+      cur.endOffset=unit.endOffset;cur.typeLabel=cur.typeLabel||unit.typeLabel;cur.sharedContext=cur.sharedContext||unit.sharedContext;return;
+    }
+    flush();cur={...unit};
+  });
+  flush();
+  if(!rawChunks.length&&s.length)rawChunks.push({startOffset:0,endOffset:s.length,kind:'question',volume:'',chapter:'',group:'',typeLabel:'',sharedLabel:'',sharedContext:''});
+  if(rawChunks.length>maxChunks)throw new Error(`文本过大，自动分段后仍有 ${rawChunks.length} 段，超过上限 ${maxChunks} 段。请缩小处理范围或先拆分原文。`);
+  return rawChunks.map((chunk,index)=>({
+    ...chunk,
+    index,
+    chunkId:`chunk-${String(index+1).padStart(3,'0')}`,
+    sourceText:s.slice(chunk.startOffset,chunk.endOffset),
+    kindLabel:chunkKindLabelV993(chunk.kind),
+    continuationGroup:chunk.continuationGroup||'',
+    partIndex:chunk.partIndex||0,
+    partCount:chunk.partCount||0,
+    continued:!!chunk.continued
+  }));
+}
+
+function aiChunkLabelV993(chunk){
+  const part=chunk.continuationGroup?`，续写${chunk.partIndex}/${chunk.partCount||'?'}`:'';
+  return `第${chunk.index+1}段（${chunk.chunkId}${part}）`;
+}
+function chunkContextLinesV993(chunk){
+  return [chunk.volume,chunk.chapter,chunk.typeLabel||chunk.group].map(x=>String(x||'').trim()).filter(Boolean);
+}
+function chunkContextPrefixV993(chunk,body){
+  const existing=String(body||'').split(/\r?\n/).slice(0,16).map(x=>x.trim()).filter(Boolean);
+  const missing=chunkContextLinesV993(chunk).filter(line=>!existing.includes(line));
+  return missing.length?missing.join('\n')+'\n'+body:body;
+}
+function collectChunkImageTokensV993(value){
+  const tokens=[];const re=/\[\[SHIROHA_IMAGE:[^\]\n]+\]\]|!\[[^\]]{0,120}\]\(data:image\/[^)]+\)|\[\[DOCX_IMAGE_\d+\]\]|【DOCX图片\d+[^】\n]*】|【DOCX公式OMML(?::|：)?[^】\n]*】/g;
+  for(const match of String(value||'').matchAll(re))tokens.push(match[0]);
+  return tokens;
+}
+function collectQuestionTextV993(questions){
+  return (questions||[]).map(q=>[
+    q.question||'',
+    ...(q.options||[]).map(o=>o.text||''),
+    q.analysis||'',
+    ...(q.clozeItems||[]).map(item=>(item.options||[]).map(o=>o.text||'').join('\n'))
+  ].join('\n')).join('\n');
+}
+function countTokenMapV993(tokens){
+  const map=new Map();(tokens||[]).forEach(t=>map.set(t,(map.get(t)||0)+1));return map;
+}
+function checkChunkImageIntegrityV993(chunk,questions){
+  const input=countTokenMapV993(collectChunkImageTokensV993(chunk.sourceText));
+  if(!input.size)return {missing:[],extra:[]};
+  const output=countTokenMapV993(collectChunkImageTokensV993(collectQuestionTextV993(questions)));
+  const missing=[],extra=[];
+  input.forEach((count,token)=>{const got=output.get(token)||0;if(got<count)missing.push(`${token} 缺少${count-got}处`)});
+  output.forEach((count,token)=>{const want=input.get(token)||0;if(count>want)extra.push(`${token} 多出${count-want}处`)});
+  return {missing,extra};
+}
+function buildAiChunkMessagesV993(chunk,{requestedMode='direct_questions',fallbackReason='',previousSummary='',chunkCount=0}={}){
+  const schema='{"mode":"direct_questions|clean_text","cleanedText":"","cleanedAnswerText":"","questions":[{"number":"1","type":"single|multiple|judge|blank|short","question":"原题干","options":[{"key":"A","text":"原选项"}],"answer":["A"],"blankAnswers":[["主答案","等价答案"]],"analysis":"原文解析","category":"原章节","score":null,"subject":"","grade":"","difficulty":"","knowledgePoints":[],"tags":[],"source":""}],"notes":[]}';
+  const kindDesc={question:'题目区（可能包含题型分区或若干完整题目）',shared:'共用材料/题干区（材料与所属小题一起）',cloze:'完形填空整节（短文、编号空位、选项组和答案须完整保留）',answer:'独立答案解析区（只清洗答案与解析文本，不创建新题）'}[chunk.kind]||'题目区';
+  const continuation=chunk.continuationGroup?`本段是同一超长内容经安全边界切分后的第 ${chunk.partIndex}/${chunk.partCount||'?'} 部分；如无法判断原题号可省略 number，不要补写其他部分的内容。`:'';
+  const shared=chunk.sharedContext?`共用材料上下文（仅供理解本段小题，不得据此凭空新增题目）：\n${chunk.sharedContext}`:'';
+  const system=`你是 Shiroha Quiz 的题库 AI 结构化清洗助手。只依据收到的本段题库原文整理结构，不得重新解题、改写题意或补充原文不存在的内容。
+本次是超大文本自动分段整理：当前为第 ${chunk.index+1}/${chunkCount||'?'} 段（chunkId=${chunk.chunkId}），本段类型：${kindDesc}。
+分段规则：
+1. requestedMode=direct_questions 时优先返回结构化 questions；只有原文不足以可靠结构化时才返回 clean_text。
+2. requestedMode=clean_text 时必须返回 cleanedText，作为结构化失败后的兼容兜底。
+3. 只处理 sourceText 中本段内容，不要依据 previousChunkSummary 生成新题，也不要把其他段落的题目拼进来；previousChunkSummary 仅用于避免重复边界题。
+4. 同一题号在不同章节或题型分区重复时不得合并；跨段答案不要自行合并。
+5. 独立答案区（chunkKind=answer）只返回 cleanedText（保留原题号、答案和解析），不要创建 questions；客户端会用本地解析器按题号/章节/题型匹配回题目区。
+6. [[SHIROHA_IMAGE:img_0001]]、Markdown data:image 图片、[[DOCX_IMAGE_N]]、【DOCX图片…】、【DOCX表格开始】…【DOCX表格结束】、【DOCX公式OMML…】等占位符必须原样完整保留在对应位置，不得删除、改写或移动到其他题。
+7. 无法确认的边界、缺失选项、疑似漏题只写 notes，不要凭空补写；必须逐字保留本段已有题号、章节名和题型分区信息。
+${continuation}
+结构化要求：
+- type 只允许 single / multiple / judge / blank / short；question 必须非空。
+- options 仅允许 A-H 且键不重复；无选项返回 []。
+- 单选/多选 answer 用选项字母数组；判断题可用 正确/错误；无法确认返回 []。
+- 多空填空优先返回 blankAnswers；简答题只保留原文已有参考答案。
+- analysis 没有可靠原文来源时返回空字符串，不得生成新解析。
+- number、category 等已有元数据应尽量保留；没有时不要编造。
+严格要求：禁止凭空增加题目、选项、答案、数字、单位、人名、项目名或真实事件；碎片题只有原文证据明确时才能合并；怀疑漏题只写 notes，不得补写。只输出合法 JSON，不要 Markdown 或额外解释。输出结构：${schema}`;
+  const payload={
+    task:'refactor_questions_chunk',
+    requestedMode,
+    fallbackReason,
+    chunkId:chunk.chunkId,
+    chunkIndex:chunk.index+1,
+    chunkCount,
+    chunkKind:chunk.kind,
+    chunkKindLabel:chunk.kindLabel||chunkKindLabelV993(chunk.kind),
+    volume:chunk.volume||'',
+    chapter:chunk.chapter||'',
+    group:chunk.group||'',
+    typeLabel:chunk.typeLabel||'',
+    sharedLabel:chunk.sharedLabel||'',
+    sharedContext:chunk.sharedContext||'',
+    continuationGroup:chunk.continuationGroup||'',
+    continuationPart:chunk.partIndex||0,
+    continuationPartCount:chunk.partCount||0,
+    previousChunkSummary:previousSummary||'',
+    sourceText:chunk.sourceText
+  };
+  const messages=[{role:'system',content:system},{role:'user',content:JSON.stringify(payload)}];
+  if(shared)messages[0].content+='\n本段共用材料提示：\n'+shared;
+  return messages;
+}
+function chunkSummaryForNextV993(chunk,result){
+  const nums=(result.questions||[]).map(q=>String(q.number||'')).filter(Boolean).slice(0,8);
+  const entries=(result.entries||[]).map(e=>String(e.number||'')).filter(Boolean).slice(0,8);
+  return JSON.stringify({chunkId:chunk.chunkId,kind:chunk.kind,chapter:chunk.chapter||'',group:chunk.group||'',questionNumbers:nums,answerNumbers:entries});
+}
+function parseChunkLocallyV993(chunk,body){
+  const prevWarnings=importWarnings,prevReport=importReport,prevDiagnostics=importDiagnostics;
+  const text=chunkContextPrefixV993(chunk,String(body||'').trim());
+  try{
+    importWarnings=[];importReport='';importDiagnostics=null;
+    const questions=parseTextQuestions(text,$('#import-strategy')?.value||'auto');
+    return {questions:Array.isArray(questions)?questions:[],warnings:[...importWarnings],report:importReport,diagnostics:importDiagnostics};
+  }finally{
+    importWarnings=prevWarnings;importReport=prevReport;importDiagnostics=prevDiagnostics;
+  }
+}
+function attachChunkMetaV993(question,chunk,index){
+  const raw=question&&typeof question==='object'?question:{};
+  const prevMeta=getSourceMetaV58910(raw)||{};
+  const volume=raw.volume||chunk.volume||prevMeta.volume||'';
+  const chapter=chunk.chapter||raw.importChapterTitle||prevMeta.chapter||'';
+  const group=raw.group||chunk.group||chunk.typeLabel||prevMeta.group||'';
+  const category=raw.category||chapter||group||'';
+  const normalized=normalizeQuestion({...raw,id:makeId('qchunk',chunk.chunkId,index),volume,group,category,importChapterTitle:chapter||raw.importChapterTitle||''},index);
+  attachSourceMetaV58910(normalized,{
+    ...prevMeta,
+    chunkId:chunk.chunkId,
+    chunkIndex:chunk.index,
+    chunkKind:chunk.kind,
+    sourceChunkStart:chunk.startOffset,
+    sourceChunkEnd:chunk.endOffset,
+    volume,
+    chapter,
+    group
+  });
+  return normalized;
+}
+function attachChunkMetaToEntriesV993(entries,chunk){
+  return (entries||[]).map(entry=>({
+    ...entry,
+    volume:entry.volume||chunk.volume||'',
+    chapter:entry.chapter||chunk.chapter||'',
+    group:entry.group||chunk.group||chunk.typeLabel||'',
+    chunkId:chunk.chunkId,
+    chunkIndex:chunk.index
+  }));
+}
+function entriesFromAnswerChunkPayloadV993(payload,chunk){
+  const label=aiChunkLabelV993(chunk);let entries=[];
+  if(payload?.cleanedText){
+    const context=chunkContextPrefixV993(chunk,payload.cleanedText);
+    entries=parseAnswerAnalysisEntries(context);
+  }
+  if(!entries.length&&payload?.structuredUsable&&(payload.questions||[]).length){
+    entries=(payload.questions||[]).map(q=>({
+      number:String(q.number??''),volume:'',chapter:'',group:q.category||'',
+      answer:[...(q.answer||[])].filter(a=>/^[A-H]$/.test(String(a).toUpperCase())||isJudgeSymbolAnswer(a)),
+      analysis:q.analysis||'',raw:q.question||''
+    })).filter(e=>e.number&&e.answer.length);
+  }
+  return attachChunkMetaToEntriesV993(entries,chunk);
+}
+function markChunkSplitWorthyV993(error,message){
+  const wrapped=new Error(message||error?.message||'分段处理失败');
+  wrapped.chunkSplitWorthy=true;wrapped.cause=error;return wrapped;
+}
+async function requestAiChunkPassV993(chunk,ctx,mode,fallbackReason,previousSummary,extra={}){
+  if(ctx.revision!==sourceRevision)throw makeAbortErrorV993();
+  if(aiImportRequestV99.cancelled||aiImportSilentCancelV99)throw makeAbortErrorV993();
+  const target=extra.chunkOverride||chunk;
+  const messages=buildAiChunkMessagesV993(target,{requestedMode:mode,fallbackReason,previousSummary,chunkCount:ctx.chunks.length});
+  const result=await withAiTimeoutV99(ctx.config.timeoutSeconds,controller=>{
+    aiImportRequestV99.controller=controller;
+    return requestAiChatV99(ctx.requestConfig,messages,{controller});
+  });
+  if(ctx.revision!==sourceRevision)throw makeAbortErrorV993();
+  if(aiImportRequestV99.cancelled||aiImportSilentCancelV99)throw makeAbortErrorV993();
+  return parseAiRefactorPayloadV384(result.content);
+}
+async function processChunkTextV993(chunk,ctx,previousSummary){
+  const label=aiChunkLabelV993(chunk);const notes=[];const warnings=[];let usedFallback=false;let mode='direct_questions';
+  if(chunk.kind==='answer'){
+    let payload=null;let primaryError='';let parseError=null;
+    try{payload=await requestAiChunkPassV993(chunk,ctx,'clean_text','',previousSummary)}
+    catch(error){if(error?.name==='AbortError'||error?.chunkSplitWorthy)throw error;primaryError=String(error?.message||error||'AI 请求失败')}
+    if(!payload){
+      throw new Error(`${label}答案区整理失败：${primaryError||'AI 未返回有效结果'}`);
+    }
+    if(payload.notes?.length)notes.push(...payload.notes);
+    if(payload.structuredIssues?.length&&!payload.cleanedText)notes.push(...payload.structuredIssues);
+    let entries=entriesFromAnswerChunkPayloadV993(payload,chunk);
+    if(!entries.length&&!payload.cleanedText){
+      // 偶尔模型会把答案区按题目对象返回；若没有 cleanedText，再明确请求一次只返回清洗文本。
+      try{
+        const fallbackReason=[...(payload.structuredIssues||[]),'答案区需要返回 cleanedText'].filter(Boolean).join('；');
+        payload=await requestAiChunkPassV993(chunk,ctx,'clean_text',fallbackReason,previousSummary);
+        if(payload.notes?.length)notes.push(...payload.notes);
+        entries=entriesFromAnswerChunkPayloadV993(payload,chunk);
+      }catch(error){if(error?.name==='AbortError')throw error;throw markChunkSplitWorthyV993(error,`${label}答案区整理失败：${error.message||error}`)}
+    }
+    if(!entries.length)throw markChunkSplitWorthyV993(null,`${label}答案区未识别到可匹配的答案解析条目`);
+    return {questions:[],entries,notes,warnings,usedFallback:false,mode:'clean_text',imagesMissing:[],imagesExtra:[]};
+  }
+  let payload=null;let primaryError='';let fallbackReason='';
+  try{payload=await requestAiChunkPassV993(chunk,ctx,'direct_questions','',previousSummary)}
+  catch(error){if(error?.name==='AbortError'||error?.chunkSplitWorthy)throw error;primaryError=String(error?.message||error||'AI 请求失败')}
+  if(!payload)throw new Error(`${label}整理失败：${primaryError||'AI 未返回有效结果'}`);
+  if(payload.notes?.length)notes.push(...payload.notes);
+  if(payload.structuredIssues?.length)warnings.push(...payload.structuredIssues);
+  let questions=[];let parserWarnings=[];
+  if(payload.structuredUsable&&payload.questions?.length){
+    questions=payload.questions;
+    mode='direct_questions';
+  }else if(payload.cleanedText){
+    usedFallback=true;mode='clean_text';
+    fallbackReason=[...(payload.structuredIssues||[]),'AI 未返回可用结构化题目'].filter(Boolean).join('；');
+    notes.push(`第${chunk.index+1}段结构化结果不可用，已用本段清洗文本进行本地解析：${fallbackReason||'结构化结果不可用'}`);
+    try{
+      const parsed=parseChunkLocallyV993(chunk,payload.cleanedText);
+      questions=parsed.questions;parserWarnings=parsed.warnings||[];
+      if(parsed.report)notes.push(`本地解析：${parsed.report}`);
+    }catch(error){throw markChunkSplitWorthyV993(error,`${label}清洗文本进入本地解析器失败：${error.message||error}`)}
+  }else{
+    fallbackReason=[primaryError,...(payload.structuredIssues||[]),'AI 未返回可用结构化题目'].filter(Boolean).join('；')||'结构化结果不可用';
+    notes.push(`第${chunk.index+1}段结构化结果不可用，已自动改用 clean_text 兜底：${fallbackReason.slice(0,160)}`);
+    let second=null;
+    try{second=await requestAiChunkPassV993(chunk,ctx,'clean_text',fallbackReason,previousSummary)}
+    catch(error){if(error?.name==='AbortError')throw error;throw new Error(`${label}文本兜底请求失败：${error.message||error}`)}
+    if(second.notes?.length)notes.push(...second.notes);
+    if(!second.cleanedText)throw markChunkSplitWorthyV993(null,`${label}结构化结果不可用，文本兜底也未返回 cleanedText：${fallbackReason||'空响应'}`);
+    usedFallback=true;mode='clean_text';
+    try{
+      const parsed=parseChunkLocallyV993(chunk,second.cleanedText);
+      questions=parsed.questions;parserWarnings=parsed.warnings||[];
+      if(parsed.report)notes.push(`本地解析：${parsed.report}`);
+    }catch(error){throw markChunkSplitWorthyV993(error,`${label}清洗文本进入本地解析器失败：${error.message||error}`)}
+  }
+  if(!questions.length)throw markChunkSplitWorthyV993(null,`${label}未得到有效题目`);
+  const images=checkChunkImageIntegrityV993(chunk,questions);
+  if(images.missing.length)throw markChunkSplitWorthyV993(null,`${label}图片/占位符完整性校验失败：${images.missing.join('；')}`);
+  if(images.extra.length)warnings.push(`AI 返回图片/占位符数量多于原文：${images.extra.join('；')}，请人工核对`);
+  let mapped=questions.map((q,index)=>attachChunkMetaV993(q,chunk,index));
+  if(chunk.kind==='shared'){
+    try{
+      const groups=detectSharedStemGroupsV377(chunk.sourceText);
+      if(groups.length){
+        const expanded=expandSharedStemQuestionsV377(mapped,groups);
+        if(expanded.changedQuestions>0){
+          mapped=expanded.questions.map((q,index)=>attachChunkMetaV993(q,chunk,index));
+          notes.push(...(expanded.segments||[]));
+        }
+      }
+    }catch(_){}
+    if(chunk.sharedContext&&mapped.length){
+      const material=String(chunk.sharedContext||'').trim();
+      const materialKey=sharedStemComparableTextV377(material);
+      const head=materialKey.slice(0,Math.min(36,materialKey.length));
+      if(head.length>=4){
+        mapped=mapped.map((q,index)=>{
+          const questionKey=sharedStemComparableTextV377(q.question||'');
+          if(questionKey.includes(head))return q;
+          return normalizeQuestion({...q,id:q.id,question:[material,q.question].filter(Boolean).join('\n\n')},index);
+        }).map((q,index)=>attachChunkMetaV993(q,chunk,index));
+      }
+    }
+  }
+  return {
+    questions:mapped,
+    entries:[],
+    notes,
+    warnings:[...parserWarnings,...warnings],
+    usedFallback,
+    mode,
+    imagesMissing:images.missing,
+    imagesExtra:images.extra
+  };
+}
+
+function chunkAnswerEntriesCompatibleV993(question,entry){
+  const ans=(entry?.answer||[]).map(x=>String(x||'').toUpperCase());
+  if(!ans.length)return false;
+  if(question.type==='judge')return ans.some(a=>isJudgeSymbolAnswer(a))||ans.every(a=>['A','B'].includes(a));
+  if(['single','multiple'].includes(question.type)){
+    const keys=new Set((question.options||[]).map(o=>String(o.key||'').toUpperCase()));
+    if(keys.size)return ans.every(a=>keys.has(a));
+    return ans.every(a=>/^[A-H]$/.test(a));
+  }
+  return true;
+}
+function entryStrongSectionV993(entry){
+  return [normalizeSectionLabelV58911(entry?.volume||''),normalizeSectionLabelV58911(entry?.chapter||'')].filter(Boolean).join('|');
+}
+function questionStrongSectionV993(question){
+  const meta=getSourceMetaV58910(question)||{};
+  const chapter=meta.chapter||question.importChapterTitle||question.chapter||'';
+  const volume=meta.volume||question.volume||'';
+  return [normalizeSectionLabelV58911(volume),normalizeSectionLabelV58911(chapter)].filter(Boolean).join('|');
+}
+function questionSectionKeyV993(question){
+  const meta=getSourceMetaV58910(question)||{};
+  return {
+    volume:normalizeSectionLabelV58911(meta.volume||question.volume||''),
+    chapter:normalizeSectionLabelV58911(meta.chapter||question.importChapterTitle||question.chapter||''),
+    group:normalizeSectionLabelV58911(meta.group||question.group||question.category||''),
+    groupType:sectionKeyFromText(meta.group||question.group||question.category||'')
+  };
+}
+function entrySectionKeyV993(entry){
+  return {
+    volume:normalizeSectionLabelV58911(entry?.volume||''),
+    chapter:normalizeSectionLabelV58911(entry?.chapter||''),
+    group:normalizeSectionLabelV58911(entry?.group||''),
+    groupType:sectionKeyFromText(entry?.group||'')
+  };
+}
+function sectionsCompatibleV993(qKey,eKey){
+  if(qKey.volume&&eKey.volume&&qKey.volume!==eKey.volume)return false;
+  if(qKey.chapter&&eKey.chapter&&qKey.chapter!==eKey.chapter)return false;
+  if(qKey.group&&eKey.group){
+    if(qKey.group===eKey.group)return true;
+    if(qKey.groupType&&eKey.groupType&&qKey.groupType===eKey.groupType)return true;
+    return false;
+  }
+  if(qKey.groupType&&eKey.groupType&&qKey.groupType!==eKey.groupType)return false;
+  return true;
+}
+function sectionSpecificityV993(key){
+  return (key.volume?1:0)+(key.chapter?1:0)+(key.group?1:0);
+}
+function applyChunkAnswerEntriesV993(questions,entries){
+  const qs=(questions||[]).map((q,i)=>normalizeQuestion(q,i));
+  const entryList=(entries||[]).map(e=>({...e,answer:[...(e.answer||[])]}));
+  const matchedQuestions=new Set();const matchedEntries=new Set();const conflicts=[];const notes=[];
+  for(let ei=0;ei<entryList.length;ei++){
+    const entry=entryList[ei];
+    const number=String(entry.number||'');
+    if(!number||!entry.answer?.length)continue;
+    const eKey=entrySectionKeyV993(entry);
+    const candidates=[];
+    for(let qi=0;qi<qs.length;qi++){
+      const q=qs[qi];
+      if(String(q.number)!==number)continue;
+      if(!chunkAnswerEntriesCompatibleV993(q,entry))continue;
+      const qKey=questionSectionKeyV993(q);
+      if(!sectionsCompatibleV993(qKey,eKey))continue;
+      candidates.push({qi,q,qKey});
+    }
+    if(!candidates.length){
+      notes.push(`第${String(entry.chunkIndex!=null?entry.chunkIndex+1:'?')}段答案区项：第${number}题未找到可匹配题目（可能跨段或被截断），未合并`);
+      continue;
+    }
+    if(candidates.length>1){
+      const strong=candidates.filter(c=>questionStrongSectionV993(c.q)&&entryStrongSectionV993(entry)&&questionStrongSectionV993(c.q)===entryStrongSectionV993(entry));
+      if(strong.length===1){candidates.length=0;candidates.push(strong[0]);}
+      else{
+        const groupExact=candidates.filter(c=>c.qKey.group&&eKey.group&&c.qKey.group===eKey.group);
+        if(groupExact.length===1){candidates.length=0;candidates.push(groupExact[0]);}
+        else{
+          const best=Math.max(...candidates.map(c=>sectionSpecificityV993(c.qKey)));
+          const bestCandidates=candidates.filter(c=>sectionSpecificityV993(c.qKey)===best);
+          if(bestCandidates.length===1){candidates.length=0;candidates.push(bestCandidates[0]);}
+          else{conflicts.push(`第${number}题答案匹配到多个同号题目且无法按章节/题型区分（答案区第${(entry.chunkIndex!=null?entry.chunkIndex+1:'?')}段），已跳过，请人工核对`);continue}
+        }
+      }
+    }
+    const hit=candidates[0];const q=hit.q;
+    if(matchedQuestions.has(hit.qi)){
+      conflicts.push(`第${number}题同时匹配到多条答案区记录，已保留首条，请人工核对`);
+      continue;
+    }
+    const existing=(q.answer||[]).map(x=>String(x||'').toUpperCase());
+    const incoming=entry.answer.map(x=>String(x||'').toUpperCase());
+    if(existing.length&&existing.join('')!==incoming.join('')){
+      conflicts.push(`第${number}题已有答案 ${existing.join('')} 与答案区 ${incoming.join('')} 冲突，未覆盖，请人工核对`);
+      matchedQuestions.add(hit.qi);matchedEntries.add(ei);
+      continue;
+    }
+    const merged=normalizeQuestion({
+      ...q,
+      options:[...(q.options||[])],
+      answer:existing.length?q.answer:incoming,
+      analysis:q.analysis||entry.analysis||''
+    },hit.qi);
+    const meta=getSourceMetaV58910(q);if(meta)attachSourceMetaV58910(merged,{...meta,answerChunkId:entry.chunkId||''});
+    qs[hit.qi]=merged;matchedQuestions.add(hit.qi);matchedEntries.add(ei);
+  }
+  return {questions:qs,consumedEntries:entryList.filter((_,ei)=>matchedEntries.has(ei)),conflicts,notes};
+}
+function questionFingerprintV993(question){
+  const parts=sectionPartsForQuestionV58911(question);
+  const stem=String(question?.question||'').replace(/\s+/g,'').slice(0,160);
+  return [parts.volume,parts.chapter,parts.group,parts.groupType,String(question?.number||''),stem].join('|');
+}
+function overlapChapterKeyV993(question){
+  const meta=getSourceMetaV58910(question)||{};
+  return [normalizeSectionLabelV58911(meta.volume||question.volume||''),normalizeSectionLabelV58911(meta.chapter||question.importChapterTitle||question.chapter||'')].join('|');
+}
+function overlapNumberKeyV993(question){
+  return `${overlapChapterKeyV993(question)}#${String(question?.number??'')}`;
+}
+function dedupeMergedQuestionsV993(ordered){
+  const out=[];const byFingerprint=new Map();const byNumberKey=new Map();const conflicts=[];const seenStem=new Map();
+  for(const item of ordered){
+    const q=item.question;const fingerprint=questionFingerprintV993(q);
+    if(byFingerprint.has(fingerprint)){
+      const prev=byFingerprint.get(fingerprint);
+      if(String(prev.item.question.answer||'')!==String(q.answer||'')||String(prev.item.question.analysis||'')!==String(q.analysis||'')){
+        conflicts.push(`第${q.number??'?'}题在分段边界重复出现且答案/解析不一致（${item.chunkId} 与 ${prev.item.chunkId}），已保留前一段并标记人工核对`);
+      }
+      continue;
+    }
+    const numberKey=overlapNumberKeyV993(q);
+    const stemKey=String(q.question||'').replace(/\s+/g,'').slice(0,80);
+    const current=byNumberKey.get(numberKey);
+    if(current){
+      const sameStem=current.stem===stemKey||current.stem.includes(stemKey)||stemKey.includes(current.stem);
+      if(sameStem){
+        const prev=current.item;
+        if(String(prev.question.answer||'')!==String(q.answer||'')&&(q.answer||[]).length&&(prev.question.answer||[]).length){
+          conflicts.push(`第${q.number??'?'}题在分段边界重复出现且答案不一致（${item.chunkId} 与 ${prev.chunkId}），已保留前一段并标记人工核对`);
+        }
+        continue;
+      }
+      if(overlapChapterKeyV993(q)===overlapChapterKeyV993(current.item.question)){
+        conflicts.push(`同章节第${q.number??'?'}题出现多道不同题干（${item.chunkId} 与 ${current.item.chunkId}），已按原题号重复保留，请人工核对题号归属`);
+      }
+    }
+    const prevStem=seenStem.get(stemKey);
+    if(prevStem&&stemKey.length>=12&&overlapChapterKeyV993(prevStem.question)===overlapChapterKeyV993(q)){
+      if(String(prevStem.question.answer||'')!==String(q.answer||'')){
+        conflicts.push(`分段边界疑似重复题目（题号 ${prevStem.question.number??'?'} 与 ${q.number??'?'}）答案不一致，已保留前一段并请人工核对`);
+      }
+      continue;
+    }
+    const stored={item,stem:stemKey};
+    byFingerprint.set(fingerprint,stored);
+    if(!current)byNumberKey.set(numberKey,stored);
+    if(stemKey.length>=12)seenStem.set(stemKey,stored);
+    out.push(item);
+  }
+  return {questions:out.map((item,index)=>normalizeQuestion(item.question,index)),conflicts};
+}
+function mergeChunkResultsV993(orderedResults){
+  const ordered=[...orderedResults].sort((a,b)=>a.chunk.startOffset-b.chunk.startOffset||(a.chunk.index-b.chunk.index));
+  const rawQuestions=[];const allEntries=[];const warnings=[];const notes=[];const chunksMeta=[];
+  ordered.forEach(result=>{
+    const {chunk}=result;
+    const label=aiChunkLabelV993(chunk);
+    (result.questions||[]).forEach((q,index)=>{
+      const mapped=!q.importChapterTitle&&chunk.chapter?attachChunkMetaV993(q,chunk,index):q;
+      rawQuestions.push({question:mapped,chunk,chunkId:chunk.chunkId});
+    });
+    if(result.entries?.length)allEntries.push(...result.entries);
+    (result.notes||[]).forEach(n=>notes.push(`${label}：${n}`));
+    (result.warnings||[]).forEach(w=>warnings.push(`${label}：${w}`));
+    chunksMeta.push({
+      chunkId:chunk.chunkId,index:chunk.index,kind:chunk.kind,kindLabel:chunk.kindLabel,
+      startOffset:chunk.startOffset,endOffset:chunk.endOffset,length:chunk.endOffset-chunk.startOffset,
+      volume:chunk.volume||'',chapter:chunk.chapter||'',group:chunk.group||'',typeLabel:chunk.typeLabel||'',
+      mode:result.mode||'',usedFallback:!!result.usedFallback,
+      questions:(result.questions||[]).length,entries:(result.entries||[]).length,
+      notes:(result.notes||[]).length,warnings:(result.warnings||[]).length
+    });
+  });
+  const deduped=dedupeMergedQuestionsV993(rawQuestions);
+  const answerApplied=applyChunkAnswerEntriesV993(deduped.questions,allEntries);
+  const merged=answerApplied.questions;
+  const conflicts=[...deduped.conflicts,...answerApplied.conflicts];
+  conflicts.forEach(c=>warnings.push(c));
+  answerApplied.notes.forEach(n=>notes.push(n));
+  return {questions:merged,warnings,notes,conflicts,chunks:chunksMeta,ordered};
+}
+async function processChunkWithSplitV993(chunk,ctx,previousSummary,depth=0){
+  if(aiImportRequestV99.cancelled||aiImportSilentCancelV99)throw makeAbortErrorV993();
+  const label=aiChunkLabelV993(chunk);
+  setAiImportStatusV99(`正在整理${label}（${chunk.kindLabel}），第 ${chunk.index+1}/${ctx.chunks.length} 段……`);
+  try{
+    return await processChunkTextV993(chunk,ctx,previousSummary);
+  }catch(error){
+    if(error?.name==='AbortError')throw error;
+    if(/超过 \d+ 秒|超时/.test(String(error?.message||'')))throw error;
+    if(depth>=AI_IMPORT_CHUNK_MAX_SPLIT_DEPTH_V993||chunk.sourceText.length<=Math.max(600,Math.floor(ctx.budget/2))){
+      throw error;
+    }
+    const pieces=splitOversizedRangeV993(chunk.sourceText,{startOffset:0,endOffset:chunk.sourceText.length},Math.max(400,Math.floor(ctx.budget/2)),collectAtomicRangesV993(chunk.sourceText));
+    if(pieces.length<2)throw error;
+    const splitChunks=pieces.map((piece,idx)=>({
+      ...chunk,
+      index:chunk.index,
+      chunkId:chunk.chunkId,
+      splitFrom:chunk.chunkId,
+      splitDepth:depth+1,
+      startOffset:chunk.startOffset+piece.startOffset,
+      endOffset:chunk.startOffset+piece.endOffset,
+      sourceText:chunk.sourceText.slice(piece.startOffset,piece.endOffset),
+      continuationGroup:chunk.continuationGroup||`split-${chunk.chunkId}`,
+      partIndex:idx+1,
+      partCount:pieces.length,
+      continued:idx>0||!!chunk.continued
+    }));
+    ctx.retryCount=(ctx.retryCount||0)+1;
+    setAiImportStatusV99(`${label}处理失败，正在将该段缩小为 ${splitChunks.length} 段重试：${String(error.message||error).slice(0,120)}`,'warn');
+    const questions=[];const entries=[];const notes=[];const warnings=[];let usedFallback=false;let mode='';
+    let summary=previousSummary;
+    for(const sub of splitChunks){
+      const subResult=await processChunkWithSplitV993(sub,ctx,summary,depth+1);
+      questions.push(...(subResult.questions||[]));entries.push(...(subResult.entries||[]));
+      notes.push(...(subResult.notes||[]));warnings.push(...(subResult.warnings||[]));
+      usedFallback=usedFallback||!!subResult.usedFallback;mode=subResult.mode||mode;
+      summary=chunkSummaryForNextV993(sub,subResult)||summary;
+    }
+    return {questions,entries,notes,warnings,usedFallback,mode,imagesMissing:[],imagesExtra:[],splitRecovered:true,splitDepth:depth+1};
+  }
+}
+
+async function runAiImportChunkedV993({text,range,config,requestConfig,revision,beforeCount,previous}){
+  let chunks=[];
+  try{chunks=buildAiImportChunksV993(text)}
+  catch(error){setAiImportStatusV99(String(error.message||error||'自动分段失败，未发送请求。'),'warn');return}
+  aiImportSilentCancelV99=false;
+  aiImportRequestV99={running:true,controller:null,cancelled:false};
+  syncAiImportActionV99();refreshAiImportPanelV99();
+  const budget=AI_IMPORT_CHUNK_BUDGET_V993.toLocaleString('zh-CN');
+  setAiImportStatusV99(`本次${range.label}共 ${text.length.toLocaleString('zh-CN')} 字，已按章节/题目/答案区安全边界分成 ${chunks.length} 段（每段不超过约 ${budget} 字），正在依次发送给 AI 整理。`, '');
+  const ctx={chunks,config,requestConfig,revision,budget:AI_IMPORT_CHUNK_BUDGET_V993,retryCount:0};
+  const results=[];let previousSummary='';let partialQuestions=0;let partialEntries=0;
+  try{
+    for(const chunk of chunks){
+      if(revision!==sourceRevision)return;
+      if(aiImportRequestV99.cancelled||aiImportSilentCancelV99)throw makeAbortErrorV993();
+      const label=aiChunkLabelV993(chunk);
+      setAiImportStatusV99(`正在整理${label}（${chunk.kindLabel}），第 ${chunk.index+1}/${chunks.length} 段；已完成 ${results.length} 段，累计 ${partialQuestions} 题${partialEntries?`、${partialEntries} 条答案`:''}。`);
+      const result=await processChunkWithSplitV993(chunk,ctx,previousSummary,0);
+      if(revision!==sourceRevision)return;
+      if(aiImportRequestV99.cancelled||aiImportSilentCancelV99)throw makeAbortErrorV993();
+      results.push({chunk,...result});
+      partialQuestions+=(result.questions||[]).length;partialEntries+=(result.entries||[]).length;
+      previousSummary=chunkSummaryForNextV993(chunk,result)||previousSummary;
+    }
+    if(revision!==sourceRevision)return;
+    if(aiImportRequestV99.cancelled||aiImportSilentCancelV99)throw makeAbortErrorV993();
+    const merged=mergeChunkResultsV993(results);
+    const questions=merged.questions;
+    if(!questions.length)throw new Error(`自动分段整理已完成 ${chunks.length} 段，但没有得到有效题目；原有预览未被修改。`);
+    importCache=questions;markImportPreview();importSelected.clear();resetAiSuggestionsV991();
+    const kindCounts=merged.chunks.reduce((acc,c)=>{acc[c.kind]=(acc[c.kind]||0)+1;return acc},{});
+    const modeLabel='AI 自动分段整理';
+    const chunkStat=`共 ${merged.chunks.length} 段（题目区 ${kindCounts.question||0}、答案区 ${kindCounts.answer||0}、共用材料 ${kindCounts.shared||0}、完形填空 ${kindCounts.cloze||0}${ctx.retryCount?`，失败缩小重试 ${ctx.retryCount} 次`:''}）`;
+    const usedFallbackChunks=merged.chunks.filter(c=>c.usedFallback).length;
+    importWarnings=[
+      `超大文本自动分段整理（${merged.chunks.length} 段）结果必须人工核对；确认前不会写入题库。`,
+      ...merged.notes,
+      ...merged.warnings,
+      ...(usedFallbackChunks?[`有 ${usedFallbackChunks} 段结构化结果不可用，已使用该段清洗文本经本地解析器兜底。`]:[])
+    ].filter(Boolean).slice(0,80);
+    const answerEntryCount=merged.chunks.reduce((sum,c)=>sum+(c.entries||0),0);
+    importReport=`${modeLabel}：${aiProviderLabelV99(config.provider)} / ${config.model}，${range.label} ${text.length.toLocaleString('zh-CN')} 字；${chunkStat}。${answerEntryCount?`答案区得到 ${answerEntryCount} 条可匹配记录，已按题号 + 章节/题型分区尝试回填。`:''}${beforeCount?`整理前预览 ${beforeCount} 题，整理后 ${importCache.length} 题。`:''}每个分段只发送本段原文和章节上下文，未发送当前预览题单。`;
+    importDiagnostics={
+      strategy:modeLabel,
+      mode:aiProviderLabelV99(config.provider),
+      aiMode:'chunked_direct_questions',
+      aiStructuredFirstV384:true,
+      aiUsedCleanTextFallbackV384:usedFallbackChunks>0,
+      aiChunkedV993:true,
+      expected:{total:0,types:{}},
+      profile:{},
+      stats:countTypes(importCache),
+      candidates:merged.chunks.map(c=>({
+        name:`${c.chunkId} ${c.kindLabel}${c.usedFallback?'（文本兜底）':''}`,
+        questions:c.questions,
+        score:c.entries?`答案${c.entries}`:`${c.length}字`,
+        warnings:new Array(c.warnings||0).fill('分段提示'),
+        segments:[`原文区间 ${c.startOffset}-${c.endOffset}${c.chapter?` · ${c.chapter}`:''}${c.typeLabel?` · ${c.typeLabel}`:''}`]
+      })),
+      chunks:merged.chunks,
+      retryCount:ctx.retryCount
+    };
+    importPreviewFilter='priority';
+    renderImportPreview(importCache);
+    setAiImportStatusV99(`分段整理完成：共 ${merged.chunks.length} 段，得到 ${importCache.length} 道题${merged.conflicts?.length?`，其中 ${merged.conflicts.length} 处分段边界/答案冲突已标记` : ''}。请核对题量、题干、选项、答案和解析后再确认导入。`,'ok');
+    const risk=largeImportRiskMessageV376(importCache);
+    showNotice('AI 整理完成',`自动分段 ${merged.chunks.length} 段得到 ${importCache.length} 道题，必须人工核对后再导入。${risk?` ${risk}`:''}`,risk?'warn':'ok');
+  }catch(error){
+    if(revision!==sourceRevision)return;
+    importCache=previous.cache;importWarnings=previous.warnings;importReport=previous.report;importDiagnostics=previous.diagnostics;importPreviewFilter=previous.filter;importSelected=previous.selected;
+    const silentAbort=error?.name==='AbortError'&&aiImportSilentCancelV99;
+    const aborted=error?.name==='AbortError';
+    const partial=results.length?`已完成 ${results.length}/${chunks.length} 段，但未采用部分结果；`:'';
+    const message=aborted?`AI 分段整理已取消，${partial}现有识别结果未被修改。`:`${partial}${error.message||'AI 分段整理失败'}。现有识别结果未被修改。`;
+    if(!silentAbort){setAiImportStatusV99(message,'warn');showNotice('AI 整理',message,aborted?'warn':'danger')}
+  }finally{
+    aiImportRequestV99={running:false,controller:null};
+    aiImportSilentCancelV99=false;
+    syncAiImportActionV99();refreshAiImportPanelV99();
+  }
+}
+
+/* SHIROHA_WEB_V99_3_AUTO_CHUNK_IMPORT_END */
 async function startAiImportV99(){
   if(aiImportRequestV99.running||aiPreviewRequestV991.running)return;
   if(bankEditSessionV45){setAiImportStatusV99('题库二次编辑期间不能使用 AI 替换当前编辑草稿。','warn');return}
@@ -1093,9 +1996,14 @@ async function startAiImportV99(){
   const range=aiImportRangeV992();const text=range.text;
   if(range.scope==='selection'&&!text){setAiImportStatusV99('当前没有有效的选中文本。请先在导入文本框中选中需要整理的内容。','warn');return}
   if(!text){setAiImportStatusV99('当前没有可整理的文本。','warn');return}
-  if(text.length>AI_IMPORT_MAX_CHARS_V99){setAiImportStatusV99(`本次${range.label}共 ${text.length.toLocaleString('zh-CN')} 字，超过单次 ${AI_IMPORT_MAX_CHARS_V99.toLocaleString('zh-CN')} 字限制。请缩小范围，程序不会静默截断。`,'warn');return}
   const revision=sourceRevision;
-  const apiKey=readStoredAiKeyV99(config);const requestConfig={...config,apiKey};const beforeCount=importCache.length;const context=aiRefactorContextV384(range);
+  const apiKey=readStoredAiKeyV99(config);const requestConfig={...config,apiKey};const beforeCount=importCache.length;
+  if(text.length>AI_IMPORT_MAX_CHARS_V99){
+    const previous={cache:importCache,warnings:importWarnings,report:importReport,diagnostics:importDiagnostics,filter:importPreviewFilter,selected:importSelected};
+    await runAiImportChunkedV993({text,range,config,requestConfig,revision,beforeCount,previous});
+    return;
+  }
+  const context=aiRefactorContextV384(range);
   aiImportSilentCancelV99=false;aiImportRequestV99={running:true,controller:null};syncAiImportActionV99();setAiImportStatusV99('正在调用 AI 结构化整理题库。将优先生成 questions，结构校验失败时自动退回文本清洗。');
   const previous={cache:importCache,warnings:importWarnings,report:importReport,diagnostics:importDiagnostics,filter:importPreviewFilter,selected:importSelected};
   const requestPass=async(mode,fallbackReason='')=>withAiTimeoutV99(config.timeoutSeconds,controller=>{aiImportRequestV99.controller=controller;return requestAiChatV99(requestConfig,buildAiMessagesV99(text,{requestedMode:mode,fallbackReason,currentQuestions:context.currentQuestions,warnings:context.warnings}),{controller})});
