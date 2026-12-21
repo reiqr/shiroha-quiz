@@ -140,8 +140,70 @@ function renderPracticeScopeUiV8916(){
     const name=bank?bank.name:label;
     box.innerHTML=`<button type="button" class="scope-link ghost"><span>${bank?'单独练习':'练习范围'}</span><strong title="${esc(name)}">${esc(name)}</strong><small>${bank?availableCount(bank)+' 题':summary}</small><span>${bank?'恢复范围':state.banks.length?'更改 ›':'导入题库 ›'}</span></button>`;
     box.firstElementChild.onclick=bank?()=>setSoloBank(null):chooseScope;
+    if((id==='practice-scope-summary-v8916'||id==='exam-bank-summary-v8916')&&state.banks.length>1){
+      box.insertAdjacentHTML('beforeend',subjectSwitchHtmlV1121());
+      const subjectSelect=box.querySelector('select.subject-switch-v1121');
+      if(subjectSelect)subjectSelect.onchange=()=>switchSubjectScopeV1121(subjectSelect.value);
+    }
   }
 }
+/* SHIROHA_WEB_SUBJECT_SWITCH_START */
+function subjectCurrentScopeV1121(){
+  return soloBankId?{type:PRACTICE_SCOPE_BANK_V8916,value:soloBankId}:practiceScopeV8916();
+}
+function subjectSwitchHtmlV1121(options={}){
+  if(!state.banks||state.banks.length<2)return '';
+  const scope=subjectCurrentScopeV1121();
+  const currentBank=options.bankId&&state.banks.some(b=>b.id===options.bankId)?options.bankId:(scope.type===PRACTICE_SCOPE_BANK_V8916?scope.value:'');
+  const rows=[];
+  if(scope.type!==PRACTICE_SCOPE_BANK_V8916&&!options.inPractice){
+    rows.push(`<option value="__scope__"${currentBank?'':' selected'}>混合范围：${esc(practiceScopeLabelV8916(scope))}（${esc(practiceScopeSummaryV8916(scope))}）</option>`);
+  }
+  state.banks.forEach(bank=>{
+    const group=bankGroupNameV58(bank);const prefix=group&&group!==BANK_DEFAULT_GROUP_V58?`${group} / `:'';
+    rows.push(`<option value="${esc(bank.id)}"${bank.id===currentBank?' selected':''}>${esc(prefix+bank.name)}（${bank.questions.length} 题）</option>`);
+  });
+  return `<label class="subject-switch-field-v1121${options.inPractice?' is-in-practice':''}"><span>${options.inPractice?'科目':'切换科目'}</span><select class="subject-switch-v1121" aria-label="切换科目">${rows.join('')}</select></label>`;
+}
+function setPracticeScopeToBankV1121(bankId){
+  const bank=state.banks.find(b=>b.id===bankId);if(!bank)return null;
+  state.activeBankId=bank.id;
+  state.settings=state.settings&&typeof state.settings==='object'?state.settings:{};
+  state.settings.practiceScope={type:PRACTICE_SCOPE_BANK_V8916,value:bank.id};
+  soloBankId=null;
+  try{saveSilent()}catch(_){}
+  return bank;
+}
+function switchSubjectScopeV1121(bankId){
+  if(bankId==='__scope__'){chooseScope();return}
+  const bank=setPracticeScopeToBankV1121(bankId);if(!bank)return;
+  renderAll();toast(`已切换科目：${bank.name}`,'ok');
+}
+function syncSubjectSwitchSelectsV1121(){
+  const scope=subjectCurrentScopeV1121();
+  const cur=currentPracticeItemV8916();const curBank=cur?practiceItemBankIdV8916(cur):'';
+  document.querySelectorAll('select.subject-switch-v1121').forEach(sel=>{
+    if(sel.closest('#practice-card')){if(curBank&&[...sel.options].some(o=>o.value===curBank))sel.value=curBank;return}
+    sel.value=scope.type===PRACTICE_SCOPE_BANK_V8916?scope.value:'__scope__';
+  });
+}
+function switchSubjectInPracticeV1121(bankId){
+  const bank=state.banks.find(b=>b.id===bankId);if(!bank)return;
+  const current=currentPracticeItemV8916();
+  if(current&&practiceItemBankIdV8916(current)===bank.id&&practice.scopeType==='BANK')return;
+  const answered=Number(practice.answered||0)>0||(practice.details||[]).length>0;
+  if(answered){
+    if(!confirm(`切换到科目“${bank.name}”？当前练习的作答记录会先保存。`)){syncSubjectSwitchSelectsV1121();return}
+    finishPractice(true);
+  }else{
+    cancelPracticeAutoNext();focusStudy(null,null);resetAiSinglePracticeV613();
+  }
+  const target=setPracticeScopeToBankV1121(bank.id);if(!target){renderAll();return}
+  renderAll();
+  startPractice({type:PRACTICE_SCOPE_BANK_V8916,value:target.id});
+  toast(`已切换科目：${target.name}`,'ok');
+}
+/* SHIROHA_WEB_SUBJECT_SWITCH_END */
 
 function resetViewScrollV282(){
   try{
@@ -9403,7 +9465,7 @@ function renderPracticeQuestion(done=false){
     setPracticeAnswerStateV26(key,st);
   }
   focusStudy(practice,st.answered||st.revealed?null:key);
-  $('#practice-card').innerHTML=`<div class="practice-focus-head"><b>${esc(groupTitle)}</b><span>${position}</span><div class="practice-tools-v26"><button class="ghost mini-btn" id="p-favorite">${fav?'取消收藏':'收藏题目'}</button><button class="ghost mini-btn" id="p-note">记笔记</button><button class="ghost mini-btn" id="p-edit-v120">编辑题目</button><button class="ghost mini-btn" id="p-save-round">保存退出</button><button class="ghost mini-btn" id="p-exit">结束本轮</button></div></div>${questionHtml(q,false,0,sessionOptionOrder(practice,item))}<div class="actions practice-actions-v44"><button class="ghost" id="p-prev" ${practice.idx===0?'disabled':''}>上一题</button><button class="ghost" id="p-next">${practice.idx>=practice.items.length-1?'完成练习':'下一题'}</button><button class="primary" id="p-submit" ${st.answered||st.revealed?'disabled':''}>提交答案</button><button class="ghost" id="p-reveal" ${st.answered||st.revealed?'disabled':''}>看答案</button></div><div id="p-feedback"></div><div id="p-ai-v613"></div>${renderPracticeNavV26()}<aside class="practice-side-v31">${renderPracticeStatsV30()}</aside>`;
+  $('#practice-card').innerHTML=`<div class="practice-focus-head"><b>${esc(groupTitle)}</b><span>${position}</span><div class="practice-tools-v26">${subjectSwitchHtmlV1121({bankId:bid,inPractice:true})}<button class="ghost mini-btn" id="p-favorite">${fav?'取消收藏':'收藏题目'}</button><button class="ghost mini-btn" id="p-note">记笔记</button><button class="ghost mini-btn" id="p-edit-v120">编辑题目</button><button class="ghost mini-btn" id="p-save-round">保存退出</button><button class="ghost mini-btn" id="p-exit">结束本轮</button></div></div>${questionHtml(q,false,0,sessionOptionOrder(practice,item))}<div class="actions practice-actions-v44"><button class="ghost" id="p-prev" ${practice.idx===0?'disabled':''}>上一题</button><button class="ghost" id="p-next">${practice.idx>=practice.items.length-1?'完成练习':'下一题'}</button><button class="primary" id="p-submit" ${st.answered||st.revealed?'disabled':''}>提交答案</button><button class="ghost" id="p-reveal" ${st.answered||st.revealed?'disabled':''}>看答案</button></div><div id="p-feedback"></div><div id="p-ai-v613"></div>${renderPracticeNavV26()}<aside class="practice-side-v31">${renderPracticeStatsV30()}</aside>`;
   const currentBank=state.banks.find(b=>b.id===bid);
   if(currentBank){
     const toggle=document.createElement('button');
@@ -9438,6 +9500,8 @@ function renderPracticeQuestion(done=false){
   }
   $('#p-save-round').onclick=saveRoundAndExit;
   $('#p-exit').onclick=()=>{if(confirm(practice.recite?'结束背题？浏览不计入练习记录。':'结束本轮练习？已作答部分会保存为一条记录。'))finishPractice(true)};
+  const pSubjectSelect=$('#practice-card select.subject-switch-v1121');
+  if(pSubjectSelect)pSubjectSelect.onchange=()=>switchSubjectInPracticeV1121(pSubjectSelect.value);
   updateNoteButton();
   $('#p-note').onclick=()=>editStudyNote(item,updateNoteButton);
   $('#p-favorite').onclick=()=>{
