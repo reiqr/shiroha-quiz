@@ -25,6 +25,12 @@ internal object AiEndpointPolicy {
         return url.newBuilder().encodedPath(target).build()
     }
 
+    fun modelsEndpoint(value: String): HttpUrl {
+        val chat = endpoint(value)
+        val base = chat.encodedPath.removeSuffix("/chat/completions")
+        return chat.newBuilder().encodedPath("$base/models").build()
+    }
+
     fun isPrivateAddress(address: InetAddress): Boolean {
         val bytes = address.address.map { it.toInt() and 255 }
         if (bytes.size == 4) return bytes[0] == 127 || bytes[0] == 10 ||

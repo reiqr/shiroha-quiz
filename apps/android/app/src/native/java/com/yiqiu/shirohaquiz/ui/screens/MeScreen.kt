@@ -971,6 +971,8 @@ private fun AiSettingsPanel(context: Context) {
     var limitStatusText by remember { mutableStateOf<String?>(null) }
     var statusWarning by remember { mutableStateOf(false) }
     var isTestingConnection by remember { mutableStateOf(false) }
+    var modelOptions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var isFetchingModels by remember { mutableStateOf(false) }
     var showClearAiConfigConfirm by remember { mutableStateOf(false) }
     val aiScope = rememberCoroutineScope()
     LaunchedEffect(QuizRepository.aiCredentialWarning) {
@@ -989,6 +991,7 @@ private fun AiSettingsPanel(context: Context) {
                     apiBaseUrl = ""
                     apiKey = ""
                     modelName = ""
+                    modelOptions = emptyList()
                 }
                 statusText = QuizRepository.aiCredentialWarning ?: if (cleared) "AI 配置已清除。" else "AI 配置清除失败。"
                 statusWarning = true
@@ -1008,6 +1011,7 @@ private fun AiSettingsPanel(context: Context) {
             selectedProvider = provider,
             onProviderChange = { selected ->
                 provider = selected
+                modelOptions = emptyList()
                 aiProviderPreset(selected)?.let { preset ->
                     if (shouldReplaceAiEndpoint(apiBaseUrl)) apiBaseUrl = preset.apiBaseUrl
                     if (shouldReplaceAiModel(modelName)) modelName = preset.modelName
@@ -1056,6 +1060,71 @@ private fun AiSettingsPanel(context: Context) {
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ShirohaSpacing.Sm)) {
+            TextButton(
+                enabled = !isFetchingModels,
+                onClick = {
+                    if (apiBaseUrl.isBlank()) {
+                        statusText = "请先填写 API 地址。"
+                        statusWarning = true
+                        return@TextButton
+                    }
+                    isFetchingModels = true
+                    statusText = "正在从当前接口获取模型列表……"
+                    statusWarning = false
+                    aiScope.launch {
+                        val result = runCatching {
+                            withContext(Dispatchers.IO) {
+                                ShirohaAiClient.listModels(
+                                    apiBaseUrl = apiBaseUrl,
+                                    apiKey = apiKey,
+                                    timeoutSeconds = timeoutSeconds.toIntOrNull() ?: QuizRepository.aiTimeoutSeconds
+                                )
+                            }
+                        }
+                        result.onSuccess { models ->
+                            modelOptions = models
+                            if (models.isNotEmpty() && modelName.isBlank()) modelName = models.first()
+                            statusText = if (models.isEmpty()) {
+                                "接口已响应，但没有返回可用模型，请手动填写模型名称。"
+                            } else {
+                                "已获取 ${models.size} 个模型，可在“选择模型”下拉列表中选择或直接输入。"
+                            }
+                            statusWarning = models.isEmpty()
+                        }.onFailure { error ->
+                            modelOptions = emptyList()
+                            statusText = error.message ?: "获取模型列表失败。"
+                            statusWarning = true
+                        }
+                        isFetchingModels = false
+                    }
+                }
+            ) {
+                Text(if (isFetchingModels) "获取中……" else "获取模型列表")
+            }
+            if (modelOptions.isNotEmpty()) {
+                var modelMenuOpen by remember { mutableStateOf(false) }
+                androidx.compose.foundation.layout.Box {
+                    TextButton(onClick = { modelMenuOpen = true }) {
+                        Text("选择模型（${modelOptions.size}） ▾")
+                    }
+                    androidx.compose.material3.DropdownMenu(expanded = modelMenuOpen, onDismissRequest = { modelMenuOpen = false }) {
+                        modelOptions.forEach { option ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(option) },
+                                onClick = {
+                                    modelName = option
+                                    modelMenuOpen = false
+                                    statusText = "已选择模型：$option。点击“保存配置”后生效。"
+                                    statusWarning = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(ShirohaSpacing.Sm)) {
             TextButton(

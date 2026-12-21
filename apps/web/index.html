@@ -430,9 +430,15 @@ C. 判断题
             <label class="ai-endpoint-field-v99">Chat Completions 接口地址
               <input id="ai-endpoint-v99" type="url" spellcheck="false" placeholder="http://127.0.0.1:11434/v1/chat/completions" />
             </label>
-            <label>模型名称
-              <input id="ai-model-v99" spellcheck="false" placeholder="例如：qwen3:8b" />
-            </label>
+            <div class="ai-model-field-v1100">模型名称
+              <div class="ai-model-row-v1100">
+                <input id="ai-model-v99" list="ai-model-options-v1100" autocomplete="off" spellcheck="false" placeholder="例如：qwen3:8b" />
+                <button id="ai-fetch-models-v1100" class="ghost" type="button">获取模型列表</button>
+              </div>
+              <datalist id="ai-model-options-v1100"></datalist>
+              <select id="ai-model-picker-v1100" class="ai-model-picker-v1100 ai-hidden-v99" aria-label="已获取的模型列表"></select>
+              <span id="ai-model-hint-v1100" class="ai-model-hint-v1100">点击“获取模型列表”自动拉取当前接口的可用模型并选择。</span>
+            </div>
             <label>API Key（本地服务可留空）
               <input id="ai-api-key-v99" type="password" autocomplete="off" spellcheck="false" placeholder="不会写入题库备份" />
             </label>
