@@ -112,27 +112,3 @@ internal fun NoteSheet(bank: String, id: String, title: String, close: () -> Uni
         confirmButton = { TextButton(onClick = close) { Text("放弃修改") } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("继续编辑") } })
 }
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun AskPreferences() {
-    var style by rememberSaveable { mutableStateOf(Quiz.askStyle) }
-    var instruction by rememberSaveable { mutableStateOf(Quiz.askInstruction) }
-    GlassCard {
-        Text("问答偏好", style = MaterialTheme.typography.titleLarge)
-        Text("仅用于「问 AI」，不影响题库导入、判题或补解析。", style = MaterialTheme.typography.bodySmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Quiz.askStyles.forEach { item -> StudyChoice(style == item, { style = item }) { Text(item) } }
-        }
-        OutlinedTextField(instruction, { instruction = it.take(500) }, Modifier.fillMaxWidth(),
-            label = { Text("补充要求（可选）") }, placeholder = { Text("例如，先解释术语，再举一个生活中的例子") },
-            minLines = 2, maxLines = 5, supportingText = { Text("${instruction.length} / 500 · 提问时随问题发送") })
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton({ style = "默认"; instruction = ""; Quiz.saveAskPreferences(style, instruction) }) { Text("恢复默认") }
-            val changed = style != Quiz.askStyle || instruction != Quiz.askInstruction
-            Button({ Quiz.saveAskPreferences(style, instruction); instruction = Quiz.askInstruction }, enabled = changed) {
-                Text(if (changed) "保存偏好" else "已保存")
-            }
-        }
-    }
-}

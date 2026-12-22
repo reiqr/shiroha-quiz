@@ -353,3 +353,20 @@ body.practice-focus #app-toast button {pointer-events:auto}
   #banks #bank-preview :is(td,th) {padding:10px 6px}
   #banks .bank-tools {gap:6px}
 }
+
+/* AI 提示词沿用学习工具弹窗和主题色。 */
+#prompt-list h4 {margin:18px 0 4px;color:var(--blue)}
+#prompt-list [data-prompt] {
+  display:flex;align-items:center;justify-content:space-between;gap:14px;
+  width:100%;padding:12px;text-align:left;white-space:normal;
+  background:transparent;color:var(--ink);border:0;box-shadow:none
+}
+#prompt-list [data-prompt]:hover {background:var(--blue2)}
+#prompt-list small {display:block;margin-top:4px;color:var(--muted);font-weight:400}
+#prompt-list [data-prompt]>span:last-child {flex:none}
+#prompt-list .custom {color:var(--blue)}
+#reset-prompts {margin-top:12px}
+#library-dialog label[for=prompt-editor] {padding:16px 0 6px}
+#prompt-editor,#library-dialog #ask-instruction {width:100%;resize:vertical;min-height:90px}
+#prompt-count {color:var(--muted);font-size:13px}
+#prompt-editor[aria-invalid=true]+#prompt-count {color:var(--red)}

@@ -99,7 +99,8 @@ object ShirohaAiClient {
         apiKey: String,
         modelName: String,
         questions: List<Question>,
-        timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS
+        timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS,
+        instruction: String = PromptTemplates.text(PromptTask.REVIEW)
     ): List<AiReviewSuggestion> {
         validateConfig(apiBaseUrl, apiKey, modelName)
         if (questions.isEmpty()) return emptyList()
@@ -107,7 +108,7 @@ object ShirohaAiClient {
             apiBaseUrl = apiBaseUrl,
             apiKey = apiKey,
             modelName = modelName,
-            systemPrompt = AiPrompts.AI_REVIEW_SYSTEM_PROMPT,
+            systemPrompt = PromptTask.REVIEW.compose(AiPrompts.AI_REVIEW_SYSTEM_PROMPT, instruction),
             userPayload = JSONObject()
                 .put("task", "review_questions")
                 .put("outputFormat", reviewOutputContract())
@@ -124,7 +125,8 @@ object ShirohaAiClient {
         modelName: String,
         questions: List<Question>,
         timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS,
-        strictQuestionIds: Boolean = false
+        strictQuestionIds: Boolean = false,
+        instruction: String = PromptTemplates.text(PromptTask.BATCH)
     ): List<AiAnalysisSuggestion> {
         validateConfig(apiBaseUrl, apiKey, modelName)
         if (questions.isEmpty()) return emptyList()
@@ -132,7 +134,7 @@ object ShirohaAiClient {
             apiBaseUrl = apiBaseUrl,
             apiKey = apiKey,
             modelName = modelName,
-            systemPrompt = AiPrompts.AI_ANALYSIS_SYSTEM_PROMPT,
+            systemPrompt = PromptTask.BATCH.compose(AiPrompts.AI_ANALYSIS_SYSTEM_PROMPT, instruction),
             userPayload = JSONObject()
                 .put("task", "generate_analysis")
                 .put("outputFormat", analysisOutputContract())
@@ -157,7 +159,7 @@ object ShirohaAiClient {
             apiBaseUrl = apiBaseUrl,
             apiKey = apiKey,
             modelName = modelName,
-            systemPrompt = AiPrompts.AI_SINGLE_QUESTION_ANALYSIS_SYSTEM_PROMPT,
+            systemPrompt = PromptTask.SINGLE.compose(AiPrompts.AI_SINGLE_QUESTION_ANALYSIS_SYSTEM_PROMPT),
             userPayload = JSONObject()
                 .put("task", "single_question_analysis")
                 .put("outputFormat", singleQuestionAnalysisOutputContract())
@@ -213,7 +215,7 @@ object ShirohaAiClient {
             apiBaseUrl = apiBaseUrl,
             apiKey = apiKey,
             modelName = modelName,
-            systemPrompt = AiPrompts.AI_SINGLE_QUESTION_FOLLOW_UP_SYSTEM_PROMPT,
+            systemPrompt = PromptTask.SINGLE.compose(AiPrompts.AI_SINGLE_QUESTION_FOLLOW_UP_SYSTEM_PROMPT),
             userPayload = JSONObject()
                 .put("task", "follow_up_single_question")
                 .put("outputFormat", singleQuestionFollowUpOutputContract())
@@ -243,12 +245,13 @@ object ShirohaAiClient {
         validateConfig(apiBaseUrl, apiKey, modelName)
         checkAiInput(rawText.trim().isNotBlank()) { "AI 重构需要原始文本。" }
 
+        val system = PromptTask.IMPORT.compose(AiPrompts.AI_REFACTOR_SYSTEM_PROMPT)
         fun request(mode: String, fallbackReason: String = ""): String {
             return requestChatCompletion(
                 apiBaseUrl = apiBaseUrl,
                 apiKey = apiKey,
                 modelName = modelName,
-                systemPrompt = AiPrompts.AI_REFACTOR_SYSTEM_PROMPT,
+                systemPrompt = system,
                 userPayload = JSONObject()
                     .put("task", "refactor_questions")
                     .put("requestedMode", mode)
@@ -340,7 +343,7 @@ object ShirohaAiClient {
             .put("前文", history).put("提问", query)
         if (instruction.isNotBlank()) content.put("表达偏好", instruction.take(500))
         if (submitted) content.put("答案", JSONArray(question.answer)).put("解析", question.analysis)
-        return requestChatCompletion(apiBaseUrl, apiKey, modelName, prompt, content.toString(), timeoutSeconds)
+        return requestChatCompletion(apiBaseUrl, apiKey, modelName, PromptTask.ASK.compose(prompt), content.toString(), timeoutSeconds)
     }
 
     private fun requestChatCompletion(

@@ -103,6 +103,8 @@ import androidx.compose.ui.unit.dp
 import com.yiqiu.shirohaquiz.ai.AiRefactorResult
 import com.yiqiu.shirohaquiz.ai.AiAnalysisSuggestion
 import com.yiqiu.shirohaquiz.ai.AiReviewSuggestion
+import com.yiqiu.shirohaquiz.ai.PromptTask
+import com.yiqiu.shirohaquiz.ai.PromptTemplates
 import com.yiqiu.shirohaquiz.ai.ShirohaAiClient
 import com.yiqiu.shirohaquiz.document.DocumentImportDraft
 import com.yiqiu.shirohaquiz.importer.model.ImportDiagnostics
@@ -385,6 +387,7 @@ internal fun ImportScreen(
             message = "正在发送第 ${(completedBatches + 1).coerceAtMost(totalBatches)} 批。"
         )
 
+        val instruction = PromptTemplates.text(if (mode == AiImportTaskMode.REVIEW) PromptTask.REVIEW else PromptTask.BATCH)
         importScope.launch {
             var currentQuestions = editableQuestions
             var currentWarnings = importResult?.warnings.orEmpty()
@@ -419,6 +422,7 @@ internal fun ImportScreen(
                                 apiKey = QuizRepository.aiApiKey,
                                 modelName = QuizRepository.aiModelName,
                                 questions = batch,
+                                instruction = instruction,
                                 timeoutSeconds = QuizRepository.aiTimeoutSeconds
                                 )
                             )
@@ -428,6 +432,7 @@ internal fun ImportScreen(
                                 apiKey = QuizRepository.aiApiKey,
                                 modelName = QuizRepository.aiModelName,
                                 questions = batch,
+                                instruction = instruction,
                                 timeoutSeconds = QuizRepository.aiTimeoutSeconds
                                 )
                             )

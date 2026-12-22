@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yiqiu.shirohaquiz.ai.ShirohaAiClient
 import com.yiqiu.shirohaquiz.importer.model.Question
+import com.yiqiu.shirohaquiz.ai.PromptTask
+import com.yiqiu.shirohaquiz.ai.PromptTemplates
 import com.yiqiu.shirohaquiz.state.QuizRepository
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaColors
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaDimens
@@ -93,6 +95,7 @@ fun AiAnalysisFillPanel(
                                         apiKey = apiKey,
                                         modelName = modelName,
                                         questions = listOf(draftQuestion),
+                                        instruction = PromptTemplates.text(PromptTask.SINGLE),
                                         timeoutSeconds = QuizRepository.aiTimeoutSeconds
                                     ).firstOrNull()
                                 }

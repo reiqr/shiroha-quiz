@@ -1,6 +1,8 @@
 package com.yiqiu.shirohaquiz.state
 
 import android.content.Context
+import com.yiqiu.shirohaquiz.ai.PromptTemplates
+import com.yiqiu.shirohaquiz.ai.PromptTask
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.runtime.getValue
@@ -438,6 +440,15 @@ object QuizRepository {
     var askInstruction by mutableStateOf("")
         private set
 
+    internal fun savePrompt(task: PromptTask, text: String) {
+        PromptTemplates.save(requireNotNull(appContext).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), task, text)
+    }
+
+    internal fun resetPrompts() {
+        PromptTemplates.reset(requireNotNull(appContext).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE))
+        saveAskPreferences("默认", "")
+    }
+
     fun saveAskPreferences(style: String, instruction: String) {
         askStyle = style.takeIf { it in askStyles } ?: "默认"
         askInstruction = instruction.trim().take(500)
@@ -690,6 +701,7 @@ object QuizRepository {
         aiMaxQuestions = prefs.getInt(KEY_AI_MAX_QUESTIONS, 20).coerceIn(5, 100)
         askStyle = prefs.getString(KEY_ASK_STYLE, null)?.takeIf { it in askStyles } ?: "默认"
         askInstruction = prefs.getString(KEY_ASK_INSTRUCTION, "").orEmpty()
+        PromptTemplates.load(prefs)
         aiTimeoutSeconds = prefs.getInt(KEY_AI_TIMEOUT_SECONDS, 60).coerceIn(15, 180)
         aiRefactorMaxChars = prefs.getInt(KEY_AI_REFACTOR_MAX_CHARS, 30000).coerceIn(5000, 80000)
 

@@ -32,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.yiqiu.shirohaquiz.ai.PromptTask
+import com.yiqiu.shirohaquiz.ai.PromptTemplates
 import com.yiqiu.shirohaquiz.ai.ShirohaAiClient
 import com.yiqiu.shirohaquiz.importer.model.Question
 import com.yiqiu.shirohaquiz.state.BankAnalysisDraft
@@ -105,6 +107,7 @@ internal fun BankBatchAnalysisScreen(bankId: String?, onBack: () -> Unit, onOpen
 
     fun generate(questions: List<Question>) {
         if (running || questions.isEmpty()) return
+        val instruction = PromptTemplates.text(PromptTask.BATCH)
         val endpoint = QuizRepository.aiApiBaseUrl
         val key = QuizRepository.aiApiKey
         val model = QuizRepository.aiModelName
@@ -124,7 +127,7 @@ internal fun BankBatchAnalysisScreen(bankId: String?, onBack: () -> Unit, onOpen
                     }
                     val suggestions = try {
                         runInterruptible(Dispatchers.IO) {
-                            ShirohaAiClient.generateAnalysis(endpoint, key, model, sanitized, timeout, strictQuestionIds = true)
+                            ShirohaAiClient.generateAnalysis(endpoint, key, model, sanitized, timeout, strictQuestionIds = true, instruction = instruction)
                         }.associateBy { it.questionId }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
