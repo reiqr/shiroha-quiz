@@ -429,4 +429,4 @@ html[data-study-mode=dark] body #import :is(.ai-import-meta-grid-v99,.ai-preview
 #prompt-dialog #ask-style {margin-left:10px}
 body:has(#prompt-dialog[open],#segment-confirm[open],#edit-modal:not(.hidden)) #app-toast {visibility:hidden}
 #prompt-dialog [aria-invalid=true] {border-color:var(--red)}
-#prompt-dialog [aria-invalid=true] + small,#prompt-count.invalid {color:var(--red)}
+#extra-count.invalid,#prompt-count.invalid {color:var(--red)}

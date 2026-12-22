@@ -1,5 +1,5 @@
 (function(){
-const APP_VERSION='V44：章节管理与学习笔记';
+const APP_VERSION='V45：AI 提示词与多题库导入';
 const RICH_CONTENT_VERSION_V57='shiroha-web-rich-v1';
 const BANK_DEFAULT_GROUP_V58='未分组';
 const CURRENT_SCHEMA_VERSION=1;
@@ -158,6 +158,10 @@ function resetViewScrollV282(){
 }
 function updateShellLayoutByView(viewId){
   const current=viewId||document.querySelector('.view.active')?.id||'dashboard';
+  const previous=document.body.dataset.activeView;
+  if(previous!==current&&(previous==='import'||previous==='ai-settings')){
+    $$('#app-toast .'+previous+'-notice').forEach(item=>item.remove());
+  }
   document.body.dataset.activeView=current;
 }
 function bindNav(){ $$('.nav').forEach(btn=>btn.onclick=()=>{
@@ -3083,6 +3087,8 @@ function showNotice(title,msg,type='ok'){
   const item=document.createElement('div');
   item.className='toast-item '+(type==='ok'?'ok':type==='danger'?'danger':'warn');
   item.innerHTML=`<div><b>${esc(title||'提示')}</b><p>${esc(msg||'')}</p></div><button type="button" aria-label="关闭">×</button>`;
+  const view=document.body.dataset?.activeView;
+  if(view==='import'||view==='ai-settings')item.classList.add(view+'-notice');
   item.querySelector('button').onclick=()=>item.remove();
   if(type==='ok')box.querySelectorAll('.toast-item.ok').forEach(el=>el.remove());
   box.appendChild(item);
@@ -9092,6 +9098,7 @@ function savePracticeEditQuestionV120(){
   renderStats();renderBankList();renderBankPreview();renderWrongBook();renderFavoritesPageV596();renderRecords();renderPracticeScopeUiV8916();renderPracticeQuestion();
 }
 function setImportCommitBusyV5911(busy,label='正在保存…'){
+  if(busy)$$('#app-toast .import-notice').forEach(item=>item.remove());
   const buttons=[$('#confirm-import-btn'),$('#dual-confirm-import-btn')].filter(Boolean);
   buttons.forEach(btn=>{
     if(busy){
@@ -9136,7 +9143,6 @@ async function appendImportToBankV5911(target,warnings){
   const previousPracticeScope=hadPracticeScope&&previousSettings.practiceScope&&typeof previousSettings.practiceScope==='object'?{...previousSettings.practiceScope}:previousSettings?.practiceScope;
   const before=previousQuestions.length;let incoming=[];
   importCommitBusyV5911=true;setImportCommitBusyV5911(true,'正在追加…');
-  showNotice('正在追加',`正在将 ${importCache.length} 道题追加到“${bankPathLabelV58(target)}”，请勿重复点击或关闭页面。`,'warn');
   const source=previewSource;
   try{
     await waitForImportCommitPaintV5911();
@@ -9163,7 +9169,6 @@ async function appendImportToBankV5911(target,warnings){
     }
     warnDev('追加题库保存失败，已恢复追加前状态',error);
     showNotice('追加失败',importSaveFailureTextV5911(error,'追加'),'danger');
-    toast('追加失败，原题库未被修改。','warn','追加失败');
     return;
   }finally{
     importCommitBusyV5911=false;setImportCommitBusyV5911(false);
@@ -9171,7 +9176,6 @@ async function appendImportToBankV5911(target,warnings){
   resetImportForm();
   renderAll();
   showNotice('追加成功',`已追加到“${bankPathLabelV58(target)}”：新增 ${incoming.length} 道题，当前共 ${target.questions.length} 道题。${warnings.length?`追加前有 ${warnings.length} 条提示，建议在题库管理中抽查。`:''}`,'ok');
-  toast(`已追加 ${incoming.length} 题到：${target.name}`,'ok','追加成功');
 }
 async function confirmImport(){
   if(bankEditSessionV45){saveBankEditSessionV45();return}
@@ -9202,7 +9206,6 @@ async function confirmImport(){
   const previousPracticeScope=hadPracticeScope&&previousSettings.practiceScope&&typeof previousSettings.practiceScope==='object'?{...previousSettings.practiceScope}:previousSettings?.practiceScope;
   let bank=null;
   importCommitBusyV5911=true;setImportCommitBusyV5911(true,'正在保存…');
-  showNotice('正在导入',`正在保存“${name}”的 ${importCache.length} 道题，请勿重复点击或关闭页面。`,'warn');
   const source=previewSource;
   try{
     await waitForImportCommitPaintV5911();
@@ -9220,15 +9223,13 @@ async function confirmImport(){
     }
     warnDev('新建题库保存失败，已恢复导入前状态',error);
     showNotice('导入未保存',importSaveFailureTextV5911(error,'导入'),'danger');
-    toast('导入保存失败，识别预览仍保留。','warn','导入未保存');
     return;
   }finally{
     importCommitBusyV5911=false;setImportCommitBusyV5911(false);
   }
   resetImportForm();
   renderAll();
-  showNotice('导入成功',`已创建题库“${name}”，共 ${bank.questions.length} 道题。${warnings.length?`导入前有 ${warnings.length} 条提示，建议在题库管理中抽查。`:''}`,'ok');
-  toast(`已导入题库：${name}，共 ${bank.questions.length} 题。`,'ok','导入成功');
+  toast(`已创建题库“${name}”，共 ${bank.questions.length} 道题。${warnings.length?`导入前有 ${warnings.length} 条提示，建议在题库管理中抽查。`:''}`,'ok','导入成功');
 }
 
 async function confirmMultiBankImportV1120(groups,warnings){
@@ -9238,7 +9239,6 @@ async function confirmMultiBankImportV1120(groups,warnings){
   let created=[];
   const total=groups.reduce((n,group)=>n+group.questions.length,0);
   importCommitBusyV5911=true;setImportCommitBusyV5911(true,'正在保存…');
-  showNotice('正在导入',`正在分别创建 ${groups.length} 个题库，共 ${total} 道题，请勿重复点击或关闭页面。`,'warn');
   const source=previewSource;
   try{
     await waitForImportCommitPaintV5911();
@@ -9261,15 +9261,13 @@ async function confirmMultiBankImportV1120(groups,warnings){
     }
     warnDev('多题库导入保存失败，已恢复导入前状态',error);
     showNotice('导入未保存',importSaveFailureTextV5911(error,'导入'),'danger');
-    toast('导入保存失败，识别预览仍保留。','warn','导入未保存');
     return;
   }finally{
     importCommitBusyV5911=false;setImportCommitBusyV5911(false);
   }
   resetImportForm();renderAll();
   const detail=created.map(bank=>`“${bank.name}” ${bank.questions.length} 题`).join('、');
-  showNotice('导入成功',`已创建 ${created.length} 个题库：${detail}。${warnings.length?`导入前有 ${warnings.length} 条提示，建议在题库管理中抽查。`:''}`,'ok');
-  toast(`已导入 ${created.length} 个题库，共 ${total} 题。`,'ok','导入成功');
+  toast(`已创建 ${created.length} 个题库：${detail}。${warnings.length?`导入前有 ${warnings.length} 条提示，建议在题库管理中抽查。`:''}`,'ok','导入成功');
 }
 
 function renameActiveBank(){const b=activeBank();const val=$('#bank-rename-input').value.trim();if(!val){alert('请输入新的题库名称。');return}const oldGroup=bankGroupNameV58(b);b.name=val;b.groupName=normalizeBankGroupNameV58($('#bank-group-rename-input-v58')?.value??b.groupName);b.updatedAt=now();const scope=practiceScopeV8916();if(scope.type===PRACTICE_SCOPE_GROUP_V8916&&scope.value===oldGroup&&state.banks.every(x=>x.id===b.id||bankGroupNameV58(x)!==oldGroup)){ensurePracticeScopeV8916();toast('原分组已空，练习范围已更新。','warn')}$('#bank-rename-input').value=val;const g=$('#bank-group-rename-input-v58');if(g){g.dataset.lastBankIdV58='';}saveSilent();renderAll()}
@@ -10192,7 +10190,7 @@ function setBackupPreviewV23(text){const out=$('#export-output');if(out)out.valu
 function syncHomeVersionPromptV586(){
   const build=document.querySelector('#web-build-note');
   const sourceId=APP_VERSION.match(/^V\d+/)?.[0]||APP_VERSION;
-  if(build)build.textContent='Web v0.8.16-alpha · '+sourceId+' · 统一版 v2.8.19-beta';
+  if(build)build.textContent='Web v0.8.17-alpha · '+sourceId+' · 统一版 v2.8.20-beta';
 }
 function initWebSplashV3(){
   const stage=document.querySelector('.app-splash');
@@ -12756,7 +12754,7 @@ function setupAskPreferences(){
     const prefs=task==='ask'?{style:style.value,instruction:extra.value.trim()}:undefined;
     try{savePromptSettings(task,editor.value,prefs)}
     catch(error){alert('保存失败：'+error.message);return false}
-    render();toast(task===null?'已恢复全部默认提示词。':'已保存，下次任务生效。','ok');return true;
+    render();showNotice('提示词管理',task===null?'已恢复全部默认提示词。':'已保存，下次任务生效。','ok');return true;
   }
   function changed(){
     const prefs=askPreferences();
@@ -12767,8 +12765,10 @@ function setupAskPreferences(){
     editor.setAttribute('aria-invalid',String(invalid));
     extra.setAttribute('aria-invalid',String(extra.value.length>500));
     $('#prompt-count').classList.toggle('invalid',invalid);
-    $('#prompt-count').textContent=editor.value.length+' / '+promptLimit+' · '+(invalid?'请填写有效内容或恢复默认':'题目与输出格式由程序提供');
-    $('#extra-count').textContent=extra.value.length+' / 500';
+    const hint=!editor.value.trim()?'请填写要求或恢复默认':invalid?'已超出 '+(editor.value.length-promptLimit)+' 字，请缩短后保存':'题目与输出格式由程序提供';
+    $('#prompt-count').textContent=editor.value.length+' / '+promptLimit+' · '+hint;
+    $('#extra-count').classList.toggle('invalid',extra.value.length>500);
+    $('#extra-count').textContent=extra.value.length+' / 500'+(extra.value.length>500?' · 已超出 '+(extra.value.length-500)+' 字，请缩短后保存':'');
     $('#save-ask').disabled=!changed()||invalid||(key==='ask'&&extra.value.length>500);
   }
   $('#prompt-list').onclick=e=>{

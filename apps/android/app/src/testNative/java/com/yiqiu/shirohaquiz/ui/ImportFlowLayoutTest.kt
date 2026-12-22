@@ -175,9 +175,10 @@ class ImportFlowLayoutTest {
     }
     private fun click(label: String) {
         waitFor(label)
-        val target = find(label, true) ?: error("无法点击 $label")
+        val target = all().firstOrNull { label in it.labels() && it.config.contains(SemanticsActions.OnClick) }
+            ?: find(label, true) ?: error("无法点击 $label")
         reveal(target)
-        val n = requireNotNull(find(label, true))
+        val n = all().first { it.id == target.id }
         check(n.boundsInRoot.height > 0 && !n.config.contains(SemanticsProperties.Disabled)) { "按钮不可达 $label ${n.boundsInRoot}" }
         check(n.config[SemanticsActions.OnClick].action!!.invoke())
         frames(22)
@@ -221,6 +222,52 @@ class ImportFlowLayoutTest {
         check(Quiz.aiInstructions[PromptTask.ASK] == "请举一个生活中的例子")
         check(Quiz.aiInstructions[PromptTask.BATCH] == "批量解释")
         check(Quiz.aiInstructions[PromptTask.IMPORT] == "按原卷章节归类")
+    }
+
+    @Test fun editAllTasksAndResetWithoutChangingService() {
+        click("我的")
+        click("AI 设置")
+        click("提示词管理")
+        for (task in PromptTask.entries) {
+            click(task.title)
+            if (task == PromptTask.ASK) {
+                input("")
+                check(find("保存修改", true)!!.config.contains(SemanticsProperties.Disabled))
+                input("长".repeat(4001))
+                check(find("保存修改", true)!!.config.contains(SemanticsProperties.Disabled))
+                shot("android-limit", "保存修改")
+            }
+            input("专用要求 " + task.title)
+            click("保存修改")
+            check(Quiz.aiInstructions[task] == "专用要求 " + task.title)
+        }
+        click("单题解析")
+        click("恢复默认")
+        click("保存修改")
+        check(Quiz.aiInstructions.size == 4 && PromptTask.SINGLE !in Quiz.aiInstructions)
+        click("全部恢复默认")
+        click("恢复默认")
+        check(Quiz.aiInstructions.isEmpty() && Quiz.isAiConfigured())
+    }
+
+    @Test fun regularImportAndPractice() {
+        Quiz.setPracticeAutoSubmitEnabled(activity, false)
+        Quiz.setPracticeAutoNextEnabled(activity, false)
+        click("导入")
+        input("1. 以下哪个是偶数？\nA. 2\nB. 3\nC. 5\nD. 7\n答案：A")
+        click("开始解析")
+        click("保存新题库")
+        check(Quiz.activeBank()!!.questions.single().answer == listOf("A"))
+        click("练习")
+        click("开始练习")
+        waitFor("提交答案")
+        val option = all().first { it.labels().any { text -> text == "2" } && it.config.contains(SemanticsActions.OnClick) }
+        reveal(option)
+        check(option.config[SemanticsActions.OnClick].action!!.invoke())
+        frames()
+        click("提交答案")
+        check(Quiz.practiceLastResult?.correct == true)
+        shot("android-regular", "正确答案")
     }
 
     @Test fun selectAndSave() {

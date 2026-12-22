@@ -4,7 +4,7 @@
 
 公开主线为 Web 与原生 Android Compose。下载的版本以 [GitHub Releases](https://github.com/reiqr/shiroha-quiz/releases/latest) 中的附件为准；已合入但尚未发包的变更见 [CHANGELOG](../CHANGELOG.md)。Android 公式引擎的发布与开发状态见 [原生开发进度](./native/原生开发进度.md)。
 
-当前源码对应统一版 v2.8.19-beta（Android v0.9.25-native、Web v0.8.16-alpha）。两端都支持按题号批量分章。Web 新增背题、练习恢复与笔记。AI 整理题库时，建议按[普通题库 JSON 示例](./标准题库格式示例/标准题库格式示例.md#std-16)输出，减少选项拆分和答案匹配错误。
+当前源码对应统一版 v2.8.20-beta（Android v0.9.26-native、Web v0.8.17-alpha）。两端支持分项提示词、模型列表、长题库分段和多题库 JSON 导入。AI 整理题库时，建议按[普通题库 JSON 示例](./标准题库格式示例/标准题库格式示例.md#std-16)输出，减少选项拆分和答案匹配错误。
 
 ## 目录
 

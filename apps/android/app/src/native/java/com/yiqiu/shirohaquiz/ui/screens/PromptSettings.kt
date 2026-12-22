@@ -83,7 +83,13 @@ private fun PromptEditor(task: PromptTask, close: () -> Unit) {
             }
             OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 4, maxLines = 9,
                 label = { Text("任务说明") }, isError = text.length > PromptTemplates.LIMIT || text.isBlank(),
-                supportingText = { Text(if (text.isBlank()) "请填写要求或恢复默认" else "${text.length} / 4000 · 题目与输出格式由程序提供") })
+                supportingText = {
+                    Text(when {
+                        text.isBlank() -> "请填写要求或恢复默认"
+                        text.length > PromptTemplates.LIMIT -> "已超出 ${text.length - PromptTemplates.LIMIT} 字，请缩短后保存"
+                        else -> "${text.length} / ${PromptTemplates.LIMIT} · 题目与输出格式由程序提供"
+                    })
+                })
             if (ask) {
                 Text("回答风格")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -91,7 +97,7 @@ private fun PromptEditor(task: PromptTask, close: () -> Unit) {
                 }
                 OutlinedTextField(extra, { extra = it }, Modifier.fillMaxWidth(), minLines = 2, maxLines = 5,
                     label = { Text("补充要求（可选）") }, isError = extra.length > 500,
-                    supportingText = { Text("${extra.length} / 500") })
+                    supportingText = { Text(if (extra.length > 500) "已超出 ${extra.length - 500} 字，请缩短后保存" else "${extra.length} / 500") })
             }
         }
     }, confirmButton = {
