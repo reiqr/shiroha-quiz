@@ -505,6 +505,7 @@ function readAiFormV99(options={}){
   return {provider,endpoint,model,timeoutSeconds,rememberKey,apiKey};
 }
 /* SHIROHA_WEB_AI_MODEL_LIST_START */
+let modelRequest=null;
 let aiModelCatalogV1100={models:[],endpoint:'',provider:''};
 function aiModelsEndpointV1100(endpoint){
   const url=new URL(endpoint);
@@ -525,7 +526,7 @@ function extractAiModelIdsV1100(payload){
   }
   const seen=new Set();const ids=[];
   for(const item of items){
-    let id=typeof item==='string'?item:item&&typeof item==='object'?String(item.id??item.name??item.model??item.model_name??''):'';
+    let id=typeof item==='string'?item:item&&typeof item==='object'?[item.id,item.name,item.model,item.model_name].find(s=>typeof s==='string'&&s.trim())||'':'';
     id=id.trim();if(!id||seen.has(id))continue;seen.add(id);ids.push(id);
   }
   return ids.sort((a,b)=>a.localeCompare(b,'en',{numeric:true,sensitivity:'base'}));
@@ -539,23 +540,32 @@ async function requestAiModelsV1100(config,{controller}={}){
   catch(error){if(error?.name==='AbortError')throw error;const e=new Error('无法访问模型列表接口。请检查服务是否启动、地址是否正确，以及是否允许浏览器跨域访问。');e.cause=error;e.network=true;e.endpoint=endpoint;e.provider=config.provider;throw e}
   const raw=await response.text();
   if(!response.ok){
-    const detail=raw.replace(/\s+/g,' ').slice(0,300);
-    const e=new Error(response.status===401||response.status===403?'鉴权失败，请检查 API Key。':response.status===404?'当前接口没有提供 /models 模型列表，请手动填写模型名称。':`获取模型列表失败：HTTP ${response.status}${detail?'：'+detail:''}`);
-    e.status=response.status;e.detail=detail;e.endpoint=endpoint;e.provider=config.provider;throw e;
+    const hints={401:'鉴权失败，请检查 API Key。',403:'无权访问模型列表，请检查 API Key。',404:'接口没有提供模型列表，请手动填写模型名称。',429:'请求过于频繁，请稍后重试。'};
+    const e=new Error(hints[response.status]||'获取模型列表失败，HTTP '+response.status);
+    e.status=response.status;throw e;
   }
-  let payload;try{payload=raw?JSON.parse(raw):{}}catch(_){const e=new Error('模型列表接口返回内容不是有效 JSON。');e.detail=raw.replace(/\s+/g,' ').slice(0,300);throw e}
+  let payload;try{payload=JSON.parse(raw)}catch(_){throw new Error('模型列表接口未返回有效 JSON。')}
   const models=extractAiModelIdsV1100(payload);
   if(!models.length)throw new Error('接口已响应，但没有找到可用模型；请确认该服务支持 /models，或手动填写模型名称。');
   return {endpoint,models};
 }
 function resetAiModelCatalogV1100(message){
+  if(modelRequest){
+    modelRequest.abort();
+    modelRequest=null;
+    setAiSettingsStatusV99('已取消获取模型列表。');
+  }
+  const button=$('#ai-fetch-models-v1100');if(button)button.textContent='获取模型列表';
+  const search=$('#model-search');if(search){search.value='';search.hidden=true}
   aiModelCatalogV1100={models:[],endpoint:'',provider:''};
   const list=$('#ai-model-options-v1100');if(list)list.innerHTML='';
   const picker=$('#ai-model-picker-v1100');if(picker){picker.innerHTML='';picker.classList.add('ai-hidden-v99')}
   const hint=$('#ai-model-hint-v1100');if(hint)hint.textContent=message||'点击“获取模型列表”自动拉取当前接口的可用模型并选择。';
 }
 function renderAiModelCatalogV1100(){
-  const models=aiModelCatalogV1100.models||[];
+  const search=$('#model-search');
+  search.hidden=false;
+  const models=aiModelCatalogV1100.models.filter(id=>id.toLowerCase().includes(search.value.trim().toLowerCase()));
   const list=$('#ai-model-options-v1100');if(list)list.innerHTML=models.map(id=>`<option value="${esc(id)}"></option>`).join('');
   const picker=$('#ai-model-picker-v1100');
   if(picker){
@@ -563,7 +573,7 @@ function renderAiModelCatalogV1100(){
     picker.classList.toggle('ai-hidden-v99',!models.length);
   }
   const hint=$('#ai-model-hint-v1100');
-  if(hint)hint.textContent=models.length?`已从当前接口获取 ${models.length} 个模型，可在上方选择或直接输入模型名称。`:'点击“获取模型列表”自动拉取当前接口的可用模型并选择。';
+  if(hint)hint.textContent=models.length?`已从当前接口获取 ${models.length} 个模型，可在上方选择或直接输入模型名称。`:'没有匹配的模型，请修改搜索词。';
 }
 function applyAiModelSelectionV1100(){
   const picker=$('#ai-model-picker-v1100');const model=$('#ai-model-v99');
@@ -573,23 +583,29 @@ function applyAiModelSelectionV1100(){
   setAiSettingsStatusV99(`已选择模型：${value}。点击“保存设置”后生效。`,'ok');
 }
 async function fetchAiModelsV1100(){
-  const btn=$('#ai-fetch-models-v1100');let config=null;
+  if(modelRequest){resetAiModelCatalogV1100();return}
+  const button=$('#ai-fetch-models-v1100');
+  let request;
   try{
-    config=readAiFormV99({requireModel:false});
-    if(btn){btn.disabled=true;btn.textContent='获取中……'}
-    setAiSettingsStatusV99('正在从当前接口获取模型列表……');
-    const result=await withAiTimeoutV99(Math.min(30,config.timeoutSeconds||30),controller=>requestAiModelsV1100(config,{controller}));
-    aiModelCatalogV1100={models:result.models,endpoint:config.endpoint,provider:config.provider};
+    const config=readAiFormV99({requireModel:false});
+    button.textContent='取消获取';
+    setAiSettingsStatusV99('正在获取模型列表……');
+    const result=await withAiTimeoutV99(Math.min(30,config.timeoutSeconds),controller=>{
+      request=modelRequest=controller;
+      return requestAiModelsV1100(config,{controller});
+    });
+    if(request!==modelRequest)return;
+    aiModelCatalogV1100=result;
+    $('#model-search').value='';
     renderAiModelCatalogV1100();
-    const model=$('#ai-model-v99');
-    if(model&&!model.value.trim()&&result.models.length)model.value=result.models[0];
-    setAiSettingsStatusV99(`已获取 ${result.models.length} 个模型，请在下拉列表中选择或直接输入。`,'ok');
+    setAiSettingsStatusV99('已获取 '+result.models.length+' 个模型，选择后保存设置即可生效。','ok');
   }catch(error){
-    const message=error?.message||'获取模型列表失败。';
-    resetAiModelCatalogV1100('获取模型列表失败，可手动填写模型名称。');
-    setAiSettingsStatusV99(message,'warn');
-    showNotice('模型列表',message,'warn');
-  }finally{if(btn){btn.disabled=false;btn.textContent='获取模型列表'}}
+    if(request&&request!==modelRequest)return;
+    resetAiModelCatalogV1100('仍可手动填写模型名称。');
+    setAiSettingsStatusV99(error.message,'warn');
+  }finally{
+    if(request===modelRequest){modelRequest=null;button.textContent='获取模型列表'}
+  }
 }
 /* SHIROHA_WEB_AI_MODEL_LIST_END */
 function setAiSettingsStatusV99(message,type=''){
@@ -685,6 +701,7 @@ function updateAiConnectionPillV99(stateValue,configuredOverride){
   else{pill.textContent='未配置'}
 }
 function renderAiSettingsV99(){
+  resetAiModelCatalogV1100();
   const config=ensureAiImportStateV99();
   const provider=$('#ai-provider-v99');const endpoint=$('#ai-endpoint-v99');const model=$('#ai-model-v99');const timeout=$('#ai-timeout-v99');const remember=$('#ai-remember-key-v99');const key=$('#ai-api-key-v99');
   if(provider)provider.value=config.provider;
@@ -725,13 +742,14 @@ function bindAiImportEventsV99(){
     const presets=Object.values(AI_PROVIDER_PRESETS_V99).map(x=>x.endpoint).filter(Boolean);
     if(!endpoint.value.trim()||presets.includes(endpoint.value.trim())||endpoint.value.trim()===endpoint.dataset.lastPreset){endpoint.value=AI_PROVIDER_PRESETS_V99[provider.value]?.endpoint||''}
     endpoint.dataset.lastPreset=AI_PROVIDER_PRESETS_V99[provider.value]?.endpoint||'';
-    if(aiModelCatalogV1100.models.length)resetAiModelCatalogV1100();
+    resetAiModelCatalogV1100();
   };
   const save=$('#ai-save-settings-v99');if(save)save.onclick=saveAiSettingsV99;
   const test=$('#ai-test-connection-v99');if(test)test.onclick=testAiConnectionV99;
   const fetchModels=$('#ai-fetch-models-v1100');if(fetchModels)fetchModels.onclick=fetchAiModelsV1100;
   const modelPicker=$('#ai-model-picker-v1100');if(modelPicker)modelPicker.onchange=applyAiModelSelectionV1100;
-  const endpointInput=$('#ai-endpoint-v99');if(endpointInput)endpointInput.addEventListener('input',()=>{if(aiModelCatalogV1100.models.length)resetAiModelCatalogV1100()});
+  $('#model-search').oninput=renderAiModelCatalogV1100;
+  for(const id of ['#ai-endpoint-v99','#ai-api-key-v99'])$(id).addEventListener('input',()=>resetAiModelCatalogV1100());
   const toggleDiag=$('#ai-toggle-diagnostics-v375');if(toggleDiag)toggleDiag.onclick=toggleAiDiagnosticV375;
   const copyDiag=$('#ai-copy-diagnostics-v375');if(copyDiag)copyDiag.onclick=copyAiDiagnosticV375;
   const copyCors=$('#ai-copy-ollama-cors-v375');if(copyCors)copyCors.onclick=copyAiOllamaCorsCommandV375;

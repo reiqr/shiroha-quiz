@@ -94,10 +94,22 @@ object ShirohaAiClient {
         return if (content.isBlank()) "连接成功。" else "连接成功：${content.take(40)}"
     }
 
+    internal suspend fun fetchModels(address: String, key: String, timeout: Int): List<String> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+                continuation.resumeWith(runCatching {
+                    listModels(address, key, timeout) { call ->
+                        continuation.invokeOnCancellation { call.cancel() }
+                    }
+                })
+            }
+        }
+
     fun listModels(
         apiBaseUrl: String,
         apiKey: String,
-        timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS
+        timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS,
+        onCall: (okhttp3.Call) -> Unit = {}
     ): List<String> {
         checkAiInput(apiBaseUrl.trim().isNotBlank()) { "请先填写 API 地址。" }
         val endpoint = AiEndpointPolicy.modelsEndpoint(apiBaseUrl)
@@ -105,7 +117,7 @@ object ShirohaAiClient {
         val client = AiEndpointPolicy.client(endpoint, timeoutMillis.toLong())
         return try {
             val request = AiEndpointPolicy.request(endpoint, apiKey).get().build()
-            val (code, responseText) = client.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
+            val (code, responseText) = client.newCall(request).also(onCall).execute().use { it.code to it.body?.string().orEmpty() }
             if (code !in 200..299) {
                 val hint = when (code) {
                     401, 403 -> "API Key 无效、余额不足或无权限"
@@ -114,18 +126,15 @@ object ShirohaAiClient {
                     in 500..599 -> "服务商接口暂时异常"
                     else -> "接口返回异常"
                 }
-                val apiMessage = extractApiErrorMessage(responseText)
-                throw IllegalStateException("获取模型列表失败：HTTP $code，$hint${if (apiMessage.isNotBlank()) "：$apiMessage" else ""}")
+                throw IllegalStateException("获取模型列表失败：HTTP $code，$hint。")
             }
             parseModelIds(responseText)
         } catch (error: IllegalStateException) {
             throw error
         } catch (error: SocketTimeoutException) {
             throw IllegalStateException("获取模型列表超时，请检查网络或稍后重试。", error)
-        } catch (error: UnknownHostException) {
-            throw IllegalStateException("无法连接 AI 接口域名：${error.message.orEmpty()}。请检查地址或网络；HTTP 仅支持回环或内网。", error)
         } catch (error: IOException) {
-            throw IllegalStateException("获取模型列表网络请求失败：${error.message ?: "请检查接口地址和网络"}", error)
+            throw IllegalStateException("获取模型列表失败，请检查地址和网络。", error)
         } catch (error: JSONException) {
             throw IllegalStateException("模型列表返回格式无法解析，请确认接口兼容 OpenAI /models。", error)
         }
@@ -140,7 +149,8 @@ object ShirohaAiClient {
             for (index in 0 until items.length()) {
                 val id = when (val item = items.opt(index)) {
                     is String -> item
-                    is JSONObject -> item.optString("id").ifBlank { item.optString("name") }.ifBlank { item.optString("model") }
+                    is JSONObject -> listOf("id", "name", "model", "model_name")
+                        .firstNotNullOfOrNull { (item.opt(it) as? String)?.takeIf(String::isNotBlank) }.orEmpty()
                     else -> ""
                 }.trim()
                 if (id.isNotEmpty()) ids += id

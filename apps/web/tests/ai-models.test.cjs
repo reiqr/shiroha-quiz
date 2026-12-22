@@ -62,5 +62,10 @@ assert.deepEqual(Array.from(api.extractAiModelIdsV1100({})), []);
       error => error.status === 404 && error.message.includes('手动填写')
     );
   } finally { await new Promise(resolve => server.close(resolve)); }
+  for(const [status,body,pattern] of [[401,'secret',/鉴权/],[429,'secret',/频繁/],[500,'secret',/HTTP 500/],[200,'bad',/JSON/],[200,'[]',/可用模型/]]){
+    context.fetch=async()=>({ok:status===200,status,text:async()=>body});
+    await assert.rejects(api.requestAiModelsV1100({endpoint:'https://example.com/v1/chat/completions',apiKey:'secret'}),
+      e=>pattern.test(e.message)&&!e.message.includes('secret'));
+  }
   console.log('AI model list endpoint, parsing and local HTTP round-trip passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });

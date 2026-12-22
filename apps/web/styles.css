@@ -7643,16 +7643,24 @@ body.practice-focus.practice-rail-collapsed-v34 #practice-card > .practice-side-
 .ai-settings-intro-v99 p{margin:0;color:var(--muted);line-height:1.75}
 .ai-settings-grid-v99{
   display:grid;
+  align-items:start;
   grid-template-columns:minmax(180px,.65fr) minmax(360px,1.35fr);
   gap:15px 18px;
   margin-bottom:8px;
 }
 .ai-settings-grid-v99 .ai-endpoint-field-v99{grid-column:2}
-.ai-model-field-v1100{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;font-weight:800;color:#334155}
+.ai-model-field-v1100{min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:7px;font-weight:800;color:var(--ink)}
 .ai-model-row-v1100{display:flex;gap:8px;align-items:stretch}
 .ai-model-row-v1100 input{flex:1;min-width:0}
 .ai-model-row-v1100 button{flex:none;white-space:nowrap}
-.ai-model-picker-v1100{width:100%}
+.ai-model-picker-v1100{width:100%;min-width:0}
+.ai-model-field-v1100 [hidden]{display:none}
+@media(max-width:980px){
+  .ai-settings-grid-v99{grid-template-columns:minmax(0,1fr)}
+  .ai-settings-grid-v99 .ai-endpoint-field-v99{grid-column:1}
+  .ai-model-row-v1100{flex-wrap:wrap}
+  .ai-model-row-v1100 input{min-width:min(180px,100%)}
+}
 .ai-model-hint-v1100{display:block;font-weight:400;font-size:12px;color:var(--muted);line-height:1.5;white-space:normal;overflow-wrap:anywhere}
 .ai-checkbox-label-v99{align-content:start}
 .ai-checkbox-row-v99{

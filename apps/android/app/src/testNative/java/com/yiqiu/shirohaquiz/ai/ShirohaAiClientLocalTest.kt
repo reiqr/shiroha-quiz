@@ -1,5 +1,6 @@
 package com.yiqiu.shirohaquiz.ai
 
+import kotlinx.coroutines.launch
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.concurrent.Executors
@@ -43,6 +44,26 @@ class ShirohaAiClientLocalTest {
         assertEquals(listOf("llama3:8b"), ShirohaAiClient.parseModelIds("""{"models":[{"name":"llama3:8b"}]}"""))
         assertEquals(listOf("a", "b"), ShirohaAiClient.parseModelIds("""["b",{"model":"a"},"b"]"""))
         assertEquals(emptyList<String>(), ShirohaAiClient.parseModelIds("{}"))
+    }
+
+    @Test fun cancelledProviderCannotPublishModels() = kotlinx.coroutines.runBlocking {
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+            server.soTimeout = 5000
+            var visible = listOf<String>()
+            val old = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                visible = ShirohaAiClient.fetchModels("http://127.0.0.1:" + server.localPort, "", 15)
+            }
+            server.accept().use { socket ->
+                socket.soTimeout = 5000
+                val input = socket.getInputStream().bufferedReader()
+                while (!input.readLine().isNullOrEmpty()) { /* read headers */ }
+                old.cancel()
+                visible = listOf("new")
+                old.join()
+                assertEquals(-1, input.read())
+                assertEquals(listOf("new"), visible)
+            }
+        }
     }
 
     @Test fun realModelListRequestUsesGetAndBearerKey() {
