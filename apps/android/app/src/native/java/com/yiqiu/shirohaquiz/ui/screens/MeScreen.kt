@@ -1056,7 +1056,8 @@ private fun AiSettingsPanel(context: Context) {
         OutlinedTextField(
             value = apiKey,
             onValueChange = { resetModels(); apiKey = it },
-            label = { Text("API Key（HTTP 内网模型可留空）") },
+            label = { Text("API Key") },
+            supportingText = { Text("HTTP 内网模型可留空") },
             placeholder = { Text("sk-...") },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),

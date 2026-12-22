@@ -231,7 +231,7 @@ internal fun ImportScreen(
         AlertDialog(
             onDismissRequest = { decision.complete(false) },
             title = { Text("开始分段整理？") },
-            text = { Text(consentMessage) },
+            text = { Text(consentMessage, Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = { TextButton({ decision.complete(true) }) { Text("开始分段整理") } },
             dismissButton = { TextButton({ decision.complete(false) }) { Text("取消") } }
         )
@@ -1361,7 +1361,10 @@ internal fun ImportScreen(
                 val missingAnalysisCount = editableQuestions.count(::shouldApplyAiAnalysis)
                 val appliedIds = aiAnalysisAppliedQuestionIds.toSet()
                 val aiAnalysisAppliedCount = editableQuestions.count { it.id in appliedIds }
-                val previewQuestions = if (previewOnlyAnomaly) anomalyQuestions else editableQuestions
+                val previewRows = if (previewOnlyAnomaly) anomalyQuestions else editableQuestions
+                val previewQuestions = bankSelection?.let { selection ->
+                    previewRows.filter { q -> selection.owners[q.id]?.let { selection.sources[it].selected } == true }
+                } ?: previewRows
 
                 GlassCard {
                     Text(
@@ -1442,6 +1445,7 @@ internal fun ImportScreen(
                     Spacer(Modifier.height(10.dp))
                     if (bankSelection != null) {
                         Text("多题库可按题核对或补解析。为保留题目归属，整库重构已停用。", style = MaterialTheme.typography.bodySmall)
+                        Spacer(Modifier.height(10.dp))
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
@@ -1450,7 +1454,7 @@ internal fun ImportScreen(
                         ) {
                         ActionPillButton(
                             icon = Icons.Rounded.AutoAwesome,
-                            text = if (rawText.length + (if (useDualImport) answerText.length else 0) >
+                            text = if (statusText.startsWith("AI 重构失败")) "重试整理" else if (rawText.length + (if (useDualImport) answerText.length else 0) >
                                 QuizRepository.aiRefactorMaxChars) "分段整理" else "AI 重构",
                             textMaxLines = 2,
                             primary = QuizRepository.isAiConfigured() && QuizRepository.aiRefactorEnabled,
@@ -1663,8 +1667,9 @@ internal fun ImportScreen(
                                             isStatusWarn = true
                                         }
                                     }.onFailure { error ->
-                                        statusText = if (error is CancellationException) "已取消整理，原预览已保留。"
-                                            else "AI 重构失败：${error.message ?: "请检查接口配置"}。原预览已保留。"
+                                        statusText = if (error is CancellationException) "AI 重构已取消，原预览已保留。"
+                                            else "AI 重构失败：" + (error.message ?: "请检查接口配置")
+                                                .removePrefix("AI 接口请求失败：").trimEnd('。') + "。原预览已保留。"
                                         isStatusWarn = true
                                     }
                                     consent = null
@@ -1944,7 +1949,10 @@ internal fun ImportScreen(
 
                 NativeImportPreview(
                     questions = previewQuestions,
-                    totalQuestionCount = editableQuestions.size,
+                    sources = bankSelection,
+                    totalQuestionCount = bankSelection?.let { selection ->
+                        selection.owners.values.count { selection.sources[it].selected }
+                    } ?: editableQuestions.size,
                     onlyShowAnomaly = previewOnlyAnomaly,
                     aiSuggestions = aiReviewSuggestions,
                     aiReviewedQuestionIds = aiReviewedQuestionIds,
@@ -3290,6 +3298,7 @@ private fun NativeImportSummary(
 @Composable
 private fun NativeImportPreview(
     questions: List<Question>,
+    sources: BankImportSelection?,
     totalQuestionCount: Int,
     onlyShowAnomaly: Boolean,
     aiSuggestions: List<AiReviewSuggestion>,
@@ -3299,7 +3308,7 @@ private fun NativeImportPreview(
 ) {
     GlassCard {
         Text(
-            text = if (onlyShowAnomaly) "异常题预览" else "快速预览",
+            text = if (onlyShowAnomaly) "异常题预览" else if (sources != null) "已选题库预览" else "快速预览",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.SemiBold
         )
@@ -3311,14 +3320,16 @@ private fun NativeImportPreview(
             )
             return@GlassCard
         }
-        questions.take(8).forEach { question ->
+        questions.take(8).forEachIndexed { index, question ->
             val answerText = answerDisplayText(question)
             val optionText = question.options.joinToString("  ") { "${it.key}. ${it.text}" }
             val hasFormula = BuildConfig.MATH_RENDERING_ENABLED &&
                 remember(question.question) { LatexSegmenter.containsMath(question.question) }
 
+            val sourceName = sources?.let { selection -> selection.owners[question.id]?.let { selection.sources[it].name } }
+            val number = question.number.ifBlank { (index + 1).toString() }
             Text(
-                text = "${question.number}. ${typeLabel(question.type)}",
+                text = listOfNotNull(sourceName, number + ". " + typeLabel(question.type)).joinToString(" · "),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold

@@ -52,9 +52,19 @@ internal fun BankImportPanel(
     }
     plan.exceptionOrNull()?.let { Text(it.message.orEmpty(), color = MaterialTheme.colorScheme.error) }
     if (banks.isNotEmpty()) {
-        Text("将分别保存以下题库，重名时自动加序号。", style = MaterialTheme.typography.bodySmall)
-        banks.forEach { Text("${it.groupName} / ${it.name} · ${it.questions.size} 题") }
+        Spacer(Modifier.height(12.dp))
+        if (selection.merge) {
+            Text("将保存为 " + banks.single().groupName + " / " + banks.single().name)
+        } else {
+            Text("已选 " + banks.size + " 个题库，分别新建，保留原分组。", style = MaterialTheme.typography.bodySmall)
+        }
+        val requested = if (selection.merge) listOf(selection.target.trim())
+            else selection.sources.filterIndexed { i, source -> source.selected && (counts[i] ?: 0) > 0 }.map { it.name.trim() }
+        banks.forEachIndexed { i, bank ->
+            if (bank.name != requested[i]) Text("重名题库将保存为「" + bank.name + "」")
+        }
     }
+    Spacer(Modifier.height(10.dp))
     ActionPillButton(Icons.Rounded.Save, "确认导入 ${banks.sumOf { it.questions.size }} 题",
         enabled = banks.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { save(banks) }
 }

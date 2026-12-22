@@ -27,9 +27,11 @@ internal fun PromptSettings() {
     GlassCard {
         ActionPillButton(Icons.Rounded.Edit, if (expanded) "收起提示词管理" else "提示词管理",
             primary = false, modifier = Modifier.fillMaxWidth()) { expanded = !expanded }
+        Spacer(Modifier.height(8.dp))
         Text("已自定义 ${custom.size} 项 · 提示词会随任务发送给所选服务。", style = MaterialTheme.typography.bodySmall)
         if (expanded) {
             PromptTask.entries.groupBy { it.group }.forEach { (group, tasks) ->
+                Spacer(Modifier.height(14.dp))
                 Text(group, style = MaterialTheme.typography.titleMedium)
                 tasks.forEach { task ->
                     TextButton(onClick = { selected = task }, modifier = Modifier.fillMaxWidth()) {
