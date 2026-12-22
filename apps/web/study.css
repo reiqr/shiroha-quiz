@@ -373,3 +373,28 @@ body.practice-focus #app-toast button {pointer-events:auto}
 .multi-banks input[type=checkbox] {width:18px;height:18px}
 #multi-result {margin:10px 0 0;overflow-wrap:anywhere}
 #edit-modal:not(.hidden) ~ #app-toast .toast-item {pointer-events:none}
+
+#import.view.active {display:block;max-width:1440px;margin-inline:auto}
+#import [hidden] {display:none!important}
+#import>.card {margin-bottom:16px}
+#import .import-source-grid {display:grid;grid-template-columns:minmax(260px,1fr) 1.5fr;align-items:center;gap:20px;padding:16px 20px;margin:16px 0;border:1px solid var(--line);border-radius:16px;background:color-mix(in srgb,var(--study-color) 4%,var(--card))}
+#import .import-source-grid p {margin:4px 0;font-size:14px}
+#import .import-source-grid input {min-width:0;max-width:100%}
+#import #import-text {min-height:160px;height:clamp(160px,24vh,300px);margin:0;line-height:1.7}
+#import .section-head {flex-wrap:wrap;gap:10px}
+#import .section-head .actions {margin:0;flex-wrap:wrap}
+#import .recognition-options {margin:12px 0}
+#import .recognition-options summary,#import .import-help summary {cursor:pointer;color:var(--ink);font-weight:600}
+#import .recognition-options .form-grid {margin-top:12px}
+#import .import-save {margin-top:24px;padding-top:18px;border-top:1px solid var(--line)}
+#import .import-save .form-grid {grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr))}
+#import:has(#multi-bank-preview:not([hidden])) #save-fields {display:none}
+#import :is(.ai-import-panel-v99,.ai-preview-panel-v991,.notice,.ai-import-meta-grid-v99 b,.ai-preview-meta-grid-v991 b) {overflow-wrap:anywhere;min-width:0}
+#import .table-wrap {max-height:min(65vh,720px);overflow:auto}
+#import .table-wrap th {position:sticky;top:0;z-index:1}
+@media(max-width:1050px){
+  #import .import-source-grid,#import .form-grid,#import .split-grid {grid-template-columns:minmax(0,1fr);gap:12px}
+  #import .import-switch {flex-wrap:wrap}
+  #prompt-list button {grid-template-columns:1fr auto}
+  #prompt-list span {grid-column:1/-1;grid-row:2}
+}

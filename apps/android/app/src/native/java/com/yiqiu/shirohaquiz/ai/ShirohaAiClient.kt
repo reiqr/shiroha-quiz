@@ -120,9 +120,9 @@ object ShirohaAiClient {
             val (code, responseText) = client.newCall(request).also(onCall).execute().use { it.code to it.body?.string().orEmpty() }
             if (code !in 200..299) {
                 val hint = when (code) {
-                    401, 403 -> "API Key 无效、余额不足或无权限"
+                    401, 403 -> "鉴权失败，请检查 API Key 和模型权限"
                     404 -> "当前接口没有提供 /models 模型列表，请手动填写模型名称"
-                    429 -> "请求过于频繁或额度受限"
+                    429 -> "请求过于频繁或额度受限，请稍后重试"
                     in 500..599 -> "服务商接口暂时异常"
                     else -> "接口返回异常"
                 }
@@ -463,7 +463,7 @@ object ShirohaAiClient {
             val first = choices.optJSONObject(0)
                 ?: throw IllegalStateException("AI 接口没有返回 choices，请检查模型名称或接口兼容性。")
             val message = first.optJSONObject("message")
-            val content = message?.optString("content").orEmpty()
+            val content = (message?.opt("content") as? String).orEmpty()
             if (content.isBlank()) {
                 throw IllegalStateException("AI 接口返回内容为空，请检查模型是否支持 chat/completions。")
             }
@@ -493,16 +493,19 @@ object ShirohaAiClient {
 
     private fun formatHttpError(code: Int, responseText: String): String {
         val apiMessage = extractApiErrorMessage(responseText)
+        if (code in listOf(400, 404, 422) && Regex("model[_ ]not[_ ]found|model.*does not exist|模型.*不存在", RegexOption.IGNORE_CASE).containsMatchIn(apiMessage)) {
+            return "模型不存在，请在 AI 设置中重新选择或修改模型名称。"
+        }
         val hint = when (code) {
             in 300..399 -> "接口重定向已阻止，请直接填写最终的 HTTPS 或内网接口地址"
             400 -> "请求格式或模型参数不被接口接受"
-            401, 403 -> "API Key 无效、余额不足或无权限"
+            401, 403 -> "鉴权失败，请检查 API Key 和模型权限"
             404 -> "API 地址或模型路径不正确"
-            429 -> "请求过于频繁或额度受限"
+            429 -> "请求过于频繁或额度受限，请稍后重试"
             in 500..599 -> "服务商接口暂时异常"
             else -> "接口返回异常"
         }
-        return "AI 接口请求失败：HTTP $code，$hint${if (apiMessage.isNotBlank()) "：$apiMessage" else ""}"
+        return "AI 接口请求失败：HTTP $code，$hint。"
     }
 
     private fun extractApiErrorMessage(responseText: String): String {
@@ -557,9 +560,11 @@ object ShirohaAiClient {
     private fun parseReviewSuggestions(content: String, expected: Set<String>): List<AiReviewSuggestion> {
         val root = JSONObject(extractJsonObject(content))
         val items = root.optJSONArray("items") ?: error("AI 未返回有效的 items 列表。")
-        return (0 until items.length()).mapNotNull { index ->
-            val item = items.optJSONObject(index) ?: return@mapNotNull null
-            check(item.opt("questionId") in expected) { "核对结果中的题目编号无效。" }
+        val seen = mutableSetOf<String>()
+        return (0 until items.length()).map { index ->
+            val item = items.optJSONObject(index) ?: error("核对条目无效。")
+            val id = item.opt("questionId") as? String
+            check(id != null && id in expected && seen.add(id)) { "核对结果中的题目编号无效。" }
             val issueTypesJson = item.optJSONArray("issueTypes") ?: JSONArray()
             val suggestedAnswerJson = item.optJSONArray("suggestedAnswer") ?: JSONArray()
             val suggestedOptionsJson = item.optJSONArray("suggestedOptions") ?: JSONArray()
@@ -608,7 +613,7 @@ object ShirohaAiClient {
                 canApply = canApply,
                 needHumanReview = needHumanReview,
                 confidence = item.optDouble("confidence", 0.0)
-            ).takeIf { it.questionId.isNotBlank() }
+            )
         }
     }
 

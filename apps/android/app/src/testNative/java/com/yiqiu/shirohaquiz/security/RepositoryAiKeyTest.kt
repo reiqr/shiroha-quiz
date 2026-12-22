@@ -19,6 +19,28 @@ class RepositoryAiKeyTest {
     @Before fun initialize() { QuizRepository.resetForTesting(); preferences.edit().clear().commit(); QuizRepository.init(context) }
     @After fun reset() { QuizRepository.resetForTesting() }
 
+    @Test fun promptOverridesPreserveLegacyAskPreferencesAcrossRestartsAndResets() {
+        val quiz = QuizRepository
+        fun restart() { quiz.resetForTesting(); quiz.init(context) }
+        preferences.edit().putString("ask_style", "通俗").putString("ask_instruction", "举例").commit()
+        restart()
+        quiz.savePrompts(mapOf("ASK" to "定义", "BATCH" to "列出步骤"))
+        restart()
+        assertEquals("通俗", quiz.askStyle)
+        assertEquals("举例", quiz.askInstruction)
+        assertEquals("定义", quiz.aiInstructions["ASK"])
+        val snapshot = quiz.aiInstructions
+        quiz.savePrompts(snapshot - "ASK")
+        restart()
+        assertEquals(mapOf("BATCH" to "列出步骤"), quiz.aiInstructions)
+        assertEquals("定义", snapshot["ASK"])
+        quiz.savePrompts(emptyMap(), "默认", "")
+        restart()
+        assertTrue(quiz.aiInstructions.isEmpty())
+        assertEquals("默认", quiz.askStyle)
+        assertEquals("", quiz.askInstruction)
+    }
+
     @Test fun localModelWithoutKeyRemainsConfiguredAfterReload() {
         assertTrue(QuizRepository.setAiInterfaceConfig(context, "custom", "http://192.168.1.10:11434/v1", "", "local-model"))
         assertTrue(QuizRepository.isAiConfigured())

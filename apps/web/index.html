@@ -132,28 +132,26 @@
 
       <section id="import" class="view">
         <div class="card">
-          <div class="section-head"><div><p class="kicker">Import</p><h2>单文件智能导入</h2></div><button id="load-sample-btn" class="ghost">填入示例</button></div>
-          <div class="import-stage-panel">
-            <div class="import-stage-copy">
-              <b>标准导入优先，扫描件再用 OCR 兜底。</b>
-              <p>Word、Excel、TXT、JSON 和文字层 PDF 会优先走普通导入；扫描 PDF 可先 OCR 成可编辑文本或 DOCX，再人工核对并导入题库。</p>
-              <div class="import-stage-tags">
-                <span class="stage-tag active">1 导入文件</span>
-                <span class="stage-tag">2 核对结果</span>
-                <span class="stage-tag">3 创建题库</span>
-              </div>
-            </div>
-            <div class="import-stage-art">
-              <img class="import-art-main" src="./media/import_question_bank_folder.webp?v=transparent2" alt="导入题库提示" />
+          <div class="section-head"><div><p class="kicker">Import</p><h2>导入题库</h2></div>
+            <div class="actions import-switch" role="group" aria-label="选择导入方式">
+              <button type="button" class="primary" id="single-mode" aria-pressed="true">单文件 / 粘贴</button>
+              <button type="button" class="ghost" id="dual-mode" aria-pressed="false">题目与答案分开</button>
             </div>
           </div>
-          <div class="form-grid">
-            <label>题库名称<input id="import-bank-name" placeholder="例如：安全培训题库" /></label>
+          <div id="single-input">
+          <div class="import-source-grid">
+            <label>上传文件<input id="import-file" type="file" accept=".txt,.json,.csv,.xlsx,.docx,.doc,.pdf" /></label>
+            <div><b>支持 Word、Excel、CSV、TXT、JSON 和 PDF</b>
+              <p class="muted">可直接粘贴原文。扫描件上传后，使用 OCR 提取文字。</p></div>
+          </div>
+          <div class="section-head"><label for="import-text">原始内容</label>
+            <div class="actions"><button id="load-sample-btn" class="ghost mini-btn">填入示例</button><button id="find-replace-import-btn" class="ghost mini-btn">查找替换</button></div>
+          </div>
+          <textarea id="import-text" placeholder="粘贴题目、选项和答案，或在上方选择文件。"></textarea>
+          <details class="recognition-options"><summary>识别设置</summary><div class="form-grid">
             <label>识别模式<select id="import-mode"><option value="auto">自动识别</option><option value="wenjuanxing">问卷星/考试星</option><option value="normal">普通题库</option><option value="json">JSON</option></select></label>
             <label>解析策略<select id="import-strategy"><option value="auto" selected>自动推荐</option><option value="standard">标准逐行解析</option><option value="volume">分卷分区三层解析</option><option value="compact">紧凑格式解析</option></select></label>
-            <label>上传文件<input id="import-file" type="file" accept=".txt,.json,.csv,.xlsx,.docx,.doc,.pdf" /></label>
-          </div>
-          <textarea id="import-text" placeholder="把题库文本粘贴到这里，或上传 .docx / .xlsx / .csv / .txt / .json / 文字层 PDF 后导入。扫描 PDF 请先使用下方 OCR 测试功能转成文本或 DOCX，再核对导入。支持：A、选项(正确答案)、答案：D、答案：A/B/C、解析：……"></textarea>
+          </div></details>
           <div class="ai-import-panel-v99 ai-hidden-v99" id="ai-import-panel-v99">
             <div class="ai-import-panel-head-v99">
               <div><p class="kicker">AI Assisted Import</p><h3>AI 辅助整理</h3></div>
@@ -181,7 +179,7 @@
               <button id="ai-import-cancel-btn-v99" class="ghost" type="button">取消</button>
               <button id="ai-import-settings-btn-v99" class="ghost ai-hidden-v99" type="button">前往 AI 设置</button>
             </div>
-            <div id="ai-import-status-v99" class="notice">等待开始。</div>
+            <div role="status" id="ai-import-status-v99" class="notice">等待开始。</div>
           </div>
           <div class="ocr-panel hidden" id="ocr-panel">
             <div class="ocr-panel-head">
@@ -205,11 +203,10 @@
             <div class="notice" id="ocr-status">选择 PDF 后可使用 OCR 测试功能。首次使用会加载 OCR 扩展资源，识别速度取决于设备性能。</div>
             <textarea id="ocr-result" class="ocr-result" placeholder="OCR 识别结果会显示在这里，可核对后填入导入文本或下载 DOCX。"></textarea>
           </div>
-          <div class="actions import-actions-v51"><button id="parse-import-btn" class="primary">开始识别</button><button id="ai-organize-import-btn-v99" class="ghost" type="button">AI 辅助整理</button><button id="confirm-import-btn" class="primary" disabled>确认导入</button><button id="clear-import-btn" class="ghost">清空</button><span class="import-actions-spacer-v51" aria-hidden="true"></span><button id="find-replace-import-btn" class="ghost import-find-replace-trigger-v51" type="button">查找替换</button></div>
-        </div>
-        <div class="card">
-          <div class="section-head"><div><p class="kicker">Dual File Import</p><h2>双文件导入：题目文件 + 答案文件</h2></div><button id="dual-load-sample-btn" class="ghost">填入双文件示例</button></div>
-          <p class="muted">适用于“一个文件只写题目，另一个文件只写答案”的试卷/答案卷。题目文件支持 .docx / .txt / .json / 文字层 .pdf；答案文件支持 .docx / .txt / 文字层 .pdf。双文件导入仍建议使用文字层 PDF；扫描 PDF 请先在 OCR 测试区转成文本后再整理导入。</p>
+          <div class="actions import-actions-v51"><button id="parse-import-btn" class="primary">开始识别</button><button id="ai-organize-import-btn-v99" class="ghost" type="button">AI 辅助整理</button><button id="clear-import-btn" class="ghost">清空</button></div>
+          </div>
+          <div id="dual-input" hidden>
+          <div class="section-head"><h3>题目文件与答案文件</h3><button id="dual-load-sample-btn" class="ghost">填入双文件示例</button></div>
           <div class="form-grid">
             <label>题目文件<input id="dual-question-file" type="file" accept=".txt,.json,.csv,.docx,.doc,.pdf" /></label>
             <label>答案文件<input id="dual-answer-file" type="file" accept=".txt,.csv,.docx,.doc,.pdf" /></label>
@@ -219,9 +216,10 @@
             <label>题目文本<textarea id="dual-question-text" placeholder="也可以直接粘贴题目文件内容。"></textarea></label>
             <label>答案文本<textarea id="dual-answer-text" placeholder="也可以直接粘贴答案文件内容，例如：&#10;1. D&#10;2. ACD&#10;3. 正确"></textarea></label>
           </div>
-          <div class="actions"><button id="parse-dual-import-btn" class="primary">开始合并识别</button><button id="dual-confirm-import-btn" class="primary" disabled>确认导入</button><button id="clear-dual-import-btn" class="ghost">清空双文件</button></div>
+          <div class="actions"><button id="parse-dual-import-btn" class="primary">开始合并识别</button><button id="clear-dual-import-btn" class="ghost">清空双文件</button></div>
         </div>
 
+        </div>
         <details class="card import-help import-help-details"><summary>查看导入格式说明</summary>
           <h2>支持的题库格式</h2>
           <p><strong>用 AI 整理题库时，优先导入普通题库 JSON。</strong>题干、选项、答案和解析分字段保存，比纯文本更不容易串题或错配答案。请上传 .json 文件，核对预览后再保存。</p>
@@ -267,12 +265,20 @@ C. 判断题
               <p>按完整识别结果中的题号计算，不受当前筛选条件影响。</p>
             </div>
             <div class="ai-preview-meta-grid-v991"><div><span>服务</span><b id="ai-preview-service-v991">未配置</b></div><div><span>模型</span><b id="ai-preview-model-v991">—</b></div><div><span>范围内题目</span><b id="ai-preview-range-count-v992">0 题</b></div><div><span>实际处理</span><b id="ai-preview-count-v991">0 题</b></div><div><span>预计请求</span><b id="ai-preview-request-count-v992">0 次</b></div></div>
-            <div class="actions ai-import-actions-v99"><button id="ai-preview-start-btn-v991" class="primary" type="button">开始处理</button><button id="ai-preview-cancel-btn-v991" class="ghost" type="button">取消</button><button id="ai-preview-settings-btn-v991" class="ghost ai-hidden-v99" type="button">前往 AI 设置</button></div>
-            <div id="ai-preview-status-v991" class="notice">AI 结果只作为建议，必须由你主动采纳。</div>
+            <div class="actions ai-import-actions-v99"><button id="ai-preview-start-btn-v991" class="primary" type="button">开始处理</button><button id="retry-ai-batch" type="button" class="ghost" hidden>仅重试失败项</button><button id="ai-preview-cancel-btn-v991" class="ghost" type="button">取消</button><button id="ai-preview-settings-btn-v991" class="ghost ai-hidden-v99" type="button">前往 AI 设置</button></div>
+            <div role="status" id="ai-preview-status-v991" class="notice">AI 结果只作为建议，必须由你主动采纳。</div>
           </div>
           <div id="import-summary" class="notice">尚未识别到题目。</div>
           <div id="import-report-panel" class="report-panel hidden"></div>
           <div class="table-wrap"><table id="import-preview"><thead><tr><th><input type="checkbox" id="import-select-all-visible" title="选择当前显示"></th><th>序号</th><th>题型</th><th>题干</th><th>选项数</th><th>答案</th><th>状态</th><th>操作</th></tr></thead><tbody></tbody></table></div>
+          <div class="import-save">
+            <h3>保存题库</h3>
+            <div class="form-grid" id="save-fields">
+              <label>题库名称<input id="import-bank-name" placeholder="例如：安全培训题库" /></label>
+            </div>
+            <div class="actions"><button id="confirm-import-btn" class="primary" disabled>确认导入</button>
+              <button id="dual-confirm-import-btn" class="primary" disabled hidden>确认导入</button></div>
+          </div>
         </div>
       </section>
 
@@ -458,7 +464,7 @@ C. 判断题
             <button id="ai-toggle-diagnostics-v375" class="ghost" type="button">显示诊断</button>
             <button id="ai-clear-settings-v99" class="ghost danger" type="button">清除配置</button>
           </div>
-          <div id="ai-settings-status-v99" class="notice">尚未测试连接。API Key 默认只保留在当前标签页；勾选“在本机浏览器中记住”后也不会进入 Web 完整备份。</div>
+          <div role="status" id="ai-settings-status-v99" class="notice">尚未测试连接。API Key 默认只保留在当前标签页；勾选“在本机浏览器中记住”后也不会进入 Web 完整备份。</div>
           <div id="ai-diagnostics-v375" class="ai-diagnostics-v375 ai-hidden-v99" aria-live="polite">
             <div class="ai-diagnostics-head-v375">
               <div><b id="ai-diagnostics-title-v375">连接状态待确认</b><span id="ai-diagnostics-subtitle-v375">尚未测试</span></div>

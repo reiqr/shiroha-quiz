@@ -251,6 +251,22 @@ function resetImportForm(){
   resetOcrImportState();closeAiImportPanelV99();syncAiImportActionV99();syncImportAppendUiV59();
 }
 function bindImportSources(){
+  function chooseInput(dual){
+    if(editingBankInstead())return;
+    if($('#single-input').hidden===dual)return;
+    readingImports.clear();
+    invalidateImportPreview();
+    for(const type of ['single','dual']){
+      const active=dual===(type==='dual');
+      $('#'+type+'-input').hidden=!active;
+      const button=$('#'+type+'-mode');
+      button.className=active?'primary':'ghost';
+      button.setAttribute('aria-pressed',String(active));
+    }
+  }
+  const single=$('#single-mode'),dual=$('#dual-mode');
+  if(single)single.onclick=()=>chooseInput(false);
+  if(dual)dual.onclick=()=>chooseInput(true);
   $('#import-text').addEventListener('input',()=>{
     sourceChanged('single');
     importSourceMetaV376={name:'手动文本',size:new Blob([$('#import-text').value]).size,type:'text'};
@@ -621,7 +637,7 @@ function aiCurrentOriginV375(){try{return location.origin&&location.origin!=='nu
 function aiEndpointHostV375(endpoint){try{return new URL(endpoint).host}catch(_){return''}}
 function sanitizeAiDiagnosticDetailV375(text,config){
   let detail=String(text||'').replace(/\s+/g,' ').trim();
-  const key=config?readStoredAiKeyV99(config):'';
+  const key=config?.apiKey||(config?readStoredAiKeyV99(config):'');
   if(key)detail=detail.split(key).join('[API_KEY]');
   return detail.slice(0,520);
 }
@@ -648,6 +664,8 @@ function buildAiDiagnosticV375(error,config,mode='error'){
     summary='鉴权失败';level='warn';statusMessage='鉴权失败，请检查 API Key 或服务权限。';steps=['确认 API Key 是否填写正确。','本地 Ollama 通常不需要 API Key，可以留空。','如果是远程 OpenAI-compatible 服务，请确认 Key 仍有效且有模型调用权限。'];
   }else if(status===403){
     summary=local?'本地服务拒绝当前网页访问，优先检查 CORS / Origin':'服务拒绝访问';level='warn';statusMessage=local?'本地 AI 服务拒绝当前网页访问，优先检查 OLLAMA_ORIGINS 或服务端跨域设置。':'AI 服务拒绝访问，请检查权限、来源限制或跨域设置。';steps=local?['如果使用 Ollama，请把当前页面 Origin 加入 OLLAMA_ORIGINS。','如果使用 LM Studio，请检查本地服务器是否开启跨域访问。','修改后完全重启本地 AI 服务。']:['确认账号、Key、IP 白名单和 Origin 白名单。','确认当前模型是否允许被调用。'];
+  }else if(error?.missingModel){
+    summary='模型不存在';level='warn';statusMessage=error.message;steps=['获取模型列表，选择当前接口可用的模型。'];
   }else if(status===404){
     summary='接口路径不存在';level='warn';statusMessage='接口不存在或路径不正确，请检查 Chat Completions 地址。';steps=['Ollama / LM Studio 的 OpenAI-compatible 地址通常应以 /v1/chat/completions 结尾。','如果只填到 /v1，本页面会自动补全为 /v1/chat/completions。','确认服务端版本是否支持 Chat Completions。'];
   }else if(status===405){
@@ -765,6 +783,7 @@ function bindAiImportEventsV99(){
   const settings=$('#ai-import-settings-btn-v99');if(settings)settings.onclick=()=>switchViewV45('ai-settings');
   const review=$('#ai-review-import-btn-v991');if(review)review.onclick=()=>openAiPreviewPanelV991('review');
   const analysis=$('#ai-analysis-import-btn-v991');if(analysis)analysis.onclick=()=>openAiPreviewPanelV991('analysis');
+  $('#retry-ai-batch').onclick=retryPreviewItems;
   const previewStart=$('#ai-preview-start-btn-v991');if(previewStart)previewStart.onclick=startAiPreviewTaskV991;
   const previewCancel=$('#ai-preview-cancel-btn-v991');if(previewCancel)previewCancel.onclick=()=>{if(aiPreviewRequestV991.running)cancelAiPreviewRequestV991(false);else closeAiPreviewPanelV991()};
   const previewSettings=$('#ai-preview-settings-btn-v991');if(previewSettings)previewSettings.onclick=()=>switchViewV45('ai-settings');
@@ -935,10 +954,16 @@ async function requestAiChatV99(config,messages,{controller,maxTokens,testMode,p
       let payload;try{payload=raw?JSON.parse(raw):{}}catch(_){const e=new Error('接口已响应，但返回内容不是有效 JSON。');e.aiStage='json';e.endpoint=config.endpoint;e.provider=config.provider;e.detail=raw.replace(/\s+/g,' ').slice(0,400);throw e}
       const content=aiResponseContentV99(payload);if(!content&&!testMode){const e=new Error('接口返回成功，但没有找到模型输出内容。');e.aiStage='empty';e.endpoint=config.endpoint;e.provider=config.provider;throw e}return {payload,content};
     }
-    const detail=raw.replace(/\s+/g,' ').slice(0,400);
-    const error=new Error(response.status===401||response.status===403?'鉴权失败，请检查 API Key。':response.status===404?'接口不存在或路径不正确，请检查 Chat Completions 地址。':response.status===429?'请求过于频繁或账户额度不足。':response.status>=500?'AI 服务内部错误，请稍后重试。':`AI 接口返回 HTTP ${response.status}${detail?'：'+detail:''}`);
+    const detail=sanitizeAiDiagnosticDetailV375(raw,config);
+    const missingModel=[400,404,422].includes(response.status)&&/model[_ ]not[_ ]found|model.*does not exist|模型.*不存在/i.test(detail);
+    const error=new Error(missingModel?'模型不存在，请在 AI 设置中修改模型名称。':
+      response.status===401||response.status===403?'鉴权失败，请检查 API Key 和模型权限。':
+      response.status===404?'接口不存在，请检查 Chat Completions 地址。':
+      response.status===429?'请求过于频繁或额度受限，请稍后重试。':
+      response.status>=500?'AI 服务暂时异常，请稍后重试。':'AI 接口返回 HTTP '+response.status);
+    error.missingModel=missingModel;
     error.status=response.status;error.detail=detail;error.endpoint=config.endpoint;error.provider=config.provider;error.aiStage='http';lastError=error;
-    if(i===0&&(response.status===400||response.status===422))continue;
+    if(!missingModel&&i===0&&attempts.length>1&&(response.status===400||response.status===422))continue;
     throw error;
   }
   throw lastError||new Error('AI 请求失败。');
@@ -1033,7 +1058,7 @@ function parseAiImportPayloadV991(content){
   throw new Error('AI 返回内容中既没有 cleanedText，也没有可读取的 questions。');
 }
 function aiQuestionKeyV991(q,index){return String(q?.id||`import-${index}`)}
-function resetAiSuggestionsV991(){aiReviewSuggestionsV991.clear();aiAnalysisSuggestionsV991.clear()}
+function resetAiSuggestionsV991(){resetPreviewRetry();aiReviewSuggestionsV991.clear();aiAnalysisSuggestionsV991.clear()}
 function removeAiSuggestionsForQuestionV991(q,index){const key=aiQuestionKeyV991(q,index);aiReviewSuggestionsV991.delete(key);aiAnalysisSuggestionsV991.delete(key)}
 function closeAiPreviewPanelV991(){const panel=$('#ai-preview-panel-v991');if(panel)panel.classList.add('ai-hidden-v99')}
 function aiPreviewModeLabelV991(mode){return mode==='analysis'?'AI 补解析':'AI 核对'}
@@ -1094,6 +1119,7 @@ function refreshAiPreviewPanelV991(resetScope=false){
   if(conditionField)conditionField.classList.toggle('ai-hidden-v99',mode!=='analysis');if(condition&&resetScope)condition.value='missing';
   if(resetScope){if(rangeStart)rangeStart.value='1';if(rangeEnd)rangeEnd.value=String(Math.min(20,importCache.length));}
   const activeScope=scope?.value||'range';if(rangeFields)rangeFields.classList.toggle('ai-hidden-v99',activeScope!=='range');
+  const retry=$('#retry-ai-batch');if(retry)retry.hidden=!configured||previewRetry?.mode!==mode||aiPreviewRequestV991.running;
   const controlsLocked=aiPreviewRequestV991.running;if(scope)scope.disabled=controlsLocked;if(condition)condition.disabled=controlsLocked;if(rangeStart){rangeStart.max=String(Math.max(1,importCache.length));rangeStart.disabled=controlsLocked}if(rangeEnd){rangeEnd.max=String(Math.max(1,importCache.length));rangeEnd.disabled=controlsLocked}
   if(batch){const current=Number(batch.value||0);batch.value=String(resetScope?(mode==='analysis'?AI_ANALYSIS_DEFAULT_BATCH_V991:AI_REVIEW_DEFAULT_BATCH_V991):(current|| (mode==='analysis'?AI_ANALYSIS_DEFAULT_BATCH_V991:AI_REVIEW_DEFAULT_BATCH_V991)));batch.disabled=controlsLocked}
   const batchSize=Math.min(30,Math.max(1,Number(batch?.value||1)||1));const details=collectAiPreviewTargetDetailsV992(mode,activeScope,condition?.value||'missing');const requests=details.indexes.length?Math.ceil(details.indexes.length/batchSize):0;
@@ -1167,7 +1193,7 @@ function normalizeAiReviewResultV991(raw,batchItems){
   return {questionId:target.id,index:target.index,risk:['low','confirm','cannot'].includes(String(raw.risk))?String(raw.risk):'confirm',issues:Array.isArray(raw.issues)?raw.issues.map(x=>String(x||'').trim()).filter(Boolean):[],note:String(raw.note||raw.reason||'').trim(),canApply:raw.canApply!==false&&meaningful,changes};
 }
 function normalizeAiAnalysisResultV991(raw,batchItems){const target=findBatchQuestionV991(raw,batchItems);if(!target)return null;return {questionId:target.id,index:target.index,analysis:trimMultilineBoundaryV5910(raw.analysis??raw.explanation??raw.解析??''),needsReview:raw.needsReview!==false,note:String(raw.note||raw.reason||'').trim()}}
-function storeAiBatchResultsV991(mode,content,batchItems){
+function storeAiBatchResultsV991(mode,content,batchItems,failed=[]){
   const results=aiResultArrayV991(content);let stored=0;
   const seen=new Set();
   for(const raw of results){
@@ -1175,6 +1201,12 @@ function storeAiBatchResultsV991(mode,content,batchItems){
     if(!target||seen.has(target.id))throw new Error('AI 返回的题目编号重复、未知或缺失。');
     if(mode==='analysis'&&typeof (raw.analysis??raw.explanation??raw.解析)!=='string')throw new Error('AI 未返回有效的解析字段。');
     seen.add(target.id);
+  }
+  if(mode==='analysis'){
+    for(const item of batchItems){
+      const raw=results.find(r=>(r.id??r.questionId)===item.id);
+      if(!(raw?.analysis??raw?.explanation??raw?.解析)?.trim())failed.push(item);
+    }
   }
   for(const raw of results){const item=mode==='analysis'?normalizeAiAnalysisResultV991(raw,batchItems):normalizeAiReviewResultV991(raw,batchItems);if(!item)continue;const target=batchItems.find(x=>x.id===item.questionId);const currentIndex=findImportIndexByAiKeyV991(item.questionId);const current=importCache[currentIndex];if(!target||!current||aiQuestionFingerprintV991(current)!==target.fingerprint)continue;if(mode==='analysis'){if(item.analysis||item.note){aiAnalysisSuggestionsV991.set(item.questionId,item);stored++}}else if(item.issues.length||item.note||item.canApply){aiReviewSuggestionsV991.set(item.questionId,item);stored++}}
   return stored;
@@ -1191,17 +1223,69 @@ async function startAiPreviewTaskV991(){
   const mode=aiPreviewPanelModeV991;const scope=$('#ai-preview-scope-v991')?.value||'range';const condition=$('#ai-preview-condition-v992')?.value||'missing';const details=collectAiPreviewTargetDetailsV992(mode,scope,condition);const indexes=details.indexes;
   if(details.error){setAiPreviewStatusV991(details.error,'warn');return}if(!details.baseIndexes.length){setAiPreviewStatusV991('当前范围没有题目。','warn');return}if(!indexes.length){setAiPreviewStatusV991(mode==='analysis'?'当前范围没有符合解析条件的题目。':'当前范围没有可处理的题目。','warn');return}if(indexes.length>AI_PREVIEW_MAX_ITEMS_V991){setAiPreviewStatusV991(`实际处理题目超过单次 ${AI_PREVIEW_MAX_ITEMS_V991} 道上限，请缩小范围。`,'warn');return}
   const batchSize=Math.min(30,Math.max(1,Number($('#ai-preview-batch-v991')?.value|| (mode==='analysis'?AI_ANALYSIS_DEFAULT_BATCH_V991:AI_REVIEW_DEFAULT_BATCH_V991))||1));const requestConfig={...config,apiKey:readStoredAiKeyV99(config),instruction:taskInstruction(mode)};
-  aiPreviewRequestV991={running:true,mode,cancelled:false,controller:null};syncAiImportActionV99();let processed=0,stored=0;
+  return processPreviewItems(mode,requestConfig,indexes.map(previewInput),Math.floor(batchSize));
+}
+let previewRetry=null;
+function resetPreviewRetry(){
+  previewRetry=null;
+  const button=$('#retry-ai-batch');if(button)button.hidden=true;
+}
+function previewInput(index){
+  const q=importCache[index];
+  return {id:aiQuestionKeyV991(q,index),index,fingerprint:aiQuestionFingerprintV991(q),
+    payload:aiQuestionPayloadV991(q,index,importIssueStatus(q,importDiagnostics?.profile||{}))};
+}
+async function processPreviewItems(mode,requestConfig,items,batchSize){
+  const revision=sourceRevision;
+  resetPreviewRetry();
+  aiPreviewRequestV991={running:true,mode,cancelled:false,controller:null};
+  syncAiImportActionV99();
+  let stored=0,processed=0;
+  const failed=[];
+  let reason='';
   try{
-    for(let offset=0;offset<indexes.length;offset+=batchSize){
-      if(aiPreviewRequestV991.cancelled)break;const part=indexes.slice(offset,offset+batchSize);const batchItems=part.map(index=>{const q=importCache[index];return {id:aiQuestionKeyV991(q,index),index,question:q,fingerprint:aiQuestionFingerprintV991(q),payload:aiQuestionPayloadV991(q,index,importIssueStatus(q,importDiagnostics?.profile||{}))}});
-      setAiPreviewStatusV991(`正在${aiPreviewModeLabelV991(mode)}：第 ${Math.floor(offset/batchSize)+1}/${Math.ceil(indexes.length/batchSize)} 批，已处理 ${processed}/${indexes.length} 题。`);
-      const result=await requestAiPreviewBatchV991(mode,requestConfig,batchItems);stored+=storeAiBatchResultsV991(mode,result.content,batchItems);processed+=batchItems.length;renderImportPreview(importCache);
+    for(let offset=0;offset<items.length;offset+=batchSize){
+      if(aiPreviewRequestV991.cancelled||revision!==sourceRevision)break;
+      const batch=items.slice(offset,offset+batchSize);
+      setAiPreviewStatusV991(`正在${aiPreviewModeLabelV991(mode)} · 第 ${offset/batchSize+1}/${Math.ceil(items.length/batchSize)} 批，已处理 ${processed}/${items.length} 题。`);
+      try{
+        const result=await requestAiPreviewBatchV991(mode,requestConfig,batch);
+        if(aiPreviewRequestV991.cancelled||revision!==sourceRevision)break;
+        stored+=storeAiBatchResultsV991(mode,result.content,batch,failed);
+      }catch(error){
+        if(aiPreviewRequestV991.cancelled||revision!==sourceRevision)break;
+        reason=error.message;
+        if(error.status||error.network||/超时|超过 .* 秒/.test(reason)){
+          failed.push(...items.slice(offset));break;
+        }
+        failed.push(...batch);
+      }
+      processed+=batch.length;
+      renderImportPreview(importCache);
     }
-    if(aiPreviewRequestV991.cancelled){setAiPreviewStatusV991(`已取消。已处理 ${processed} 道题，当前已生成的 ${stored} 条建议已保留。`,'warn')}
-    else{setAiPreviewStatusV991(`${aiPreviewModeLabelV991(mode)}完成：处理 ${processed} 道题，生成 ${stored} 条建议。建议不会自动修改题目，请逐题采纳或忽略。`,'ok');showNotice(aiPreviewModeLabelV991(mode),`已生成 ${stored} 条建议，请在预览表中逐题核对。`,'ok')}
-  }catch(error){if(error?.name==='AbortError'&&aiPreviewRequestV991.cancelled)setAiPreviewStatusV991(`已取消。已处理 ${processed} 道题，已有建议已保留。`,'warn');else{setAiPreviewStatusV991(`${error.message||'处理失败'}${processed?` 已完成 ${processed} 道题，已有建议已保留。`:''}`,'warn');showNotice(aiPreviewModeLabelV991(mode),error.message||'处理失败。','danger')}}
-  finally{aiPreviewRequestV991={running:false,mode:'',cancelled:false,controller:null};syncAiImportActionV99();refreshAiPreviewPanelV991()}
+    if(revision!==sourceRevision)return;
+    if(aiPreviewRequestV991.cancelled){
+      setAiPreviewStatusV991('已取消。已保留 '+stored+' 条建议。','warn');
+    }else if(failed.length){
+      previewRetry={mode,items:failed,batchSize,instruction:requestConfig.instruction};
+      const numbers=failed.map(item=>item.index+1).join('、');
+      setAiPreviewStatusV991((reason||'部分题目未返回有效解析。')+' 已保留 '+stored+' 条建议。待重试的预览序号：'+numbers+'。','warn');
+    }else{
+      setAiPreviewStatusV991(`已处理 ${processed} 题，生成 ${stored} 条建议，请逐题核对。`,'ok');
+    }
+  }finally{
+    aiPreviewRequestV991={running:false,mode:'',cancelled:false,controller:null};
+    syncAiImportActionV99();
+  }
+}
+function retryPreviewItems(){
+  if(!previewRetry||aiImportRequestV99.running||aiPreviewRequestV991.running)return;
+  const {items,mode,batchSize,instruction}=previewRetry;
+  const config=ensureAiImportStateV99();
+  if(items.some(item=>aiQuestionFingerprintV991(importCache[findImportIndexByAiKeyV991(item.id)])!==item.fingerprint)){
+    resetPreviewRetry();setAiPreviewStatusV991('待重试题目已修改或删除，请重新选择范围。','warn');return;
+  }
+  return processPreviewItems(mode,{...config,apiKey:readStoredAiKeyV99(config),instruction},items,batchSize);
 }
 function findImportIndexByAiKeyV991(key,fallback=-1){const index=importCache.findIndex((q,i)=>aiQuestionKeyV991(q,i)===key);return index>=0?index:fallback}
 function aiReviewChangeBlocksV991(s){const blocks=[];if('type'in s.changes)blocks.push(`<div><b>建议题型</b><p>${esc(label(s.changes.type))}</p></div>`);if('question'in s.changes)blocks.push(`<div><b>建议题干</b><p>${esc(s.changes.question)}</p></div>`);if('options'in s.changes)blocks.push(`<div><b>建议选项</b><p>${esc((s.changes.options||[]).map(o=>`${o.key}. ${o.text}`).join('\n'))}</p></div>`);if('answer'in s.changes)blocks.push(`<div><b>建议答案</b><p>${esc((s.changes.answer||[]).join('、'))}</p></div>`);if('analysis'in s.changes)blocks.push(`<div><b>建议解析</b><p>${esc(s.changes.analysis)}</p></div>`);return blocks.join('')}
@@ -4615,7 +4699,7 @@ function renderMultiBankPreview(){
   if(!panel)return;
   const meta=multiBankMetaV1120;
   panel.hidden=!meta;
-  if(!meta){panel.replaceChildren();return}
+  if(!meta){panel.textContent='';panel.oninput=null;return}
   const counts=meta.banks.map(()=>0);
   for(const index of meta.owner.values())counts[index]++;
   panel.innerHTML=`<div class="section-head"><h3>选择要导入的题库</h3>
