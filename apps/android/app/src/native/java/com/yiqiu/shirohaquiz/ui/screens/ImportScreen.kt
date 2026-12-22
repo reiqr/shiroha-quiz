@@ -121,6 +121,9 @@ import com.yiqiu.shirohaquiz.document.DocumentImportTarget
 import com.yiqiu.shirohaquiz.importer.model.WarningLevel
 import com.yiqiu.shirohaquiz.importer.parser.QuizImportParser
 import com.yiqiu.shirohaquiz.importer.parser.TextImportDecoder
+import com.yiqiu.shirohaquiz.importer.parser.readImportText
+import com.yiqiu.shirohaquiz.importer.parser.LimitedImportStream
+import com.yiqiu.shirohaquiz.importer.parser.MAX_IMPORT_BYTES
 import com.yiqiu.shirohaquiz.importer.validate.ImportValidator
 import com.yiqiu.shirohaquiz.state.DEFAULT_BANK_GROUP_NAME
 import com.yiqiu.shirohaquiz.state.QuizRepository
@@ -188,8 +191,8 @@ internal fun ImportScreen(
     }
     var isStatusWarn by rememberSaveable { mutableStateOf(false) }
     var useDualImport by sourceDraft.useDualImport
-    var isImportBusy by rememberSaveable { mutableStateOf(false) }
-    var busyText by rememberSaveable { mutableStateOf("") }
+    var isImportBusy by remember { mutableStateOf(false) }
+    var busyText by remember { mutableStateOf("") }
     var rawTextEditorExpanded by rememberSaveable { mutableStateOf(true) }
     var answerTextEditorExpanded by rememberSaveable { mutableStateOf(true) }
     var previewOnlyAnomaly by rememberSaveable { mutableStateOf(false) }
@@ -631,7 +634,7 @@ internal fun ImportScreen(
             }
             isImportBusy = false
             when (val decodeResult = result.getOrElse {
-                QuestionImportAssetExtractor.DecodeResult.Failure("文件无法读取，可能已损坏或没有访问权限。")
+                QuestionImportAssetExtractor.DecodeResult.Failure((it as? IllegalArgumentException)?.message ?: "文件无法读取，请检查编码和访问权限。")
             }) {
                 is QuestionImportAssetExtractor.DecodeResult.Success -> {
                     val content = decodeResult.content
@@ -2094,7 +2097,7 @@ private const val AI_WARNING_ID_MARKER = "__AI_QID__="
 private const val IMPORT_WARNING_ID_MARKER = "__IMPORT_QID__="
 private const val LARGE_TEXT_PREVIEW_CHARS = 1200
 private const val IMPORT_FILE_WARN_BYTES = 30L * 1024L * 1024L
-private const val IMPORT_FILE_BLOCK_BYTES = 80L * 1024L * 1024L
+private const val IMPORT_FILE_BLOCK_BYTES = MAX_IMPORT_BYTES
 private const val AI_CUSTOM_TOTAL_CHOICE = -1
 
 private enum class AiImportTaskMode(val displayName: String) {
@@ -4945,18 +4948,28 @@ private fun formatFileSize(bytes: Long): String {
     }
 }
 
+private fun readPlainImport(context: Context, uri: Uri, name: String): String? {
+    val extension = name.substringAfterLast('.').lowercase()
+    if (extension !in setOf("txt", "json", "csv", "md")) return null
+    return readImportText(extension == "json") {
+        requireNotNull(context.contentResolver.openInputStream(uri)) { "无法打开文件，请重新选择。" }
+    }
+}
+
 private fun readImportedContent(
     context: Context,
     uri: Uri,
     fileName: String
 ): QuestionImportAssetExtractor.DecodeResult {
-    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+    readPlainImport(context, uri, fileName)?.let { return QuestionImportAssetExtractor.DecodeResult.Success(QuestionImportAssetExtractor.ImportedContent(it)) }
+    val bytes = context.contentResolver.openInputStream(uri)?.use { LimitedImportStream(it).readBytes() }
         ?: return QuestionImportAssetExtractor.DecodeResult.Failure("文件无法读取，请确认文件仍可访问。")
     return QuestionImportAssetExtractor.decodeDetailed(context, bytes, fileName)
 }
 
 private fun readImportedText(context: Context, uri: Uri, fileName: String): TextImportDecoder.DecodeResult {
-    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+    readPlainImport(context, uri, fileName)?.let { return TextImportDecoder.DecodeResult.Success(it) }
+    val bytes = context.contentResolver.openInputStream(uri)?.use { LimitedImportStream(it).readBytes() }
         ?: return TextImportDecoder.DecodeResult.Failure("文件无法读取，请确认文件仍可访问。")
     return TextImportDecoder.decodeDetailed(bytes, fileName)
 }

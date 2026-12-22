@@ -36,6 +36,26 @@ class ChapterAndBankAnalysisTest {
         QuizRepository.resetForTesting()
     }
 
+    @Test fun largeJsonBankCanBeReadSavedReopenedAndPracticed() {
+        val body = "原生题库".repeat(70)
+        val json = (1..1000).joinToString(",", "[", "]") { number ->
+            """{"number":"$number","type":"single","question":"第$number 题 $body","options":[{"key":"A","text":"甲"},{"key":"B","text":"乙"}],"answer":["A"]}"""
+        }
+        assertTrue(json.length > 300_000)
+        val text = com.yiqiu.shirohaquiz.importer.parser.readImportText(true) { json.byteInputStream() }
+        val quiz = QuizRepository
+        val bank = requireNotNull(quiz.parseImportJsonPreview(text)).banks.single()
+        assertEquals(1000, bank.questions.size)
+        quiz.importBank(context, "长题库", bank.questions)
+        quiz.resetForTesting()
+        quiz.init(context)
+        assertEquals(1000, quiz.activeBank()!!.questions.size)
+        assertTrue(quiz.startSequentialPracticeSession(1000, types))
+        assertTrue(quiz.currentPracticeQuestion()!!.question.contains("原生题库"))
+        quiz.toggleAnswer("A", multiple = false)
+        assertNotNull(quiz.submitPracticeQuestion())
+    }
+
     @Test fun chapterIsolatesCandidatesAndProgressWithoutChangingExamPool() {
         val initial = seedBank()
         assertTrue(QuizRepository.saveBankChapter(context, initial.id, null, "第一章"))

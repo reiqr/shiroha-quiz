@@ -4259,6 +4259,7 @@ object QuizRepository {
     }
 
     fun parseImportJsonPreview(rawText: String): JsonImportPreview? {
+        if (rawText.firstOrNull { !it.isWhitespace() } !in listOf('[', '{')) return null
         return runCatching { parseStandaloneJsonPreview(rawText) }.getOrNull()
     }
 
@@ -4269,7 +4270,7 @@ object QuizRepository {
         return if (text.startsWith("[")) {
             val array = JSONArray(text)
             if (looksLikeBankArray(array)) {
-                val parsedBanks = parseBanksJson(array.toString())
+                val parsedBanks = parseBanksArray(array)
                 if (parsedBanks.isEmpty()) return null
                 JsonImportPreview(
                     banks = parsedBanks,
@@ -4295,7 +4296,7 @@ object QuizRepository {
                     message = "检测到 JSON 单题库：${standaloneBank.name}，共 ${standaloneBank.questions.size} 题。"
                 )
                 banksArray != null -> {
-                    val parsedBanks = parseBanksJson(banksArray.toString())
+                    val parsedBanks = parseBanksArray(banksArray)
                     if (parsedBanks.isEmpty()) return null
                     val webBackup = isWebBackupJson(root)
                     JsonImportPreview(
@@ -6385,8 +6386,10 @@ object QuizRepository {
 
     private fun parseBanksJson(text: String?): List<QuizBank> {
         if (text.isNullOrBlank()) return emptyList()
-        val bankArray = JSONArray(text)
+        return parseBanksArray(JSONArray(text))
+    }
 
+    private fun parseBanksArray(bankArray: JSONArray): List<QuizBank> {
         return buildList {
             for (i in 0 until bankArray.length()) {
                 val bankJson = bankArray.optJSONObject(i) ?: continue
