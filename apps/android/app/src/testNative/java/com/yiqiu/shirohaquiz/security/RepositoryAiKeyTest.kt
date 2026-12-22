@@ -1,6 +1,7 @@
 package com.yiqiu.shirohaquiz.security
 
 import android.content.Context
+import com.yiqiu.shirohaquiz.ai.PromptTask
 import com.yiqiu.shirohaquiz.state.QuizRepository
 import org.junit.*
 import org.junit.Assert.*
@@ -24,17 +25,18 @@ class RepositoryAiKeyTest {
         fun restart() { quiz.resetForTesting(); quiz.init(context) }
         preferences.edit().putString("ask_style", "通俗").putString("ask_instruction", "举例").commit()
         restart()
-        quiz.savePrompts(mapOf("ASK" to "定义", "BATCH" to "列出步骤"))
+        quiz.savePrompt(PromptTask.ASK, "定义")
+        quiz.savePrompt(PromptTask.BATCH, "列出步骤")
         restart()
         assertEquals("通俗", quiz.askStyle)
         assertEquals("举例", quiz.askInstruction)
-        assertEquals("定义", quiz.aiInstructions["ASK"])
+        assertEquals("定义", quiz.aiInstructions[PromptTask.ASK])
         val snapshot = quiz.aiInstructions
-        quiz.savePrompts(snapshot - "ASK")
+        quiz.savePrompt(PromptTask.ASK, PromptTask.ASK.template)
         restart()
-        assertEquals(mapOf("BATCH" to "列出步骤"), quiz.aiInstructions)
-        assertEquals("定义", snapshot["ASK"])
-        quiz.savePrompts(emptyMap(), "默认", "")
+        assertEquals(mapOf(PromptTask.BATCH to "列出步骤"), quiz.aiInstructions)
+        assertEquals("定义", snapshot[PromptTask.ASK])
+        quiz.resetPrompts()
         restart()
         assertTrue(quiz.aiInstructions.isEmpty())
         assertEquals("默认", quiz.askStyle)

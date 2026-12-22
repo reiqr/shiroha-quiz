@@ -20,6 +20,7 @@ import java.net.ServerSocket
 import okio.buffer
 import okio.source
 import com.yiqiu.shirohaquiz.state.QuizRepository as Quiz
+import com.yiqiu.shirohaquiz.ai.PromptTask
 import com.yiqiu.shirohaquiz.ui.app.ShirohaAppShell
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaQuizTheme
 import java.io.File
@@ -73,7 +74,10 @@ class ImportFlowLayoutTest {
                         """{"data":[{"id":"test"},{"id":"$longModel"}]}""".toByteArray()
                     } else {
                         requests++
-                        val raw = JSONObject(reader.readUtf8(length)).getJSONArray("messages").getJSONObject(1).getString("content")
+                        val messages = JSONObject(reader.readUtf8(length)).getJSONArray("messages")
+                        val system = messages.getJSONObject(0).getString("content")
+                        check("按原卷章节归类" in system && "批量解释" !in system)
+                        val raw = messages.getJSONObject(1).getString("content")
                         val questions = org.json.JSONArray()
                         JSONObject(raw).getString("sourceText").lines().filter { it.matches(Regex("""\d+\. .*""")) }.forEach {
                             questions.put(JSONObject().put("number", it.substringBefore(".")).put("type", "blank")
@@ -97,6 +101,10 @@ class ImportFlowLayoutTest {
             }
         }
         Quiz.resetForTesting()
+        activity.getSharedPreferences("shiroha_quiz_native", 0).edit()
+            .putString("prompt_ASK", "升级前的问答要求")
+            .putString("prompt_REFACTOR", "按原卷章节归类")
+            .putString("prompt_template_BATCH", "批量解释").commit()
         Quiz.init(activity)
         Quiz.setCardAnimationEnabled(activity, false)
         Quiz.setAiInterfaceConfig(activity, "custom", "http://127.0.0.1:${server.localPort}", "", "test")
@@ -204,12 +212,15 @@ class ImportFlowLayoutTest {
         click("提示词管理")
         shot("android-prompts", "单题解析")
         click("问 AI")
+        check(all().any { it.config.getOrNull(SemanticsProperties.EditableText)?.text == "升级前的问答要求" })
         input("请举一个生活中的例子")
         height = 850
         frames()
         shot("android-editor", "保存修改")
         click("保存修改")
-        check(Quiz.aiInstructions["ASK"] == "请举一个生活中的例子")
+        check(Quiz.aiInstructions[PromptTask.ASK] == "请举一个生活中的例子")
+        check(Quiz.aiInstructions[PromptTask.BATCH] == "批量解释")
+        check(Quiz.aiInstructions[PromptTask.IMPORT] == "按原卷章节归类")
     }
 
     @Test fun selectAndSave() {

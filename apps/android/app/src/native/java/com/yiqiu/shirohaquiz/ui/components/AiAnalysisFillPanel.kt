@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yiqiu.shirohaquiz.ai.PromptTask
 import com.yiqiu.shirohaquiz.ai.ShirohaAiClient
 import com.yiqiu.shirohaquiz.importer.model.Question
 import com.yiqiu.shirohaquiz.state.QuizRepository
@@ -93,7 +94,7 @@ fun AiAnalysisFillPanel(
                                         apiKey = apiKey,
                                         modelName = modelName,
                                         questions = listOf(draftQuestion),
-                                        prompts = QuizRepository.aiInstructions,
+                                        task = PromptTask.SINGLE,
                                         timeoutSeconds = QuizRepository.aiTimeoutSeconds
                                     ).firstOrNull()
                                 }

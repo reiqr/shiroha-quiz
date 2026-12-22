@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.yiqiu.shirohaquiz.ai.PromptTask
+import com.yiqiu.shirohaquiz.ai.PromptTemplates
 import com.yiqiu.shirohaquiz.state.QuizRepository as Quiz
 import com.yiqiu.shirohaquiz.ui.components.ActionPillButton
 import com.yiqiu.shirohaquiz.ui.components.GlassCard
@@ -23,12 +24,12 @@ internal fun PromptSettings() {
     var selected by rememberSaveable { mutableStateOf<PromptTask?>(null) }
     var reset by rememberSaveable { mutableStateOf(false) }
     val custom = Quiz.aiInstructions.keys + if (Quiz.askStyle != "默认" || Quiz.askInstruction.isNotBlank())
-        setOf(PromptTask.ASK.name) else emptySet()
+        setOf(PromptTask.ASK) else emptySet()
     GlassCard {
         ActionPillButton(Icons.Rounded.Edit, if (expanded) "收起提示词管理" else "提示词管理",
             primary = false, modifier = Modifier.fillMaxWidth()) { expanded = !expanded }
         Spacer(Modifier.height(8.dp))
-        Text("已自定义 ${custom.size} 项 · 提示词会随任务发送给所选服务。", style = MaterialTheme.typography.bodySmall)
+        Text("已自定义 ${custom.size} 项 · 下次任务生效。提示词会发送给所选服务，请勿填写密钥或个人隐私。", style = MaterialTheme.typography.bodySmall)
         if (expanded) {
             PromptTask.entries.groupBy { it.group }.forEach { (group, tasks) ->
                 Spacer(Modifier.height(14.dp))
@@ -37,9 +38,9 @@ internal fun PromptSettings() {
                     TextButton(onClick = { selected = task }, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.weight(1f)) {
                             Text(task.title)
-                            Text(task.defaultText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(task.template, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text(if (task.name in custom) "已自定义" else "默认", Modifier.padding(start = 8.dp))
+                        Text(if (task in custom) "已自定义" else "默认", Modifier.padding(start = 8.dp))
                     }
                 }
             }
@@ -48,14 +49,15 @@ internal fun PromptSettings() {
     }
     selected?.let { task -> PromptEditor(task) { selected = null } }
     if (reset) AlertDialog(onDismissRequest = { reset = false }, title = { Text("恢复全部提示词和问答偏好？") },
-        confirmButton = { TextButton({ Quiz.savePrompts(emptyMap(), "默认", ""); reset = false }) { Text("恢复默认") } },
+        text = { Text("自定义提示词、问答风格和补充要求都会重置，接口配置保持不变。") },
+        confirmButton = { TextButton({ Quiz.resetPrompts(); reset = false }) { Text("恢复默认") } },
         dismissButton = { TextButton({ reset = false }) { Text("取消") } })
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PromptEditor(task: PromptTask, close: () -> Unit) {
-    val original = Quiz.aiInstructions[task.name] ?: task.defaultText
+    val original = PromptTemplates.text(task)
     var text by rememberSaveable { mutableStateOf(original) }
     var style by rememberSaveable { mutableStateOf(Quiz.askStyle) }
     var extra by rememberSaveable { mutableStateOf(Quiz.askInstruction) }
@@ -67,11 +69,11 @@ private fun PromptEditor(task: PromptTask, close: () -> Unit) {
     AlertDialog(onDismissRequest = leave, title = { Text(task.title) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("默认提示词", style = MaterialTheme.typography.labelLarge)
-            Text(task.defaultText)
+            Text(task.template)
             FlowRow {
-                TextButton({ clipboard.setText(AnnotatedString(task.defaultText)) }) { Text("复制默认") }
+                TextButton({ clipboard.setText(AnnotatedString(task.template)) }) { Text("复制默认") }
                 TextButton({
-                    text = task.defaultText
+                    text = task.template
                     if (ask) { style = "默认"; extra = "" }
                 }) { Text("恢复默认") }
             }
@@ -80,8 +82,8 @@ private fun PromptEditor(task: PromptTask, close: () -> Unit) {
                 TextButton({ text = "逐项分析判断依据，信息不足时说明缺失条件。" }) { Text("逐项解析") }
             }
             OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 4, maxLines = 9,
-                label = { Text("任务说明") }, isError = text.length > 4000 || text.isBlank(),
-                supportingText = { Text("${text.length} / 4000 · 题目与输出格式由程序提供") })
+                label = { Text("任务说明") }, isError = text.length > PromptTemplates.LIMIT || text.isBlank(),
+                supportingText = { Text(if (text.isBlank()) "请填写要求或恢复默认" else "${text.length} / 4000 · 题目与输出格式由程序提供") })
             if (ask) {
                 Text("回答风格")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -94,10 +96,10 @@ private fun PromptEditor(task: PromptTask, close: () -> Unit) {
         }
     }, confirmButton = {
         Button({
-            val values = Quiz.aiInstructions - task.name
-            Quiz.savePrompts(if (text.trim() == task.defaultText) values else values + (task.name to text.trim()), style, extra)
+            Quiz.savePrompt(task, text)
+            if (ask) Quiz.saveAskPreferences(style, extra)
             close()
-        }, enabled = changed && text.isNotBlank() && text.length <= 4000 && (!ask || extra.length <= 500)) { Text("保存修改") }
+        }, enabled = changed && text.isNotBlank() && text.length <= PromptTemplates.LIMIT && (!ask || extra.length <= 500)) { Text("保存修改") }
     }, dismissButton = { TextButton(leave) { Text("取消") } })
     if (discard) AlertDialog(onDismissRequest = { discard = false }, title = { Text("放弃未保存的修改？") },
         confirmButton = { TextButton(close) { Text("放弃修改") } },
