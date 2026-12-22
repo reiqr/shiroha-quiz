@@ -152,6 +152,16 @@
             <label>识别模式<select id="import-mode"><option value="auto">自动识别</option><option value="wenjuanxing">问卷星/考试星</option><option value="normal">普通题库</option><option value="json">JSON</option></select></label>
             <label>解析策略<select id="import-strategy"><option value="auto" selected>自动推荐</option><option value="standard">标准逐行解析</option><option value="volume">分卷分区三层解析</option><option value="compact">紧凑格式解析</option></select></label>
           </div></details>
+          <dialog class="study-dialog" id="segment-confirm" aria-labelledby="segment-title">
+            <h3 id="segment-title">开始分段整理？</h3>
+            <p id="segment-count"></p>
+            <p class="muted">所选模型　<b id="segment-model"></b></p>
+            <p>多次请求和失败重试可能增加费用。完成后先核对预览，确认导入时才会保存题库。</p>
+            <form method="dialog" class="actions">
+              <button class="ghost" value="cancel" autofocus>取消</button>
+              <button class="primary" value="start">确认发送</button>
+            </form>
+          </dialog>
           <div class="ai-import-panel-v99 ai-hidden-v99" id="ai-import-panel-v99">
             <div class="ai-import-panel-head-v99">
               <div><p class="kicker">AI Assisted Import</p><h3>AI 辅助整理</h3></div>

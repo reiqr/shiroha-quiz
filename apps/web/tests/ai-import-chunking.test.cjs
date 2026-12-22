@@ -25,6 +25,7 @@ assert.notEqual(source, apiSource, 'Could not expose chunking API');
 function makeField() {
   const classes = new Set();
   return {
+    showModal(){this.returnValue=context.confirm()?'start':'cancel';this.onclose()},
     value: '', textContent: '', innerHTML: '', className: '', checked: false, disabled: false,
     style: {}, dataset: {},
     classList: {

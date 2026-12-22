@@ -408,3 +408,23 @@ html[data-study-mode=dark] body .toast-item :is(b,p,button) {color:var(--ink)}
 #import-summary details {margin-top:8px;max-height:260px;overflow:auto}
 #import-summary summary {cursor:pointer;font-weight:600}
 #import-preview tbody tr:not(.ai-suggestion-row-v991) td:is(:nth-child(3),:nth-child(7)) {white-space:nowrap}
+
+#segment-confirm {width:min(480px,90vw);line-height:1.65}
+#segment-confirm h3 {margin:0}
+#segment-confirm form {float:none;justify-content:flex-end}
+#segment-model {overflow-wrap:anywhere}
+#import .multi-banks textarea {field-sizing:content;min-height:44px;height:auto;max-height:140px;min-width:0;width:100%;padding:10px 12px;resize:vertical;line-height:1.45;overflow-wrap:anywhere}
+#import .multi-banks textarea[readonly] {border-color:transparent;background:transparent}
+#import :is(#ai-import-model-v99,#ai-preview-model-v991) {white-space:normal;overflow-wrap:anywhere}
+#import :is(.ai-import-meta-grid-v99,.ai-preview-meta-grid-v991)>div:nth-child(2) {grid-column:1/-1;grid-row:2}
+#import .ai-import-meta-grid-v99 {grid-template-columns:repeat(3,minmax(0,1fr))}
+#import .ai-preview-meta-grid-v991 {grid-template-columns:repeat(4,minmax(0,1fr))}
+html[data-study-mode=dark] body #import :is(.ai-import-meta-grid-v99,.ai-preview-meta-grid-v991)>div {background:var(--card);border-color:var(--line)}
+html[data-study-mode=dark] body #import :is(.ai-import-meta-grid-v99,.ai-preview-meta-grid-v991) b {color:var(--ink)}
+#prompt-dialog[open] {display:flex;flex-direction:column;overflow:hidden}
+#prompt-dialog h3 {margin:0 0 12px}
+#prompt-dialog .prompt-fields {overflow:auto;min-height:0;padding:3px 10px 3px 3px}
+#prompt-dialog .prompt-fields label {padding:0}
+#prompt-dialog>.actions {flex-shrink:0;padding-top:12px;border-top:1px solid var(--line)}
+#prompt-dialog #ask-style {margin-left:10px}
+body:has(#prompt-dialog[open],#segment-confirm[open],#edit-modal:not(.hidden)) #app-toast {visibility:hidden}

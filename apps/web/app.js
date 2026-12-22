@@ -590,11 +590,11 @@ function renderAiModelCatalogV1100(){
   const list=$('#ai-model-options-v1100');if(list)list.innerHTML=models.map(id=>`<option value="${esc(id)}"></option>`).join('');
   const picker=$('#ai-model-picker-v1100');
   if(picker){
-    picker.innerHTML=models.length?`<option value="">从已拉取的 ${models.length} 个模型中选择……</option>`+models.map(id=>`<option value="${esc(id)}">${esc(id)}</option>`).join(''):'';
+    picker.innerHTML=models.length?`<option value="">从 ${models.length} 个模型中选择……</option>`+models.map(id=>`<option value="${esc(id)}">${esc(id)}</option>`).join(''):'';
     picker.classList.toggle('ai-hidden-v99',!models.length);
   }
   const hint=$('#ai-model-hint-v1100');
-  if(hint)hint.textContent=models.length?`已从当前接口获取 ${models.length} 个模型，可在上方选择或直接输入模型名称。`:'没有匹配的模型，请修改搜索词。';
+  if(hint)hint.textContent=models.length?`匹配 ${models.length} 个，共 ${aiModelCatalogV1100.models.length} 个。选择后保存设置，也可直接输入模型名称。`:'没有匹配的模型，请修改搜索词。';
 }
 function applyAiModelSelectionV1100(){
   const picker=$('#ai-model-picker-v1100');const model=$('#ai-model-v99');
@@ -838,9 +838,11 @@ function refreshAiImportPanelV99(){
   if(selectedInput){selectedInput.disabled=aiImportRequestV99.running||!selected;if(selectedInput.checked&&!selected&&allInput)allInput.checked=true}
   if(selectedSize)selectedSize.textContent=selected?`${selected.length.toLocaleString('zh-CN')} 字`:'未选择';
   const range=aiImportRangeV992();const provider=$('#ai-import-provider-v99');const model=$('#ai-import-model-v99');const size=$('#ai-import-size-v99');const preview=$('#ai-import-preview-count-v99');const badge=$('#ai-import-badge-v99');const privacy=$('#ai-import-privacy-v99');const start=$('#ai-import-start-btn-v99');const settings=$('#ai-import-settings-btn-v99');const hint=$('#ai-import-range-hint-v992');
-  if(provider)provider.textContent=configured?aiProviderLabelV99(config.provider):'未配置';if(model)model.textContent=config.model||'—';if(size)size.textContent=`${range.text.length.toLocaleString('zh-CN')} 字`;if(preview)preview.textContent=`${importCache.length} 题`;if(badge)badge.textContent=configured?aiProviderLabelV99(config.provider):'未配置';
+  if(provider)provider.textContent=configured?aiProviderLabelV99(config.provider):'未配置';if(model){model.textContent=config.model||'—';model.title=config.model||''}if(size)size.textContent=`${range.text.length.toLocaleString('zh-CN')} 字`;if(preview)preview.textContent=`${importCache.length} 题`;if(badge)badge.textContent=configured?aiProviderLabelV99(config.provider):'未配置';
   if(hint)hint.textContent=range.scope==='selection'?`将只发送当前选中的 ${range.text.length.toLocaleString('zh-CN')} 字；成功后预览显示本次整理结果，导入框原文不变。`:'将整理导入框中的全部原始文本；成功后更新当前预览，导入框原文不变。';
-  if(start){start.classList.toggle('ai-hidden-v99',!configured);start.disabled=aiImportRequestV99.running||!range.text;start.textContent=aiImportRequestV99.running?'正在整理……':range.text.length>AI_IMPORT_MAX_CHARS_V99?'开始分段整理':'开始整理'}
+  const cancel=$('#ai-import-cancel-btn-v99');
+  if(cancel)cancel.textContent=aiImportRequestV99.running?'取消整理':'收起';
+  if(start){start.classList.toggle('ai-hidden-v99',!configured);start.disabled=aiImportRequestV99.running||!range.text;start.textContent=aiImportRequestV99.running?'正在整理……':range.text.length>AI_IMPORT_MAX_CHARS_V99?(start.dataset.retryRevision===String(sourceRevision)?'重试分段整理':'开始分段整理'):'开始整理'}
   const limitHint=$('#ai-import-limit-hint-v992');
   if(limitHint){
     const limit=AI_IMPORT_MAX_CHARS_V99.toLocaleString('zh-CN');
@@ -1123,7 +1125,7 @@ function refreshAiPreviewPanelV991(resetScope=false){
   const controlsLocked=aiPreviewRequestV991.running;if(scope)scope.disabled=controlsLocked;if(condition)condition.disabled=controlsLocked;if(rangeStart){rangeStart.max=String(Math.max(1,importCache.length));rangeStart.disabled=controlsLocked}if(rangeEnd){rangeEnd.max=String(Math.max(1,importCache.length));rangeEnd.disabled=controlsLocked}
   if(batch){const current=Number(batch.value||0);batch.value=String(resetScope?(mode==='analysis'?AI_ANALYSIS_DEFAULT_BATCH_V991:AI_REVIEW_DEFAULT_BATCH_V991):(current|| (mode==='analysis'?AI_ANALYSIS_DEFAULT_BATCH_V991:AI_REVIEW_DEFAULT_BATCH_V991)));batch.disabled=controlsLocked}
   const batchSize=Math.min(30,Math.max(1,Number(batch?.value||1)||1));const details=collectAiPreviewTargetDetailsV992(mode,activeScope,condition?.value||'missing');const requests=details.indexes.length?Math.ceil(details.indexes.length/batchSize):0;
-  if(rangeCount)rangeCount.textContent=`${details.baseIndexes.length} 题`;if(count)count.textContent=`${details.indexes.length} 题`;if(requestCount)requestCount.textContent=`${requests} 次`;if(service)service.textContent=configured?aiProviderLabelV99(config.provider):'未配置';if(model)model.textContent=config.model||'—';
+  if(rangeCount)rangeCount.textContent=`${details.baseIndexes.length} 题`;if(count)count.textContent=`${details.indexes.length} 题`;if(requestCount)requestCount.textContent=`${requests} 次`;if(service)service.textContent=configured?aiProviderLabelV99(config.provider):'未配置';if(model){model.textContent=config.model||'—';model.title=config.model||''}
   if(settings)settings.classList.toggle('ai-hidden-v99',configured);
   if(start){start.classList.toggle('ai-hidden-v99',!configured);start.disabled=aiPreviewRequestV991.running||!!details.error||!details.indexes.length||details.indexes.length>AI_PREVIEW_MAX_ITEMS_V991;start.textContent=aiPreviewRequestV991.running?'处理中……':`开始${aiPreviewModeLabelV991(mode)}`}
   const status=$('#ai-preview-status-v991');if(status&&!aiPreviewRequestV991.running&&status.dataset.stickyV991!=='1'){
@@ -2041,7 +2043,7 @@ function mergeChunkResultsV993(orderedResults){
 async function processChunkWithSplitV993(chunk,ctx,previousSummary,depth=0){
   if(aiImportRequestV99.cancelled||aiImportSilentCancelV99)throw makeAbortErrorV993();
   const label=aiChunkLabelV993(chunk);
-  setAiImportStatusV99(`正在整理${label}（${chunk.kindLabel}），第 ${chunk.index+1}/${ctx.chunks.length} 段……`);
+  if(depth>0)setAiImportStatusV99(`正在重试${label}（${chunk.kindLabel}），第 ${chunk.index+1}/${ctx.chunks.length} 段……`);
   try{
     return await processChunkTextV993(chunk,ctx,previousSummary);
   }catch(error){
@@ -2088,7 +2090,16 @@ async function runAiImportChunkedV993({text,range,config,requestConfig,revision,
   let chunks=[];
   try{chunks=buildAiImportChunksV993(text)}
   catch(error){setAiImportStatusV99(String(error.message||error||'自动分段失败，未发送请求。'),'warn');return}
-  if(!confirm(range.label+'共 '+text.length.toLocaleString('zh-CN')+' 字，将分成 '+chunks.length+' 段依次发送，失败重试可能产生额外费用。确认开始分段整理？'))return;
+  const dialog=$('#segment-confirm');
+  $('#segment-count').textContent=range.label+'共 '+text.length.toLocaleString('zh-CN')+' 字，将分成 '+chunks.length+' 段依次发送。';
+  $('#segment-model').textContent=config.model;
+  const approved=await new Promise(resolve=>{
+    dialog.returnValue='';
+    dialog.onclose=()=>resolve(dialog.returnValue==='start');
+    dialog.showModal();
+  });
+  if(!approved||revision!==sourceRevision)return;
+  delete $('#ai-import-start-btn-v99').dataset.retryRevision;
   aiImportSilentCancelV99=false;
   aiImportRequestV99={running:true,controller:null,cancelled:false};
   syncAiImportActionV99();refreshAiImportPanelV99();
@@ -2151,15 +2162,18 @@ async function runAiImportChunkedV993({text,range,config,requestConfig,revision,
     renderImportPreview(importCache);
     setAiImportStatusV99(`分段整理完成：共 ${merged.chunks.length} 段，得到 ${importCache.length} 道题${merged.conflicts?.length?`，其中 ${merged.conflicts.length} 处分段边界/答案冲突已标记` : ''}。请核对题量、题干、选项、答案和解析后再确认导入。`,'ok');
     const risk=largeImportRiskMessageV376(importCache);
-    showNotice('AI 整理完成',`自动分段 ${merged.chunks.length} 段得到 ${importCache.length} 道题，必须人工核对后再导入。${risk?` ${risk}`:''}`,risk?'warn':'ok');
+    if(risk)$('#ai-import-status-v99').textContent+=' '+risk;
   }catch(error){
     if(revision!==sourceRevision)return;
     importCache=previous.cache;importWarnings=previous.warnings;importReport=previous.report;importDiagnostics=previous.diagnostics;importPreviewFilter=previous.filter;importSelected=previous.selected;
     const silentAbort=error?.name==='AbortError'&&aiImportSilentCancelV99;
     const aborted=error?.name==='AbortError';
     const partial=results.length?`已完成 ${results.length}/${chunks.length} 段，但未采用部分结果；`:'';
-    const message=aborted?`AI 分段整理已取消，${partial}现有识别结果未被修改。`:`${partial}${error.message||'AI 分段整理失败'}。现有识别结果未被修改。`;
-    if(!silentAbort){setAiImportStatusV99(message,'warn');showNotice('AI 整理',message,aborted?'warn':'danger')}
+    const message=aborted?`AI 分段整理已取消，${partial}现有识别结果未被修改。`:`${partial}${String(error.message||'AI 分段整理失败').replace(/[。]+$/,'')}。现有识别结果未被修改。`;
+    if(!silentAbort){
+      setAiImportStatusV99(message,'warn');
+      if(!aborted)$('#ai-import-start-btn-v99').dataset.retryRevision=String(revision);
+    }
   }finally{
     aiImportRequestV99={running:false,controller:null};
     aiImportSilentCancelV99=false;
@@ -4727,7 +4741,7 @@ function renderMultiBankPreview(){
     <select id="multi-mode" aria-label="保存方式"><option value="split">分别新建题库</option><option value="merge">合并为一个题库</option></select></div>
     <div class="multi-banks">${meta.banks.map((bank,i)=>`<div>
       <label><input type="checkbox" data-bank-pick="${i}" ${counts[i]&&bank.selected?'checked':''} ${counts[i]?'':'disabled'}>${counts[i]} 题</label>
-      <input data-bank-name="${i}" aria-label="第 ${i+1} 个题库名称" value="${esc(bank.name)}" ${meta.merge?'readonly':''}>
+      <textarea rows="1" data-bank-name="${i}" aria-label="第 ${i+1} 个题库名称" ${meta.merge?'readonly':''}>${esc(bank.name)}</textarea>
       <span>${esc(bank.groupName||'未分组')}${bank.invalid?' · 无效 '+bank.invalid+' 题':''}</span></div>`).join('')}</div>
     <div id="merge-fields" class="form-grid" ${meta.merge?'':'hidden'}>
       <label>合并后名称<input id="merge-name" value="${esc(meta.target)}"></label>
@@ -4749,7 +4763,10 @@ function renderMultiBankPreview(){
     if(el.id==='merge-name')meta.target=el.value;
     if(el.id==='merge-group')meta.group=el.value;
     if(el.dataset.bankPick!=null)meta.banks[el.dataset.bankPick].selected=el.checked;
-    if(el.dataset.bankName!=null)meta.banks[el.dataset.bankName].name=el.value;
+    if(el.dataset.bankName!=null){
+      el.value=el.value.replace(/[\r\n]+/g,' ');
+      meta.banks[el.dataset.bankName].name=el.value;
+    }
     summary();
   };
   summary();
@@ -12681,6 +12698,7 @@ function setupAskPreferences(){
     <div id="prompt-list"></div><button type="button" id="reset-prompts" class="ghost">全部恢复默认</button></details>
     <dialog class="study-dialog" id="prompt-dialog" aria-labelledby="prompt-title">
       <h3 id="prompt-title"></h3>
+      <div class="prompt-fields">
       <div class="study-row"><b>默认提示词</b><button type="button" id="copy-prompt" class="ghost mini-btn">复制默认</button></div>
       <p id="prompt-default" class="muted"></p>
       <div id="prompt-templates" class="actions">
@@ -12690,6 +12708,7 @@ function setupAskPreferences(){
       <small id="prompt-count"></small>
       <div id="ask-extra"><label>回答风格<select id="ask-style">${['默认','简洁','详细','通俗'].map(s=>`<option>${s}</option>`).join('')}</select></label>
         <label>补充要求（可选）<textarea id="ask-instruction" rows="2"></textarea></label><small id="extra-count"></small></div>
+      </div>
       <div class="actions"><button type="button" class="ghost" id="restore-prompt">恢复默认</button>
         <button type="button" class="ghost" id="leave-prompt">取消</button>
         <button type="button" class="primary" id="save-ask">保存修改</button></div>
@@ -12730,7 +12749,7 @@ function setupAskPreferences(){
     $('#ask-extra').hidden=key!=='ask';
     $('#prompt-templates').style.display=['ask','single','analysis'].includes(key)?'flex':'none';
     const prefs=askPreferences();style.value=prefs.style;extra.value=prefs.instruction;
-    validate();dialog.showModal();editor.focus();
+    validate();dialog.showModal();editor.focus({preventScroll:true});dialog.querySelector('.prompt-fields').scrollTop=0;
   };
   dialog.oninput=validate;
   $('#copy-prompt').onclick=()=>copyTextV23(promptTasks[key][2],'已复制默认提示词');
