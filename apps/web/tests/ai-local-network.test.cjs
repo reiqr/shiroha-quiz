@@ -6,7 +6,7 @@ const http = require('node:http');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
 const testSource = source.replace(/\ninit\(\);\s*\n\}\)\(\);/,
-  '\nglobalThis.testApi={normalizeAiEndpointV99,aiAddressSpaceV140,aiFetchNetworkOptionsV140,requestAiChatV99,buildAiDiagnosticV375};\n})();');
+  '\nglobalThis.testApi={state,taskInstruction,taskSystem,buildAiAnalysisMessagesV991,storeAiBatchResultsV991,parseAiSingleAnalysisV613,normalizeAiEndpointV99,aiAddressSpaceV140,aiFetchNetworkOptionsV140,requestAiChatV99,buildAiDiagnosticV375};\n})();');
 assert.notEqual(testSource, source);
 let captured;
 const context = {
@@ -37,6 +37,18 @@ assert.equal(diagnostic.local, true);
 assert.ok(diagnostic.steps.some(step => step.includes('本地网络访问')));
 
 (async () => {
+  const baseline=api.buildAiAnalysisMessagesV991([])[0].content;
+  api.state.settings.aiInstructions={ask:'问答偏好测试'};
+  assert.match(api.taskSystem('ask','不能透露答案'),/问答偏好测试[\s\S]*不能透露答案/);
+  assert.equal(api.buildAiAnalysisMessagesV991([])[0].content,baseline);
+  const snapshot=api.taskInstruction('analysis');
+  api.state.settings.aiInstructions.analysis='新的批次';
+  assert.equal(api.buildAiAnalysisMessagesV991([],snapshot)[0].content,baseline);
+  assert.match(api.buildAiAnalysisMessagesV991([])[0].content,/新的批次/);
+  for(const results of [[{id:'bad',index:1,analysis:'错题'}],[{id:'x'}],[{id:'x',analysis:'a'},{id:'x',analysis:'b'}]]){
+    assert.throws(()=>api.storeAiBatchResultsV991('analysis',JSON.stringify({results}),[{id:'x',index:0}]),/编号|字段/);
+  }
+  for(const content of ['','{}','invalid','{"analysis":4}'])assert.throws(()=>api.parseAiSingleAnalysisV613(content));
   let authorization;
   const server = http.createServer((req, res) => {
     authorization = req.headers.authorization;

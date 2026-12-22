@@ -388,6 +388,11 @@ internal fun ImportScreen(
         importScope.launch {
             var currentQuestions = editableQuestions
             var currentWarnings = importResult?.warnings.orEmpty()
+            val prompts = QuizRepository.aiInstructions
+            val endpoint = QuizRepository.aiApiBaseUrl
+            val key = QuizRepository.aiApiKey
+            val model = QuizRepository.aiModelName
+            val timeout = QuizRepository.aiTimeoutSeconds
             var currentReviewSuggestions = aiReviewSuggestions
             var currentReviewedIds = aiReviewedQuestionIds
             var currentAnalyzedIds = aiAnalyzedQuestionIds
@@ -415,20 +420,20 @@ internal fun ImportScreen(
                         when (mode) {
                             AiImportTaskMode.REVIEW -> AiImportBatchResponse.Review(
                                 ShirohaAiClient.reviewQuestions(
-                                apiBaseUrl = QuizRepository.aiApiBaseUrl,
-                                apiKey = QuizRepository.aiApiKey,
-                                modelName = QuizRepository.aiModelName,
+                                apiBaseUrl = endpoint,
+                                apiKey = key,
+                                modelName = model,
                                 questions = batch,
-                                timeoutSeconds = QuizRepository.aiTimeoutSeconds
+                                timeoutSeconds = timeout, prompts = prompts
                                 )
                             )
                             AiImportTaskMode.ANALYSIS -> AiImportBatchResponse.Analysis(
                                 ShirohaAiClient.generateAnalysis(
-                                apiBaseUrl = QuizRepository.aiApiBaseUrl,
-                                apiKey = QuizRepository.aiApiKey,
-                                modelName = QuizRepository.aiModelName,
+                                apiBaseUrl = endpoint,
+                                apiKey = key,
+                                modelName = model,
                                 questions = batch,
-                                timeoutSeconds = QuizRepository.aiTimeoutSeconds
+                                timeoutSeconds = timeout, prompts = prompts
                                 )
                             )
                         }
@@ -1457,6 +1462,7 @@ internal fun ImportScreen(
                                     runCatching {
                                         withContext(Dispatchers.IO) {
                                             val refactorResult = ShirohaAiClient.refactorQuestions(
+                                                prompts = QuizRepository.aiInstructions,
                                                 apiBaseUrl = QuizRepository.aiApiBaseUrl,
                                                 apiKey = QuizRepository.aiApiKey,
                                                 modelName = QuizRepository.aiModelName,

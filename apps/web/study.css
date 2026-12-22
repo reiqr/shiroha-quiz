@@ -353,3 +353,12 @@ body.practice-focus #app-toast button {pointer-events:auto}
   #banks #bank-preview :is(td,th) {padding:10px 6px}
   #banks .bank-tools {gap:6px}
 }
+
+#prompt-list h4 {margin:16px 0 6px;color:var(--muted);font-size:14px}
+#prompt-list button {display:grid;grid-template-columns:minmax(100px,auto) 1fr auto;gap:12px;text-align:left;width:100%;padding:12px 16px;margin-bottom:8px;white-space:normal}
+#prompt-list span {font-weight:400;color:var(--muted)}
+#prompt-dialog {width:min(620px,90vw);max-height:85vh;overflow:auto}
+#prompt-dialog textarea {min-height:0;width:100%;resize:vertical;margin-top:6px;line-height:1.6}
+#prompt-dialog :is(label,small) {display:block;margin:8px 0}
+#prompt-dialog .actions {margin-top:12px;flex-wrap:wrap}
+#leave-prompt {margin-left:auto}

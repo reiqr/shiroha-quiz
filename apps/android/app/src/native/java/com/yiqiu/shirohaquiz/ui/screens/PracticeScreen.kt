@@ -856,7 +856,7 @@ fun PracticeScreen(
                             modelName = QuizRepository.aiModelName,
                             question = requestQuestion,
                             userAnswer = requestUserAnswer,
-                            timeoutSeconds = QuizRepository.aiTimeoutSeconds
+                            prompts = QuizRepository.aiInstructions, timeoutSeconds = QuizRepository.aiTimeoutSeconds
                         )
                     }
                 }
@@ -948,7 +948,7 @@ fun PracticeScreen(
                                     modelName = QuizRepository.aiModelName,
                                     question = targetQuestion,
                                     userAnswer = userAnswer,
-                                    timeoutSeconds = QuizRepository.aiTimeoutSeconds
+                                    prompts = QuizRepository.aiInstructions, timeoutSeconds = QuizRepository.aiTimeoutSeconds
                                 )
                             }
                         }
@@ -1030,7 +1030,7 @@ fun PracticeScreen(
                                 modelName = QuizRepository.aiModelName,
                                 question = aiQuestion,
                                 userAnswer = aiUserAnswer,
-                                timeoutSeconds = QuizRepository.aiTimeoutSeconds
+                                prompts = QuizRepository.aiInstructions, timeoutSeconds = QuizRepository.aiTimeoutSeconds
                             )
                         }
                     }
@@ -1105,7 +1105,7 @@ fun PracticeScreen(
                                     currentAnalysisDraft = currentAnalysis.analysis,
                                     conversation = conversation,
                                     followUp = followUp,
-                                    timeoutSeconds = QuizRepository.aiTimeoutSeconds
+                                    prompts = QuizRepository.aiInstructions, timeoutSeconds = QuizRepository.aiTimeoutSeconds
                                 )
                             }
                         }

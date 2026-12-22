@@ -143,7 +143,7 @@ internal fun AskDialog(question: Question, submitted: Boolean, bank: String?, cl
                         try {
                             val reply = withContext(Dispatchers.IO) {
                                 ShirohaAiClient.askConcept(Quiz.aiApiBaseUrl, Quiz.aiApiKey, Quiz.aiModelName,
-                                    Quiz.aiTimeoutSeconds, question, submitted, history, query, Quiz.askStyle, Quiz.askInstruction)
+                                    Quiz.aiTimeoutSeconds, question, submitted, history, query, Quiz.askStyle, Quiz.askInstruction, Quiz.aiInstructions)
                             }
                             turns = turns + (query to reply)
                             input = ""

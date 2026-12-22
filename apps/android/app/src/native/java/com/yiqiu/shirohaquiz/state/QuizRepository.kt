@@ -438,9 +438,22 @@ object QuizRepository {
     var askInstruction by mutableStateOf("")
         private set
 
+    var aiInstructions by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+
+    fun savePrompts(values: Map<String, String>, style: String = askStyle, instruction: String = askInstruction) {
+        require(values.values.all { it.length <= 4000 })
+        aiInstructions = values
+        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit()?.apply {
+            com.yiqiu.shirohaquiz.ai.PromptTask.entries.forEach { putString("prompt_" + it.name, values[it.name]) }
+            apply()
+        }
+        if (style != askStyle || instruction != askInstruction) saveAskPreferences(style, instruction)
+    }
+
     fun saveAskPreferences(style: String, instruction: String) {
         askStyle = style.takeIf { it in askStyles } ?: "默认"
-        askInstruction = instruction.trim().take(500)
+        askInstruction = instruction.trim()
         appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit()
             ?.putString(KEY_ASK_STYLE, askStyle)?.putString(KEY_ASK_INSTRUCTION, askInstruction)?.apply()
     }
@@ -688,6 +701,9 @@ object QuizRepository {
         aiOnlyAnomaly = prefs.getBoolean(KEY_AI_ONLY_ANOMALY, true)
         aiRequireConfirm = prefs.getBoolean(KEY_AI_REQUIRE_CONFIRM, true)
         aiMaxQuestions = prefs.getInt(KEY_AI_MAX_QUESTIONS, 20).coerceIn(5, 100)
+        aiInstructions = com.yiqiu.shirohaquiz.ai.PromptTask.entries.mapNotNull { task ->
+            prefs.getString("prompt_" + task.name, null)?.let { task.name to it }
+        }.toMap()
         askStyle = prefs.getString(KEY_ASK_STYLE, null)?.takeIf { it in askStyles } ?: "默认"
         askInstruction = prefs.getString(KEY_ASK_INSTRUCTION, "").orEmpty()
         aiTimeoutSeconds = prefs.getInt(KEY_AI_TIMEOUT_SECONDS, 60).coerceIn(15, 180)

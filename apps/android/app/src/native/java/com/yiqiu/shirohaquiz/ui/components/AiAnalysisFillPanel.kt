@@ -93,6 +93,7 @@ fun AiAnalysisFillPanel(
                                         apiKey = apiKey,
                                         modelName = modelName,
                                         questions = listOf(draftQuestion),
+                                        prompts = QuizRepository.aiInstructions,
                                         timeoutSeconds = QuizRepository.aiTimeoutSeconds
                                     ).firstOrNull()
                                 }

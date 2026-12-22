@@ -109,6 +109,7 @@ internal fun BankBatchAnalysisScreen(bankId: String?, onBack: () -> Unit, onOpen
         val key = QuizRepository.aiApiKey
         val model = QuizRepository.aiModelName
         val timeout = QuizRepository.aiTimeoutSeconds
+        val prompts = QuizRepository.aiInstructions
         total = questions.size
         processed = 0
         status = ""
@@ -124,7 +125,7 @@ internal fun BankBatchAnalysisScreen(bankId: String?, onBack: () -> Unit, onOpen
                     }
                     val suggestions = try {
                         runInterruptible(Dispatchers.IO) {
-                            ShirohaAiClient.generateAnalysis(endpoint, key, model, sanitized, timeout, strictQuestionIds = true)
+                            ShirohaAiClient.generateAnalysis(endpoint, key, model, sanitized, timeout, prompts = prompts)
                         }.associateBy { it.questionId }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
