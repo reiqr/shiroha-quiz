@@ -36,6 +36,42 @@ class ChapterAndBankAnalysisTest {
         QuizRepository.resetForTesting()
     }
 
+    @Test fun bankSelectionKeepsEditedSourcesAndChaptersAndPersistsTogether() {
+        val quiz = QuizRepository
+        val raw = """{"kind":"shiroha_quiz_selected_banks","banks":[
+            {"name":"数学","groupName":"期末","chapters":[{"id":"c","title":"第一章"}],"questions":[
+                {"id":"duplicate","number":"1","chapterId":"c","type":"blank","question":"1+1","answer":["2"]}]},
+            {"name":"英语","chapters":[{"id":"c","title":"第一章"}],"questions":[
+                {"id":"duplicate","number":"1","chapterId":"c","type":"blank","question":"apple","answer":["苹果"]}]},
+            {"name":"空库","questions":[]}
+        ]}"""
+        val parsed = requireNotNull(quiz.parseImportJsonPreview(raw))
+        val (selection, rows) = BankImportSelection.from(parsed.banks)
+        val edited = listOf(rows[1].copy(analysis = "词义"), rows[0].copy(question = "修改的数学题"))
+        val plan = selection.plan(edited, quiz.banks)
+        assertEquals(2, plan.size)
+        assertEquals("修改的数学题", plan.first().questions.single().question)
+        assertEquals("词义", plan.last().questions.single().analysis)
+        assertTrue(runCatching { selection.plan(edited.take(1), quiz.banks) }.isFailure)
+        val deleted = selection.copy(owners = selection.owners - rows.first().id)
+        assertEquals("英语", deleted.plan(edited.take(1), quiz.banks).single().name)
+        val subset = selection.copy(sources = selection.sources.map { it.copy(selected = it.name == "数学") })
+        assertEquals(1, subset.plan(rows, quiz.banks).size)
+        val active = quiz.activeBankId
+        quiz.importSelectedBanks(context, plan)
+        assertEquals(active, quiz.activeBankId)
+        assertEquals("数学 2", selection.plan(rows, quiz.banks).first().name)
+        val merged = selection.copy(merge = true).plan(edited, quiz.banks)
+        quiz.importSelectedBanks(context, merged)
+        quiz.resetForTesting()
+        quiz.init(context)
+        val saved = quiz.banks.last()
+        assertEquals(2, saved.questions.size)
+        assertEquals("第一章", saved.chapters.single().title)
+        assertTrue(saved.questions.all { it.chapterId == saved.chapters.single().id })
+        assertEquals("修改的数学题", quiz.banks.first { it.id == plan.first().id }.questions.single().question)
+    }
+
     @Test fun largeJsonBankCanBeReadSavedReopenedAndPracticed() {
         val body = "原生题库".repeat(70)
         val json = (1..1000).joinToString(",", "[", "]") { number ->

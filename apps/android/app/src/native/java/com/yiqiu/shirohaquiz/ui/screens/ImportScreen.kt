@@ -1,6 +1,7 @@
 package com.yiqiu.shirohaquiz.ui.screens
 
 import com.yiqiu.shirohaquiz.state.BankChapter
+import com.yiqiu.shirohaquiz.state.BankImportSelection
 
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -178,6 +179,7 @@ internal fun ImportScreen(
     var selectedAnswerFileName by sourceDraft.selectedAnswerFileName
     var importResult by remember { mutableStateOf<ImportResult?>(null) }
     var editableQuestions by remember { mutableStateOf<List<Question>>(emptyList()) }
+    var bankSelection by remember { mutableStateOf<BankImportSelection?>(null) }
     var importedChapters by remember { mutableStateOf(emptyList<BankChapter>()) }
     var keepImportChapters by remember { mutableStateOf(true) }
     var reviewMode by rememberSaveable { mutableStateOf(false) }
@@ -244,6 +246,7 @@ internal fun ImportScreen(
     }
 
     fun clearParsedResult(clearImages: Boolean = false) {
+        bankSelection = null
         importedChapters = emptyList()
         keepImportChapters = true
         importResult = null
@@ -734,21 +737,23 @@ internal fun ImportScreen(
             val result = runCatching {
                 withContext(Dispatchers.Default) {
                     val jsonPreview = if (!dualSnapshot) QuizRepository.parseImportJsonPreview(rawSnapshot) else null
-                    if (jsonPreview != null && jsonPreview.banks.size > 1) {
-                        throw IllegalArgumentException("${jsonPreview.message} 请在 我的 → 数据管理 → 导入题库 中导入多题库 JSON / 备份包。")
+                    if (jsonPreview?.kind in setOf("web_backup", "full_backup")) {
+                        error("请在 我的 → 数据管理 中恢复完整备份，保留学习记录。")
                     }
+                    val multi = jsonPreview?.banks?.takeIf { it.size > 1 }?.let { BankImportSelection.from(it) }
                     val jsonBank = jsonPreview?.banks?.singleOrNull()
-                    val parsedResult = if (jsonBank != null) {
+                    val jsonRows = multi?.second ?: jsonBank?.questions
+                    val parsedResult = if (jsonRows != null) {
                         ImportResult(
-                            questions = jsonBank.questions,
+                            questions = jsonRows,
                             strategyName = "JSON题库导入",
                             warnings = emptyList(),
                             diagnostics = ImportDiagnostics(
                                 normalizedLength = rawSnapshot.length,
-                                blockCount = jsonBank.questions.size,
-                                answeredCount = jsonBank.questions.count { it.answer.isNotEmpty() },
+                                blockCount = jsonRows.size,
+                                answeredCount = jsonRows.count { it.answer.isNotEmpty() },
                                 candidateCount = 1,
-                                notes = listOf(jsonPreview.message)
+                                notes = listOf(requireNotNull(jsonPreview).message)
                             )
                         )
                     } else if (dualSnapshot) {
@@ -761,19 +766,20 @@ internal fun ImportScreen(
                     } else {
                         parsedResult
                     }
-                    finalResult to jsonPreview
+                    Triple(finalResult, jsonPreview, multi?.first)
                 }
             }
             isImportBusy = false
-            result.onSuccess { (finalResult, jsonPreview) ->
+            result.onSuccess { (finalResult, jsonPreview, selection) ->
+                bankSelection = selection
                 val jsonBank = jsonPreview?.banks?.singleOrNull()
                 if (jsonBank != null) {
                     newBankName = jsonBank.name.ifBlank { defaultImportBankName(selectedFileName) }
-            newBankGroupName = jsonBank.groupName.trim().ifBlank { DEFAULT_BANK_GROUP_NAME }
+                    newBankGroupName = jsonBank.groupName.trim().ifBlank { DEFAULT_BANK_GROUP_NAME }
                     importedChapters = jsonBank.chapters
                 }
                 applyParsedResult(finalResult)
-                if (jsonPreview != null && jsonBank != null) {
+                if (jsonPreview != null) {
                     statusText = jsonPreview.message
                     isStatusWarn = false
                 }
@@ -792,6 +798,7 @@ internal fun ImportScreen(
         }
         syncEditableQuestions(nextQuestions, baseWarnings)
         if (deletedQuestionId != null) {
+            bankSelection = bankSelection?.let { it.copy(owners = it.owners - deletedQuestionId) }
             aiReviewSuggestions = aiReviewSuggestions.filterNot { it.questionId == deletedQuestionId }
             aiReviewedQuestionIds = aiReviewedQuestionIds.filterNot { it == deletedQuestionId }
             aiAnalyzedQuestionIds = aiAnalyzedQuestionIds.filterNot { it == deletedQuestionId }
@@ -1425,7 +1432,7 @@ internal fun ImportScreen(
                                 .weight(1f)
                                 .alpha(if (QuizRepository.isAiConfigured() && QuizRepository.aiRefactorEnabled) 1f else ShirohaDimens.DisabledAlpha),
                             fillWidthContent = true,
-                            enabled = editableQuestions.isNotEmpty() && rawText.isNotBlank() && !isImportBusy,
+                            enabled = editableQuestions.isNotEmpty() && rawText.isNotBlank() && !isImportBusy && bankSelection == null,
                             onClick = {
                                 if (!QuizRepository.isAiConfigured()) {
                                     showAiConfigPrompt = true
@@ -1731,122 +1738,141 @@ internal fun ImportScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ActionPillButton(
-                            icon = Icons.Rounded.Save,
-                            text = "新建题库",
-                            primary = saveMode == ImportSaveMode.NEW_BANK.name,
-                            modifier = Modifier.weight(1f),
-                            fillWidthContent = true,
-                            onClick = { saveMode = ImportSaveMode.NEW_BANK.name }
-                        )
-                        ActionPillButton(
-                            icon = Icons.Rounded.Add,
-                            text = "追加题目",
-                            primary = saveMode == ImportSaveMode.APPEND_TO_BANK.name,
-                            modifier = Modifier.weight(1f),
-                            fillWidthContent = true,
-                            onClick = {
-                                saveMode = ImportSaveMode.APPEND_TO_BANK.name
-                                if (appendTargetBankId == null) {
-                                    appendTargetBankId = QuizRepository.activeBank()?.id ?: QuizRepository.banks.firstOrNull()?.id
+                    val selection = bankSelection
+                    if (selection != null) {
+                        BankImportPanel(selection, questionsToSave, { bankSelection = it }) { planned ->
+                            isImportBusy = true
+                            busyText = "正在保存选中的题库……"
+                            importScope.launch {
+                                val result = runCatching {
+                                    withContext(Dispatchers.IO) { QuizRepository.importSelectedBanks(context, planned) }
+                                }
+                                isImportBusy = false
+                                busyText = ""
+                                result.onSuccess { onImportSaved() }.onFailure {
+                                    statusText = it.message ?: "保存失败，预览已保留。"
+                                    isStatusWarn = true
                                 }
                             }
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    if (saveMode == ImportSaveMode.NEW_BANK.name) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedTextField(
-                                value = newBankName,
-                                onValueChange = { newBankName = it },
-                                label = { Text("二级题库名") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            val bankGroups = QuizRepository.banks.map { it.groupName.trim() }
-                            val isNewGroup = newBankGroupName != DEFAULT_BANK_GROUP_NAME && newBankGroupName !in bankGroups
-                            SelectionField("一级分组", newBankGroupName, detail = "新分组".takeIf { isNewGroup }) {
-                                showNewBankGroupPicker = true
-                            }
-                            if (showNewBankGroupPicker) {
-                                ImportGroupPicker(
-                                    currentGroup = newBankGroupName,
-                                    bankGroups = bankGroups,
-                                    onDismiss = { showNewBankGroupPicker = false },
-                                    onApply = { group ->
-                                        newBankGroupName = group
-                                        showNewBankGroupPicker = false
-                                    }
-                                )
-                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             ActionPillButton(
                                 icon = Icons.Rounded.Save,
-                                text = "保存新题库",
-                                primary = true,
+                                text = "新建题库",
+                                primary = saveMode == ImportSaveMode.NEW_BANK.name,
+                                modifier = Modifier.weight(1f),
+                                fillWidthContent = true,
+                                onClick = { saveMode = ImportSaveMode.NEW_BANK.name }
+                            )
+                            ActionPillButton(
+                                icon = Icons.Rounded.Add,
+                                text = "追加题目",
+                                primary = saveMode == ImportSaveMode.APPEND_TO_BANK.name,
+                                modifier = Modifier.weight(1f),
+                                fillWidthContent = true,
                                 onClick = {
-                                    val cleanGroupName = newBankGroupName.trim().ifBlank { DEFAULT_BANK_GROUP_NAME }
-                                    val bankName = newBankName.trim().ifBlank { defaultImportBankName(selectedFileName) }
-                                    QuizRepository.importBank(context, bankName, questionsToSave, cleanGroupName, chaptersToSave)
-                                    statusText = "已新建题库：$cleanGroupName / $bankName，共 ${editableQuestions.size} 题。"
-                                    isStatusWarn = false
-                                    if (ocrImportActive) DocumentRecognitionManager.onQuestionBankImportSaved()
-                                    onImportSaved()
+                                    saveMode = ImportSaveMode.APPEND_TO_BANK.name
+                                    if (appendTargetBankId == null) {
+                                        appendTargetBankId = QuizRepository.activeBank()?.id ?: QuizRepository.banks.firstOrNull()?.id
+                                    }
                                 }
                             )
                         }
-                    } else {
-                        val appendTargetBank = QuizRepository.banks.firstOrNull { it.id == appendTargetBankId }
-                            ?: QuizRepository.activeBank()
-                            ?: QuizRepository.banks.firstOrNull()
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            NoticeCard("追加导入会保留旧题并添加新题；本版不会自动去重，也不会替换原题库。", warning = false)
-                            if (QuizRepository.banks.isEmpty()) {
-                                NoticeCard("当前没有可追加的旧题库，请先保存为新题库。", warning = true)
-                            } else {
-                                Text(
-                                    text = "选择目标题库",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Spacer(Modifier.height(10.dp))
+                        if (saveMode == ImportSaveMode.NEW_BANK.name) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedTextField(
+                                    value = newBankName,
+                                    onValueChange = { newBankName = it },
+                                    label = { Text("二级题库名") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    QuizRepository.banks.forEach { bank ->
-                                        val selected = bank.id == appendTargetBank?.id
-                                        ActionPillButton(
-                                            icon = Icons.Rounded.Done,
-                                            text = bankDisplayPath(bank.groupName, bank.name),
-                                            primary = selected,
-                                            onClick = { appendTargetBankId = bank.id }
-                                        )
-                                    }
+                                val bankGroups = QuizRepository.banks.map { it.groupName.trim() }
+                                val isNewGroup = newBankGroupName != DEFAULT_BANK_GROUP_NAME && newBankGroupName !in bankGroups
+                                SelectionField("一级分组", newBankGroupName, detail = "新分组".takeIf { isNewGroup }) {
+                                    showNewBankGroupPicker = true
+                                }
+                                if (showNewBankGroupPicker) {
+                                    ImportGroupPicker(
+                                        currentGroup = newBankGroupName,
+                                        bankGroups = bankGroups,
+                                        onDismiss = { showNewBankGroupPicker = false },
+                                        onApply = { group ->
+                                            newBankGroupName = group
+                                            showNewBankGroupPicker = false
+                                        }
+                                    )
                                 }
                                 ActionPillButton(
-                                    icon = Icons.Rounded.Add,
-                                    text = "追加到选中题库",
+                                    icon = Icons.Rounded.Save,
+                                    text = "保存新题库",
                                     primary = true,
-                                    enabled = appendTargetBank != null,
                                     onClick = {
-                                        val target = appendTargetBank ?: return@ActionPillButton
-                                        val oldCount = target.questions.size
-                                        val success = QuizRepository.appendQuestionsToBank(context, target.id, questionsToSave, chaptersToSave)
-                                        statusText = if (success) {
-                                            "已追加到：${bankDisplayPath(target.groupName, target.name)}，新增 ${editableQuestions.size} 题，当前共 ${oldCount + editableQuestions.size} 题。"
-                                        } else {
-                                            "追加失败：没有找到目标题库。"
-                                        }
-                                        isStatusWarn = !success
-                                        if (success) {
-                                            if (ocrImportActive) DocumentRecognitionManager.onQuestionBankImportSaved()
-                                            onImportSaved()
-                                        }
+                                        val cleanGroupName = newBankGroupName.trim().ifBlank { DEFAULT_BANK_GROUP_NAME }
+                                        val bankName = newBankName.trim().ifBlank { defaultImportBankName(selectedFileName) }
+                                        QuizRepository.importBank(context, bankName, questionsToSave, cleanGroupName, chaptersToSave)
+                                        statusText = "已新建题库：$cleanGroupName / $bankName，共 ${editableQuestions.size} 题。"
+                                        isStatusWarn = false
+                                        if (ocrImportActive) DocumentRecognitionManager.onQuestionBankImportSaved()
+                                        onImportSaved()
                                     }
                                 )
+                            }
+                        } else {
+                            val appendTargetBank = QuizRepository.banks.firstOrNull { it.id == appendTargetBankId }
+                                ?: QuizRepository.activeBank()
+                                ?: QuizRepository.banks.firstOrNull()
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                NoticeCard("追加导入会保留旧题并添加新题；本版不会自动去重，也不会替换原题库。", warning = false)
+                                if (QuizRepository.banks.isEmpty()) {
+                                    NoticeCard("当前没有可追加的旧题库，请先保存为新题库。", warning = true)
+                                } else {
+                                    Text(
+                                        text = "选择目标题库",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        QuizRepository.banks.forEach { bank ->
+                                            val selected = bank.id == appendTargetBank?.id
+                                            ActionPillButton(
+                                                icon = Icons.Rounded.Done,
+                                                text = bankDisplayPath(bank.groupName, bank.name),
+                                                primary = selected,
+                                                onClick = { appendTargetBankId = bank.id }
+                                            )
+                                        }
+                                    }
+                                    ActionPillButton(
+                                        icon = Icons.Rounded.Add,
+                                        text = "追加到选中题库",
+                                        primary = true,
+                                        enabled = appendTargetBank != null,
+                                        onClick = {
+                                            val target = appendTargetBank ?: return@ActionPillButton
+                                            val oldCount = target.questions.size
+                                            val success = QuizRepository.appendQuestionsToBank(context, target.id, questionsToSave, chaptersToSave)
+                                            statusText = if (success) {
+                                                "已追加到：${bankDisplayPath(target.groupName, target.name)}，新增 ${editableQuestions.size} 题，当前共 ${oldCount + editableQuestions.size} 题。"
+                                            } else {
+                                                "追加失败：没有找到目标题库。"
+                                            }
+                                            isStatusWarn = !success
+                                            if (success) {
+                                                if (ocrImportActive) DocumentRecognitionManager.onQuestionBankImportSaved()
+                                                onImportSaved()
+                                            }
+                                        }
+                                    )
+                                }
                             }
                         }
                     }

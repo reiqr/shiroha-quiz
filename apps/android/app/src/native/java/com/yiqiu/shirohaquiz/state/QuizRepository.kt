@@ -773,6 +773,25 @@ object QuizRepository {
         persist()
     }
 
+    internal fun importSelectedBanks(context: Context, selected: List<QuizBank>) {
+        require(selected.isNotEmpty() && selected.all { it.questions.isNotEmpty() })
+        val imported = selected.map { source ->
+            val assets = File(context.filesDir, "question_assets/import_json_" + source.id)
+            if (source.questions.any { it.images.isNotEmpty() || "data:image/" in it.question || "data:image/" in it.analysis ||
+                    it.options.any { option -> "data:image/" in option.text } }) {
+                check(assets.isDirectory || assets.mkdirs()) { "无法创建题目图片目录。" }
+            }
+            val rows = source.questions.map { normalizeImportedQuestionAssets(it, emptyMap(), assets) }
+            val result = sanitizeBank(withImportedChapters(source.copy(questions = emptyList()), rows, emptyList()))
+            check(result.questions.size == rows.size) { "「" + source.name + "」题数与预览不符，未保存。" }
+            result
+        }
+        check(commitBankValues(context, mapOf(KEY_BANKS to banksToJson(banks + imported)))) {
+            "存储失败，请检查剩余空间后重试。"
+        }
+        banks.addAll(imported)
+    }
+
     fun appendQuestionsToBank(
         context: Context,
         bankId: String,
@@ -4301,7 +4320,11 @@ object QuizRepository {
                     val webBackup = isWebBackupJson(root)
                     JsonImportPreview(
                         banks = parsedBanks,
-                        kind = if (webBackup) "web_backup" else "multi_bank_backup",
+                        kind = when {
+                            webBackup -> "web_backup"
+                            root.optString("kind") == "shiroha_quiz_full_backup" -> "full_backup"
+                            else -> "multi_bank_backup"
+                        },
                         message = if (webBackup) {
                             "检测到 Web 备份包：共 ${parsedBanks.size} 个题库；将同步可映射的错题本、收藏夹和学习记录，平台专用设置不会跨端覆盖。"
                         } else {
