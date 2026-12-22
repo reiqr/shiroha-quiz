@@ -42,7 +42,7 @@ const fetchCalls = [];
 let fetchHandler = null;
 const context = {
   console: { log() {}, warn() {}, error() {} },
-  window: {}, URL, crypto: require('node:crypto').webcrypto, TextDecoder, Blob, btoa,
+  confirm:()=>true, window: {}, URL, crypto: require('node:crypto').webcrypto, TextDecoder, Blob, btoa,
   AbortController, Response, setTimeout, clearTimeout,
   localStorage: { getItem: () => null, setItem() {} },
   sessionStorage: { getItem: () => null, setItem() {} },
@@ -335,6 +335,29 @@ test('image placeholder loss or duplication is detected', () => {
   assert.equal(ok.missing.length, 0);
   const extra = api.checkChunkImageIntegrityV993(chunk, [api.normalizeQuestion({ question: '看图 [[SHIROHA_IMAGE:img_0001]] [[SHIROHA_IMAGE:img_0001]]', type: 'single', options: [{ key: 'A', text: 'x' }], answer: ['A'] })]);
   assert(extra.extra.length > 0, 'duplicated image should be reported');
+});
+
+test('ambiguous numbers, conflicting analysis, text case and long common prefixes',()=>{
+  const q={type:'blank',number:'1',question:'酸碱度',answer:[]};
+  const entry={number:'1',answer:['pH']};
+  const apply=api.applyChunkAnswerEntriesV993;
+  const ambiguous=apply([q,{...q,question:'另一题',importChapterTitle:'第一章'}],[entry]);
+  assert.equal(ambiguous.conflicts.length,1);
+  assert(ambiguous.questions.every(item=>!item.answer.length));
+  assert.equal(apply([q],[entry]).questions[0].answer[0],'pH');
+  const conflict=apply([{...q,answer:['pH'],analysis:'旧'}],[{...entry,analysis:'新'}]);
+  assert.equal(conflict.questions[0].analysis,'旧');
+  assert.match(conflict.conflicts[0],/解析冲突/);
+  const items=['a','b'].map(id=>({chunkId:id,question:{...q,question:'长'.repeat(200)+id}}));
+  assert.equal(api.dedupeMergedQuestionsV993(items).questions.length,2);
+});
+test('unsafe boundaries, segment cap and declining consent do not send data',async()=>{
+  resetImport();
+  assert.throws(()=>chunkOf('a'.repeat(50001)),/安全切分/);
+  assert.throws(()=>chunkOf(bigText(),{maxChunks:1}),/上限/);
+  context._importText=bigText();
+  context.confirm=()=>false;
+  try{await api.startAiImportV99();assert.equal(fetchCalls.length,0)}finally{context.confirm=()=>true}
 });
 
 test('oversized text runs serial chunk requests with progress and excludes currentQuestions/whole text', async () => {
