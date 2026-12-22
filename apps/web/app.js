@@ -1211,9 +1211,9 @@ function renderAiSuggestionRowV991(q,index){
   if(analysis){cards.push(`<div class="ai-suggestion-card-v991 ai-analysis-suggestion-v991"><div class="ai-suggestion-head-v991"><div><b>AI 解析建议</b><span>${analysis.needsReview?'需要人工核对后使用':'可核对后使用'}</span></div><span class="pill ai-suggestion-risk-v991 is-analysis">补解析</span></div>${analysis.analysis?`<div class="ai-analysis-text-v991">${esc(analysis.analysis)}</div>`:'<div class="ai-analysis-text-v991 is-empty">未生成可靠解析。</div>'}${analysis.note?`<p class="ai-suggestion-note-v991">${esc(analysis.note)}</p>`:''}<div class="actions ai-suggestion-actions-v991">${analysis.analysis?`<button class="primary mini-btn" type="button" data-ai-analysis-apply-v991="${esc(key)}">使用此解析</button><button class="ghost mini-btn" type="button" data-ai-analysis-edit-v991="${esc(key)}">编辑后使用</button>`:''}<button class="ghost mini-btn" type="button" data-ai-analysis-ignore-v991="${esc(key)}">忽略</button></div></div>`)}
   return `<tr class="ai-suggestion-row-v991"><td colspan="8"><div class="ai-suggestion-grid-v991">${cards.join('')}</div></td></tr>`;
 }
-function applyAiReviewSuggestionV991(key){const s=aiReviewSuggestionsV991.get(key);if(!s)return;const index=findImportIndexByAiKeyV991(key,s.index);const q=importCache[index];if(!q){aiReviewSuggestionsV991.delete(key);renderImportPreview(importCache);return}const raw={...q,...s.changes,id:q.id};if(s.changes.options)raw.options=s.changes.options;if(s.changes.answer)raw.answer=s.changes.answer;importCache[index]=normalizeQuestion(raw,index);aiReviewSuggestionsV991.delete(key);aiAnalysisSuggestionsV991.delete(key);renderImportPreview(importCache);toast('已采纳 AI 核对建议，请继续人工确认题目。','ok')}
-function applyAiAnalysisSuggestionV991(key){const s=aiAnalysisSuggestionsV991.get(key);if(!s||!s.analysis)return;const index=findImportIndexByAiKeyV991(key,s.index);const q=importCache[index];if(!q)return;importCache[index]=normalizeQuestion({...q,id:q.id,analysis:s.analysis},index);aiAnalysisSuggestionsV991.delete(key);renderImportPreview(importCache);toast('已使用 AI 解析建议。','ok')}
-function editAiAnalysisSuggestionV991(key){const s=aiAnalysisSuggestionsV991.get(key);if(!s||!s.analysis)return;const index=findImportIndexByAiKeyV991(key,s.index);if(index<0)return;openEditQuestion(index);const field=$('#edit-analysis');if(field)field.value=s.analysis;const status=$('#edit-status');if(status){status.textContent='AI 解析建议已填入编辑框，尚未保存。请核对后点击“保存修改”。';status.className='notice warn'}}
+function applyAiReviewSuggestionV991(key){const s=aiReviewSuggestionsV991.get(key);if(!s)return;const index=findImportIndexByAiKeyV991(key);const q=importCache[index];if(!q){aiReviewSuggestionsV991.delete(key);renderImportPreview(importCache);return}const raw={...q,...s.changes,id:q.id};if(s.changes.options)raw.options=s.changes.options;if(s.changes.answer)raw.answer=s.changes.answer;importCache[index]=normalizeQuestion(raw,index);aiReviewSuggestionsV991.delete(key);aiAnalysisSuggestionsV991.delete(key);renderImportPreview(importCache);toast('已采纳 AI 核对建议，请继续人工确认题目。','ok')}
+function applyAiAnalysisSuggestionV991(key){const s=aiAnalysisSuggestionsV991.get(key);if(!s||!s.analysis)return;const index=findImportIndexByAiKeyV991(key);const q=importCache[index];if(!q)return;importCache[index]=normalizeQuestion({...q,id:q.id,analysis:s.analysis},index);aiAnalysisSuggestionsV991.delete(key);renderImportPreview(importCache);toast('已使用 AI 解析建议。','ok')}
+function editAiAnalysisSuggestionV991(key){const s=aiAnalysisSuggestionsV991.get(key);if(!s||!s.analysis)return;const index=findImportIndexByAiKeyV991(key);if(index<0)return;openEditQuestion(index);const field=$('#edit-analysis');if(field)field.value=s.analysis;const status=$('#edit-status');if(status){status.textContent='AI 解析建议已填入编辑框，尚未保存。请核对后点击“保存修改”。';status.className='notice warn'}}
 function bindAiSuggestionActionsV991(){
   $$('[data-ai-review-apply-v991]').forEach(btn=>btn.onclick=()=>applyAiReviewSuggestionV991(btn.dataset.aiReviewApplyV991));
   $$('[data-ai-review-ignore-v991]').forEach(btn=>btn.onclick=()=>{aiReviewSuggestionsV991.delete(btn.dataset.aiReviewIgnoreV991);renderImportPreview(importCache)});
@@ -2069,6 +2069,7 @@ async function runAiImportChunkedV993({text,range,config,requestConfig,revision,
 
 /* SHIROHA_WEB_V99_3_AUTO_CHUNK_IMPORT_END */
 async function startAiImportV99(){
+  if(multiBankMetaV1120){setAiImportStatusV99('多题库 JSON 请在预览中使用 AI 核对或补解析，以保留题目归属。','warn');return}
   if(aiImportRequestV99.running||aiPreviewRequestV991.running)return;
   if(bankEditSessionV45){setAiImportStatusV99('题库二次编辑期间不能使用 AI 替换当前编辑草稿。','warn');return}
   const config=ensureAiImportStateV99();
@@ -2237,7 +2238,8 @@ function syncImportAppendUiV59(){
     if(targetLabel){targetLabel.style.display='none';targetLabel.classList.remove('is-visible')}
     return;
   }
-  if(modeLabel)modeLabel.style.display='';
+  if(modeLabel)modeLabel.style.display=multiBankMetaV1120?'none':'';
+  if(multiBankMetaV1120&&mode)mode.value='new';
   const isAppend=mode?.value==='append';
   if(targetLabel){
     targetLabel.classList.toggle('is-visible',isAppend);
@@ -2411,7 +2413,6 @@ function explicitBlankCountV58914(value){return (String(value||'').match(/（\s*
 const SOURCE_META_V58910=Symbol('shiroha_source_meta_v58_9_10');
 const RECRUITMENT_OPTIONS_V58915=Symbol('shiroha_recruitment_options_v58_9_15');
 /* 多题库导入：只用于本次预览分组，Symbol 不会进入题库 JSON / 备份。 */
-const MULTI_BANK_INDEX_V1120=Symbol('shiroha_multi_bank_index_v1120');
 function getRecruitmentOptionsV58915(q){return q&&q[RECRUITMENT_OPTIONS_V58915]||null}
 function attachRecruitmentOptionsV58915(q,options){
   if(!q||!Array.isArray(options)||options.length<2)return q;
@@ -4566,25 +4567,87 @@ function multiBankGroupNameV1120(bank){
   return normalizeBankGroupNameV58(bank&&(bank.groupName??bank.group))||'';
 }
 function splitMultiBankRowsV1120(rows,meta){
-  if(!Array.isArray(meta)||!meta.length)return [];
-  const groups=meta.map(item=>({name:item.name,groupName:item.groupName||'',questions:[]}));
-  (rows||[]).forEach(q=>{
-    const index=Number(q&&q[MULTI_BANK_INDEX_V1120]);
-    if(Number.isInteger(index)&&groups[index])groups[index].questions.push(q);
+  const groups=meta.banks.map(bank=>({...bank,questions:[]}));
+  const seen=new Set();
+  rows.forEach((q,i)=>{
+    const group=groups[meta.owner.get(q.id)];
+    if(!group||seen.has(q.id)||!q.question.trim())throw new Error('预览第 '+(i+1)+' 题归属异常、重复或题干为空，请核对后重试。');
+    seen.add(q.id);
+    group.questions.push(q);
   });
-  return groups.filter(group=>group.questions.length);
-}
-function stripMultiBankTagsV1120(question){
-  const copy={...question};delete copy[MULTI_BANK_INDEX_V1120];return copy;
+  for(const [id,index] of meta.owner){
+    if(!seen.has(id))throw new Error('「'+groups[index].name+'」题数不符，缺少预览题 '+id+'，请重新识别。');
+  }
+  return groups;
 }
 function multiBankNameForQuestionV1120(question){
-  const index=Number(question&&question[MULTI_BANK_INDEX_V1120]);
-  return Number.isInteger(index)&&multiBankMetaV1120&&multiBankMetaV1120[index]?multiBankMetaV1120[index].name:'';
+  const meta=multiBankMetaV1120;
+  return meta?.banks[meta.owner.get(question.id)]?.name||'';
 }
-function attachMultiBankIndexV1120(question,index){
-  if(!question)return question;
-  try{Object.defineProperty(question,MULTI_BANK_INDEX_V1120,{value:index,writable:true,configurable:true,enumerable:true})}catch(_){question[MULTI_BANK_INDEX_V1120]=index}
-  return question;
+function removePreviewRow(index){
+  const q=importCache[index];
+  multiBankMetaV1120?.owner.delete(q.id);
+  removeAiSuggestionsForQuestionV991(q,index);
+  importCache.splice(index,1);
+}
+function multiBankPlan(meta,rows){
+  const selected=splitMultiBankRowsV1120(rows,meta).filter(g=>g.selected&&g.questions.length);
+  const questions=selected.flatMap(g=>g.questions);
+  if(!questions.length)throw new Error('请至少勾选一个有题目的题库。');
+  const names=new Set(),duplicates=new Set();
+  for(const group of selected){
+    const titles=new Set(group.questions.map(q=>q.importChapterTitle).filter(Boolean));
+    for(const title of titles){if(names.has(title))duplicates.add(title);names.add(title)}
+  }
+  const groups=meta.merge?[{name:meta.target.trim(),groupName:meta.group.trim(),questions}]:selected;
+  if(groups.some(g=>!g.name.trim()))throw new Error('请填写要创建的题库名称。');
+  const taken=new Set(state.banks.map(b=>b.name.trim()));
+  const conflicts=[];
+  for(const group of groups){
+    const name=group.name.trim();
+    if(taken.has(name))conflicts.push(name);
+    taken.add(name);
+  }
+  return {groups,duplicates:[...duplicates],conflicts,total:questions.length};
+}
+function renderMultiBankPreview(){
+  const panel=$('#multi-bank-preview');
+  if(!panel)return;
+  const meta=multiBankMetaV1120;
+  panel.hidden=!meta;
+  if(!meta){panel.replaceChildren();return}
+  const counts=meta.banks.map(()=>0);
+  for(const index of meta.owner.values())counts[index]++;
+  panel.innerHTML=`<div class="section-head"><h3>选择要导入的题库</h3>
+    <select id="multi-mode" aria-label="保存方式"><option value="split">分别新建题库</option><option value="merge">合并为一个题库</option></select></div>
+    <div class="multi-banks">${meta.banks.map((bank,i)=>`<div>
+      <label><input type="checkbox" data-bank-pick="${i}" ${counts[i]&&bank.selected?'checked':''} ${counts[i]?'':'disabled'}>${counts[i]} 题</label>
+      <input data-bank-name="${i}" aria-label="第 ${i+1} 个题库名称" value="${esc(bank.name)}" ${meta.merge?'readonly':''}>
+      <span>${esc(bank.groupName||'未分组')}${bank.invalid?' · 无效 '+bank.invalid+' 题':''}</span></div>`).join('')}</div>
+    <div id="merge-fields" class="form-grid" ${meta.merge?'':'hidden'}>
+      <label>合并后名称<input id="merge-name" value="${esc(meta.target)}"></label>
+      <label>合并后分组<input id="merge-group" value="${esc(meta.group)}" placeholder="未分组"></label></div>
+    <p id="multi-result" role="status"></p>`;
+  $('#multi-mode').value=meta.merge?'merge':'split';
+  function summary(){
+    const result=$('#multi-result');
+    try{
+      const plan=multiBankPlan(meta,importCache);
+      const titles=plan.duplicates.length?'同名章节合并为一章：'+plan.duplicates.join('、'):'各章节分别保留';
+      result.textContent=(meta.merge?'合并为「'+plan.groups[0].name+'」，'+titles:'分别新建 '+plan.groups.length+' 个题库')+
+        '，共 '+plan.total+' 题。'+(plan.conflicts.length?'重名：'+plan.conflicts.join('、')+'，可先改名。':'');
+    }catch(error){result.textContent=error.message}
+  }
+  panel.oninput=e=>{
+    const el=e.target;
+    if(el.id==='multi-mode'){meta.merge=el.value==='merge';renderMultiBankPreview();return}
+    if(el.id==='merge-name')meta.target=el.value;
+    if(el.id==='merge-group')meta.group=el.value;
+    if(el.dataset.bankPick!=null)meta.banks[el.dataset.bankPick].selected=el.checked;
+    if(el.dataset.bankName!=null)meta.banks[el.dataset.bankName].name=el.value;
+    summary();
+  };
+  summary();
 }
 /* SHIROHA_WEB_MULTI_BANK_IMPORT_END */
 function parseImport(){
@@ -4607,6 +4670,9 @@ function parseImport(){
     if(explicitJson||autoJson!==null){
       const data=explicitJson?JSON.parse(text):autoJson;
       const multi=multiBankEntriesV1120(data);
+      if(!multi&&(Array.isArray(data?.banks)||(Array.isArray(data)&&data.some(q=>Array.isArray(q?.questions))))){
+        throw new Error('题库集合含有无效题库，请检查每个题库的 questions 数组。');
+      }
       const singleBank=multi&&multi.length===1?multi[0]:null;
       if(multi&&multi.length>1){
         const looksLikeBackup=!Array.isArray(data)&&['wrongBook','favorites','records','studyRecords','slashedQuestions','crossPlatform'].some(key=>data[key]!=null);
@@ -4615,16 +4681,20 @@ function parseImport(){
           showNotice('识别失败','这是完整备份 JSON，请到“设置/导出 → 导入备份 JSON/ZIP”恢复，而不是普通题库导入。','warn');
           return;
         }
-        multiBankMetaV1120=multi.map((bank,index)=>({name:multiBankDisplayNameV1120(bank,index),groupName:multiBankGroupNameV1120(bank)}));
-        importCache=[];
+        const banks=multi.map((bank,index)=>({name:multiBankDisplayNameV1120(bank,index),groupName:multiBankGroupNameV1120(bank),selected:true,invalid:0}));
+        const owner=new Map(),rows=[];
         multi.forEach((bank,bankIndex)=>{
           const titles=chapterTitles(bank);
-          (bank.questions||[]).forEach((q,i)=>{
-            const question=normalizeQuestion({...q,importChapterTitle:titles.get(q.chapterId)||q.importChapterTitle},i);
-            if(question.question)importCache.push(attachMultiBankIndexV1120(question,bankIndex));
+          bank.questions.forEach((q,i)=>{
+            if(!q||typeof q!=='object'){banks[bankIndex].invalid++;return}
+            const question=normalizeQuestion({...q,id:makeId('preview',rows.length),importChapterTitle:titles.get(q.chapterId)||q.importChapterTitle},i);
+            if(!question.question){banks[bankIndex].invalid++;return}
+            rows.push(question);owner.set(question.id,bankIndex);
           });
         });
-        importReport=`解析策略：JSON 多题库导入（${multi.length} 个题库）。确认后将分别创建 ${multi.length} 个题库。`;
+        multiBankMetaV1120={banks,owner,merge:false,target:$('#import-bank-name').value.trim()||'合并题库',group:readImportBankGroupV58()};
+        importCache=rows;
+        importReport='JSON 多题库导入 · 下表展示全部来源，保存范围以题库勾选为准。';
         importDiagnostics={mode:'JSON 多题库导入',strategy:'JSON 多题库导入',profile:{},candidates:[{name:'JSON 多题库导入',questions:importCache.length,score:importCache.length*10,warnings:collectImportWarnings(importCache)}],expected:{total:0,types:{}},stats:countTypes(importCache)};
       }else{
         multiBankMetaV1120=null;
@@ -4645,7 +4715,8 @@ function parseImport(){
     renderImportPreview(importCache);
     $('#confirm-import-btn').disabled=!importCache.length;
     const warnings=collectSoftRiskWarnings(importCache, importDiagnostics?.profile||{});
-    if(importCache.length){const risk=largeImportRiskMessageV376(importCache);showNotice('识别完成',summarizeImportResultV376(importCache,warnings),(warnings.length||risk)?'warn':'ok')}
+    if(multiBankMetaV1120&&importCache.length){$('#multi-bank-preview')?.scrollIntoView?.({block:'center'})}
+    else if(importCache.length){const risk=largeImportRiskMessageV376(importCache);showNotice('识别完成',summarizeImportResultV376(importCache,warnings),(warnings.length||risk)?'warn':'ok')}
     else showNotice('识别失败','没有识别到有效题目。请检查题号、选项或答案格式，也可以先粘贴纯文本后再试。','danger');
   }catch(e){toast('识别失败：'+e.message,'danger','识别失败')}
 }
@@ -8557,6 +8628,7 @@ function importStatusSeverity(status){
   return 'error';
 }
 function renderImportPreview(arr){
+  renderMultiBankPreview();
   importSelected=new Set([...importSelected].filter(i=>i>=0&&i<(arr||[]).length));
   const warnings=[...importWarnings];
   const rows=(arr||[]).map((q,i)=>{const status=importIssueStatus(q,importDiagnostics?.profile||{});if(status!=='正常')warnings.push(`第${i+1}题：${status}`);return{q,i,status}});
@@ -8586,14 +8658,14 @@ function renderImportPreview(arr){
   if(all){const selectedVisible=shownIdx.filter(i=>importSelected.has(i)).length;all.checked=shownIdx.length>0&&selectedVisible===shownIdx.length;all.indeterminate=selectedVisible>0&&selectedVisible<shownIdx.length;all.onchange=()=>{if(all.checked)shownIdx.forEach(i=>importSelected.add(i));else shownIdx.forEach(i=>importSelected.delete(i));renderImportPreview(importCache)}}
   $$('[data-select-import]').forEach(cb=>cb.onchange=()=>{const i=Number(cb.dataset.selectImport);if(cb.checked)importSelected.add(i);else importSelected.delete(i);renderImportPreview(importCache)});
   $$('[data-edit-import]').forEach(btn=>btn.onclick=()=>openEditQuestion(Number(btn.dataset.editImport)));
-  $$('[data-delete-import]').forEach(btn=>btn.onclick=()=>{const i=Number(btn.dataset.deleteImport);if(confirm('删除这道识别结果？')){removeAiSuggestionsForQuestionV991(importCache[i],i);importCache.splice(i,1);importSelected=new Set([...importSelected].map(x=>x>i?x-1:x).filter(x=>x!==i));renderImportPreview(importCache)}});
+  $$('[data-delete-import]').forEach(btn=>btn.onclick=()=>{const i=Number(btn.dataset.deleteImport);if(confirm('删除这道识别结果？')){removePreviewRow(i);importSelected=new Set([...importSelected].map(x=>x>i?x-1:x).filter(x=>x!==i));renderImportPreview(importCache)}});
   bindAiSuggestionActionsV991();syncAiPreviewToolsV991();
 }
 function batchDeleteImportSelected(){
   const ids=[...importSelected].filter(i=>i>=0&&i<importCache.length).sort((a,b)=>b-a);
   if(!ids.length){toast('请先勾选要删除的题目。','warn');return}
   if(!confirm(`确定批量删除选中的 ${ids.length} 道识别结果？`))return;
-  ids.forEach(i=>{removeAiSuggestionsForQuestionV991(importCache[i],i);importCache.splice(i,1)});
+  ids.forEach(i=>{removePreviewRow(i)});
   importSelected.clear();
   renderImportPreview(importCache);
   toast(`已批量删除 ${ids.length} 道题。`,'ok');
@@ -8840,7 +8912,7 @@ function saveEditQuestion(){
 function deleteEditQuestion(){
   if(practiceEditSessionV120){toast('刷题中编辑不支持删除本题。','warn');return}
   const i=Number($('#edit-index').value);if(!importCache[i])return;
-  if(confirm('删除这道题？')){bankEditSessionV45?.insertedIds?.delete(importCache[i].id);removeAiSuggestionsForQuestionV991(importCache[i],i);importCache.splice(i,1);importSelected=new Set([...importSelected].map(x=>x>i?x-1:x).filter(x=>x!==i));closeEditModal();renderImportPreview(importCache)}
+  if(confirm('删除这道题？')){bankEditSessionV45?.insertedIds?.delete(importCache[i].id);removePreviewRow(i);importSelected=new Set([...importSelected].map(x=>x>i?x-1:x).filter(x=>x!==i));closeEditModal();renderImportPreview(importCache)}
 }
 function insertBankQuestionV391(after){
   if(!bankEditSessionV45||practiceEditSessionV120)return;
@@ -8987,15 +9059,19 @@ async function confirmImport(){
   }
   const warnings=collectImportWarnings(importCache);
   const saveMode=readImportSaveModeV59();
-  const multiGroups=multiBankMetaV1120?splitMultiBankRowsV1120(importCache,multiBankMetaV1120):[];
+  if(multiBankMetaV1120){
+    let plan;
+    try{plan=multiBankPlan(multiBankMetaV1120,importCache)}
+    catch(error){showNotice('请核对题库',error.message,'warn');return}
+    if(plan.conflicts.length&&!confirm('「'+plan.conflicts.join('、')+'」存在重名。仍然新建同名题库？已有题库将保留。'))return;
+    return confirmMultiBankImportV1120(plan.groups,collectImportWarnings(plan.groups.flatMap(g=>g.questions)));
+  }
   if(saveMode==='append'){
-    if(multiBankMetaV1120){showNotice('追加失败','这个 JSON 包含多个题库，不能追加到单个题库；请把“导入方式”改为“新建题库”。','danger');return}
     const targetId=$('#import-target-bank-v59')?.value||state.activeBankId||'';
     const target=state.banks.find(b=>b.id===targetId);
     if(!target){showNotice('追加失败','没有找到要追加的目标题库，请先选择已有题库。','danger');return}
     return appendImportToBankV5911(target,warnings);
   }
-  if(multiBankMetaV1120&&multiGroups.length)return confirmMultiBankImportV1120(multiGroups,warnings);
   const name=$('#import-bank-name').value.trim()||'导入题库';
   const groupName=readImportBankGroupV58();
   const previousBanks=state.banks;const previousActiveBankId=state.activeBankId;const previousSettings=state.settings;
@@ -9049,9 +9125,10 @@ async function confirmMultiBankImportV1120(groups,warnings){
     }
     const defaultGroup=readImportBankGroupV58();
     created=groups.map(group=>{
-      const rows=group.questions.map(stripMultiBankTagsV1120);
-      return {id:makeId('bank'),name:group.name||'导入题库',groupName:group.groupName||defaultGroup||BANK_DEFAULT_GROUP_V58,createdAt:now(),updatedAt:now(),...prepareBankQuestions(rows)};
+      const rows=group.questions;
+      return {id:makeId('bank'),name:group.name.trim(),groupName:group.groupName||defaultGroup||BANK_DEFAULT_GROUP_V58,createdAt:now(),updatedAt:now(),...prepareBankQuestions(rows)};
     });
+    if(created.some((bank,i)=>bank.questions.length!==groups[i].questions.length))throw new Error('保存的题数与预览不符。');
     state.banks=[...previousBanks,...created];setPracticeBankScopeV8916(created[0].id,true);saveSilent();
   }catch(error){
     state.banks=previousBanks;state.activeBankId=previousActiveBankId;state.settings=previousSettings;

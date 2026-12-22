@@ -5,7 +5,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
 const testSource = source.replace(/\ninit\(\);\s*\n\}\)\(\);/,
-  '\nglobalThis.testApi={multiBankEntriesV1120,multiBankDisplayNameV1120,multiBankGroupNameV1120,splitMultiBankRowsV1120,stripMultiBankTagsV1120,attachMultiBankIndexV1120,MULTI_BANK_INDEX_V1120};\n})();');
+  '\nglobalThis.testApi={multiBankEntriesV1120,multiBankDisplayNameV1120,multiBankGroupNameV1120,splitMultiBankRowsV1120,multiBankPlan,normalizeQuestion,state};\n})();');
 assert.notEqual(testSource, source);
 const context = {
   localStorage: { getItem: () => null }, sessionStorage: { getItem: () => null },
@@ -38,26 +38,21 @@ assert.equal(api.multiBankDisplayNameV1120({}, 1), '题库2');
 assert.equal(api.multiBankGroupNameV1120({}), '');
 assert.equal(api.multiBankGroupNameV1120({ groupName: '期末' }), '期末');
 
-const rows = [
-  api.attachMultiBankIndexV1120({ number: '1' }, 1),
-  api.attachMultiBankIndexV1120({ number: '2' }, 0),
-  api.attachMultiBankIndexV1120({ number: '3' }, 0),
-  api.attachMultiBankIndexV1120({ number: '4' }, 9),
-];
-const groups = api.splitMultiBankRowsV1120(rows, [{ name: 'A', groupName: '' }, { name: 'B', groupName: '期末' }]);
-assert.equal(groups.length, 2);
-assert.equal(groups[0].name, 'A');
-assert.equal(groups[0].questions.length, 2);
-assert.equal(groups[1].name, 'B');
-assert.equal(groups[1].groupName, '期末');
-assert.equal(groups[1].questions.length, 1);
-
-const stripped = api.stripMultiBankTagsV1120(rows[0]);
-assert.equal(stripped[api.MULTI_BANK_INDEX_V1120], undefined);
-assert.equal(stripped.number, '1');
-// Symbol metadata survives object spread, so preview edits keep the bank mapping.
-const spread = { ...rows[0] };
-assert.equal(spread[api.MULTI_BANK_INDEX_V1120], 1);
-assert.equal(JSON.stringify(spread).includes('multi_bank'), false);
-
-console.log('Multi-bank JSON detection, naming, grouping and tag cleanup passed');
+const meta={banks:[{name:'数学',selected:true},{name:'英语',selected:true}],owner:new Map([['a',0],['b',1]])};
+const rows=['b','a'].map(id=>api.normalizeQuestion({id,type:'blank',question:id,number:1,importChapterTitle:'第一章'}));
+rows[1]=api.normalizeQuestion({...rows[1],question:'已编辑'});
+let plan=api.multiBankPlan(meta,rows);
+assert.equal(plan.groups[0].questions[0].question,'已编辑');
+assert.equal(plan.groups[1].questions[0].question,'b');
+assert.throws(()=>api.multiBankPlan(meta,rows.slice(1)),/英语/);
+assert.throws(()=>api.multiBankPlan(meta,[rows[1],rows[1]]),/重复/);
+assert.throws(()=>api.multiBankPlan(meta,[{id:'unknown'}]),/归属/);
+meta.group='';meta.merge=true;meta.target='合并';
+plan=api.multiBankPlan(meta,rows);
+assert.equal(plan.total,2);
+assert.equal(plan.duplicates[0],'第一章');
+meta.banks[1].selected=false;
+assert.equal(api.multiBankPlan(meta,rows).total,1);
+meta.owner.delete('b');
+assert.equal(api.multiBankPlan(meta,rows.slice(1)).total,1);
+console.log('Multi-bank detection, identity, deletion, selection and merge passed');

@@ -362,3 +362,14 @@ body.practice-focus #app-toast button {pointer-events:auto}
 #prompt-dialog :is(label,small) {display:block;margin:8px 0}
 #prompt-dialog .actions {margin-top:12px;flex-wrap:wrap}
 #leave-prompt {margin-left:auto}
+
+#multi-bank-preview {padding:16px;border-radius:16px;border:1px solid var(--line);margin-block:14px}
+#multi-bank-preview [hidden],#multi-bank-preview[hidden] {display:none!important}
+#multi-mode {width:auto;max-width:100%}
+.multi-banks {max-height:300px;overflow:auto;padding:4px}
+.multi-banks>div {display:grid;grid-template-columns:100px minmax(140px,1fr) minmax(90px,0.6fr);align-items:center;gap:12px;margin-bottom:8px}
+.multi-banks label {display:flex;align-items:center;gap:8px}
+.multi-banks span {overflow-wrap:anywhere;color:var(--muted)}
+.multi-banks input[type=checkbox] {width:18px;height:18px}
+#multi-result {margin:10px 0 0;overflow-wrap:anywhere}
+#edit-modal:not(.hidden) ~ #app-toast .toast-item {pointer-events:none}
