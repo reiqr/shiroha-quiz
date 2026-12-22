@@ -806,7 +806,7 @@ function bindAiImportEventsV99(){
 }
 function syncAiImportActionV99(){
   const busy=!!aiImportRequestV99.running||!!aiPreviewRequestV991.running;
-  const btn=$('#ai-organize-import-btn-v99');if(btn){btn.disabled=busy;btn.textContent=aiImportRequestV99.running?'AI 整理中……':'AI 辅助整理'}
+  const btn=$('#ai-organize-import-btn-v99');if(btn){btn.disabled=busy||!!multiBankMetaV1120;btn.textContent=aiImportRequestV99.running?'AI 整理中……':'AI 辅助整理'}
   if(!$('#ai-import-panel-v99')?.classList.contains('ai-hidden-v99'))refreshAiImportPanelV99();
   syncAiPreviewToolsV991();
 }
@@ -952,6 +952,7 @@ async function requestAiChatV99(config,messages,{controller,maxTokens,testMode,p
   const attempts=plainText?[base]:[{...base,response_format:{type:'json_object'}},base];
   let lastError=null;
   for(let i=0;i<attempts.length;i++){
+    if(controller?.signal.aborted)throw makeAbortErrorV993();
     let response;
     try{response=await fetch(config.endpoint,{...networkOptions,method:'POST',headers,body:JSON.stringify(attempts[i]),signal:controller?.signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'})}
     catch(error){if(error?.name==='AbortError')throw error;const e=new Error('无法访问 AI 接口。请检查服务是否启动、地址是否正确，以及接口是否允许浏览器跨域访问。');e.cause=error;e.network=true;e.aiStage='fetch';e.endpoint=config.endpoint;e.provider=config.provider;throw e}
@@ -4701,7 +4702,7 @@ function splitMultiBankRowsV1120(rows,meta){
     group.questions.push(q);
   });
   for(const [id,index] of meta.owner){
-    if(!seen.has(id))throw new Error('「'+groups[index].name+'」题数不符，缺少预览题 '+id+'，请重新识别。');
+    if(groups[index].selected&&!seen.has(id))throw new Error('「'+groups[index].name+'」题数不符，缺少预览题 '+id+'，请重新识别。');
   }
   return groups;
 }
@@ -4712,8 +4713,26 @@ function multiBankNameForQuestionV1120(question){
 function removePreviewRow(index){
   const q=importCache[index];
   multiBankMetaV1120?.owner.delete(q.id);
+  multiBankMetaV1120?.byId.delete(q.id);
   removeAiSuggestionsForQuestionV991(q,index);
   importCache.splice(index,1);
+}
+function changeImportBankSelection(meta,index,selected){
+  // Only selected rows enter the editable preview. Keep edits by stable ID when switching banks.
+  for(const q of importCache)meta.byId.set(q.id,q);
+  meta.banks[index].selected=selected;
+  importCache=[];
+  for(const [id,owner] of meta.owner){
+    if(meta.banks[owner].selected)importCache.push(meta.byId.get(id));
+  }
+  sourceRevision++;
+  importSelected.clear();
+  cancelAiPreviewRequestV991(true);
+  resetPreviewRetry();
+  clearAiPreviewStatusStickyV991();
+  if(!importCache.length)closeAiPreviewPanelV991();
+  renderImportPreview(importCache,true);
+  refreshAiPreviewPanelV991(true);
 }
 function multiBankPlan(meta,rows){
   const selected=splitMultiBankRowsV1120(rows,meta).filter(g=>g.selected&&g.questions.length);
@@ -4768,7 +4787,7 @@ function renderMultiBankPreview(){
     if(el.id==='multi-mode'){meta.merge=el.value==='merge';renderMultiBankPreview();return}
     if(el.id==='merge-name')meta.target=el.value;
     if(el.id==='merge-group')meta.group=el.value;
-    if(el.dataset.bankPick!=null)meta.banks[el.dataset.bankPick].selected=el.checked;
+    if(el.dataset.bankPick!=null)changeImportBankSelection(meta,Number(el.dataset.bankPick),el.checked);
     if(el.dataset.bankName!=null){
       el.value=el.value.replace(/[\r\n]+/g,' ');
       meta.banks[el.dataset.bankName].name=el.value;
@@ -4818,10 +4837,11 @@ function parseImport(){
             rows.push(question);owner.set(question.id,bankIndex);
           });
         });
-        multiBankMetaV1120={banks,owner,merge:false,target:$('#import-bank-name').value.trim()||'合并题库',group:readImportBankGroupV58()};
+        multiBankMetaV1120={banks,owner,byId:new Map(rows.map(q=>[q.id,q])),merge:false,target:$('#import-bank-name').value.trim()||'合并题库',group:readImportBankGroupV58()};
         importCache=rows;
-        importReport='JSON 多题库导入 · 下表展示全部来源，保存范围以题库勾选为准。';
-        importDiagnostics={mode:'JSON 多题库导入',strategy:'JSON 多题库导入',profile:{},candidates:[{name:'JSON 多题库导入',questions:importCache.length,score:importCache.length*10,warnings:collectImportWarnings(importCache)}],expected:{total:0,types:{}},stats:countTypes(importCache)};
+        importReport='预览、AI 核对、补解析和保存仅包含勾选的题库。';
+        closeAiImportPanelV99();
+        importDiagnostics={mode:'JSON 多题库导入',strategy:'JSON 多题库导入',profile:{},expected:{total:0,types:{}}};
       }else{
         multiBankMetaV1120=null;
         const payload=singleBank||data;
@@ -8753,8 +8773,8 @@ function importStatusSeverity(status){
   if(/^异常[:：]/.test(String(status||'')))return 'warn';
   return 'error';
 }
-function renderImportPreview(arr){
-  renderMultiBankPreview();
+function renderImportPreview(arr,keepBankControls=false){
+  if(!keepBankControls)renderMultiBankPreview();
   importSelected=new Set([...importSelected].filter(i=>i>=0&&i<(arr||[]).length));
   const warnings=[...importWarnings];
   const rows=(arr||[]).map((q,i)=>{const status=importIssueStatus(q,importDiagnostics?.profile||{});if(status!=='正常')warnings.push(`第${i+1}题：${status}`);return{q,i,status}});
@@ -8777,10 +8797,11 @@ function renderImportPreview(arr){
   const warningsHtml=warnings.length?'<details'+(warnings.length<=3?' open':'')+'><summary>查看 '+warnings.length+
     ' 条核对提示</summary>'+warnings.map(esc).join('<br>')+'</details>':'<br>未发现明显异常。';
   $('#import-summary').innerHTML=arr.length?report+'<b>识别到 '+arr.length+' 道题，当前显示 '+shown.length+
-    ' 道（'+filterLabel+'），已选择 '+importSelected.size+' 道。</b>'+warningsHtml:'尚未识别到题目。';
+    ' 道（'+filterLabel+'），已选择 '+importSelected.size+' 道。</b>'+warningsHtml:
+    (multiBankMetaV1120?'请勾选要预览和导入的题库。':'尚未识别到题目。');
   $('#import-summary').className='notice '+(warnings.length?'warn':'ok');
   const pf=$('#import-preview-filter');if(pf&&pf.value!==importPreviewFilter)pf.value=importPreviewFilter;
-  $('#confirm-import-btn').disabled=!arr.length;const dualConfirm=$('#dual-confirm-import-btn');if(dualConfirm)dualConfirm.disabled=!arr.length;updateBankEditUiV45(arr.length);syncImportAppendUiV59();
+  $('#confirm-import-btn').disabled=importCommitBusyV5911||!arr.length;const dualConfirm=$('#dual-confirm-import-btn');if(dualConfirm)dualConfirm.disabled=importCommitBusyV5911||!arr.length;updateBankEditUiV45(arr.length);syncImportAppendUiV59();
   const batchBtn=$('#batch-delete-import-btn');if(batchBtn)batchBtn.disabled=importSelected.size===0;
   const clearBtn=$('#clear-import-selection-btn');if(clearBtn)clearBtn.disabled=importSelected.size===0;
   const all=$('#import-select-all-visible');
@@ -8788,7 +8809,7 @@ function renderImportPreview(arr){
   $$('[data-select-import]').forEach(cb=>cb.onchange=()=>{const i=Number(cb.dataset.selectImport);if(cb.checked)importSelected.add(i);else importSelected.delete(i);renderImportPreview(importCache)});
   $$('[data-edit-import]').forEach(btn=>btn.onclick=()=>openEditQuestion(Number(btn.dataset.editImport)));
   $$('[data-delete-import]').forEach(btn=>btn.onclick=()=>{const i=Number(btn.dataset.deleteImport);if(confirm('删除这道识别结果？')){removePreviewRow(i);importSelected=new Set([...importSelected].map(x=>x>i?x-1:x).filter(x=>x!==i));renderImportPreview(importCache)}});
-  bindAiSuggestionActionsV991();syncAiPreviewToolsV991();
+  bindAiSuggestionActionsV991();syncAiImportActionV99();
 }
 function batchDeleteImportSelected(){
   const ids=[...importSelected].filter(i=>i>=0&&i<importCache.length).sort((a,b)=>b-a);
@@ -9180,6 +9201,7 @@ async function appendImportToBankV5911(target,warnings){
 async function confirmImport(){
   if(bankEditSessionV45){saveBankEditSessionV45();return}
   if(importCommitBusyV5911)return;
+  if(multiBankMetaV1120&&!importCache.length)return;
   if(!importCache.length||!previewMatchesSource(previewSource)){
     invalidateImportPreview();
     showNotice('请重新识别','请先识别当前文件或文本，核对预览后再导入。','warn');return;
@@ -9239,9 +9261,12 @@ async function confirmMultiBankImportV1120(groups,warnings){
   let created=[];
   const total=groups.reduce((n,group)=>n+group.questions.length,0);
   importCommitBusyV5911=true;setImportCommitBusyV5911(true,'正在保存…');
-  const source=previewSource;
+  const source=previewSource,revision=sourceRevision;
   try{
     await waitForImportCommitPaintV5911();
+    if(revision!==sourceRevision){
+      showNotice('已取消保存','导入范围已更改，请重新确认。','warn');return;
+    }
     if(!previewMatchesSource(source)||!importCache.length){
       if(source===previewSource)invalidateImportPreview();
       showNotice('已取消保存','导入内容已更改，请核对当前预览后再确认。','warn');return;

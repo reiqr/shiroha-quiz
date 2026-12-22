@@ -29,20 +29,7 @@ internal fun BankImportPanel(
         Text("合并为一个题库", Modifier.weight(1f))
         Switch(selection.merge, { change(selection.copy(merge = it)) })
     }
-    selection.sources.forEachIndexed { index, source ->
-        val count = counts[index] ?: 0
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(source.selected && count > 0, { value ->
-                change(selection.copy(sources = selection.sources.mapIndexed { i, item ->
-                    if (i == index) item.copy(selected = value) else item
-                }))
-            }, enabled = count > 0)
-            Column(Modifier.weight(1f)) {
-                Text(source.name)
-                Text("${source.group} · $count 题", style = MaterialTheme.typography.bodySmall)
-            }
-        }
-    }
+    BankSourceChoices(selection, change)
     if (selection.merge) {
         OutlinedTextField(selection.target, { change(selection.copy(target = it)) },
             Modifier.fillMaxWidth(), label = { Text("合并后名称") }, singleLine = true)
@@ -67,4 +54,23 @@ internal fun BankImportPanel(
     Spacer(Modifier.height(10.dp))
     ActionPillButton(Icons.Rounded.Save, "确认导入 ${banks.sumOf { it.questions.size }} 题",
         enabled = banks.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { save(banks) }
+}
+
+@Composable
+internal fun BankSourceChoices(selection: BankImportSelection, change: (BankImportSelection) -> Unit) {
+    val counts = remember(selection.owners) { selection.owners.values.groupingBy { it }.eachCount() }
+    selection.sources.forEachIndexed { index, source ->
+        val count = counts[index] ?: 0
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(source.selected && count > 0, { value ->
+                change(selection.copy(sources = selection.sources.mapIndexed { i, item ->
+                    if (i == index) item.copy(selected = value) else item
+                }))
+            }, enabled = count > 0)
+            Column(Modifier.weight(1f)) {
+                Text(source.name)
+                Text("${source.group} · $count 题", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
 }

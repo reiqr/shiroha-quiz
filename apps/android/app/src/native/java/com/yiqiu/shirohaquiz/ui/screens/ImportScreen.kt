@@ -158,6 +158,7 @@ import com.yiqiu.shirohaquiz.ui.util.bankDisplayPath
 import androidx.compose.ui.res.painterResource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -236,6 +237,7 @@ internal fun ImportScreen(
             dismissButton = { TextButton({ decision.complete(false) }) { Text("取消") } }
         )
     }
+    var aiBatchJob by remember { mutableStateOf<Job?>(null) }
     var aiStopRequested by remember { mutableStateOf(false) }
     var saveMode by rememberSaveable { mutableStateOf(ImportSaveMode.NEW_BANK.name) }
     var newBankGroupName by rememberSaveable { mutableStateOf(DEFAULT_BANK_GROUP_NAME) }
@@ -263,6 +265,12 @@ internal fun ImportScreen(
     }
 
     fun clearParsedResult(clearImages: Boolean = false) {
+        if (aiBatchJob != null) {
+            aiBatchJob?.cancel()
+            aiBatchJob = null
+            isImportBusy = false
+            busyText = ""
+        }
         bankSelection = null
         importedChapters = emptyList()
         keepImportChapters = true
@@ -339,6 +347,33 @@ internal fun ImportScreen(
         )
     }
 
+    fun changeBankSelection(next: BankImportSelection) {
+        val current = bankSelection ?: return
+        if (next.sources == current.sources) {
+            bankSelection = next
+            return
+        }
+        val interrupted = aiBatchJob?.isActive == true
+        if (isImportBusy && !interrupted) return
+        val (selection, selectedRows) = current.select(next.sources, editableQuestions)
+        aiBatchJob?.cancel()
+        aiBatchJob = null
+        aiBatchState = null
+        aiStopRequested = false
+        aiTaskSheetModeName = null
+        aiDialogError = null
+        isImportBusy = false
+        busyText = ""
+        reviewIndex = 0
+        reviewEditingIndex = null
+        reviewFilterName = ReviewFilter.ALL.name
+        previewOnlyAnomaly = false
+        bankSelection = selection
+        syncEditableQuestions(selectedRows, suggestionsToImportWarnings(aiReviewSuggestions, selectedRows))
+        statusText = if (interrupted) "题库勾选已更改，已停止后续请求，未完成批次不会写入。" else ""
+        isStatusWarn = interrupted
+    }
+
     fun openAiTaskSheet(mode: AiImportTaskMode) {
         if (!QuizRepository.isAiConfigured()) {
             showAiConfigPrompt = true
@@ -377,11 +412,13 @@ internal fun ImportScreen(
         previousState: AiImportBatchState? = null
     ) {
         if (targetQuestions.isEmpty() || isImportBusy) return
+        val selection = bankSelection
+        if (selection != null && targetQuestions.any { !selection.includes(it.id) }) return
         val batchSize = aiImportBatchSize(mode)
         val overallTotal = previousState?.total ?: targetQuestions.size
         val initialCompleted = previousState?.completed ?: 0
         val initialGenerated = previousState?.generated ?: 0
-        val initialMissing = previousState?.missing ?: 0
+        val initialMissing = if (selection == null) previousState?.missing ?: 0 else 0
         val initialFailedBatches = previousState?.failedBatches ?: 0
         val initialElapsedSeconds = previousState?.elapsedSeconds ?: 0
         val totalBatches = ((overallTotal + batchSize - 1) / batchSize).coerceAtLeast(1)
@@ -408,7 +445,7 @@ internal fun ImportScreen(
             message = "正在发送第 ${(completedBatches + 1).coerceAtMost(totalBatches)} 批。"
         )
 
-        importScope.launch {
+        aiBatchJob = importScope.launch {
             var currentQuestions = editableQuestions
             var currentWarnings = importResult?.warnings.orEmpty()
             val prompts = QuizRepository.aiInstructions
@@ -425,6 +462,7 @@ internal fun ImportScreen(
             var missing = initialMissing
             var failedBatches = initialFailedBatches
             var pendingIds = targetQuestions.map { it.id }
+            val unanswered = mutableListOf<String>()
             var terminalStatus = AiImportBatchStatus.COMPLETED
             var terminalMessage = ""
 
@@ -440,28 +478,26 @@ internal fun ImportScreen(
 
                 val requestResult = runCatching {
                     withContext(Dispatchers.IO) {
-                        when (mode) {
-                            AiImportTaskMode.REVIEW -> AiImportBatchResponse.Review(
-                                ShirohaAiClient.reviewQuestions(
-                                apiBaseUrl = endpoint,
-                                apiKey = key,
-                                modelName = model,
-                                questions = batch,
-                                timeoutSeconds = timeout, prompts = prompts
-                                )
-                            )
-                            AiImportTaskMode.ANALYSIS -> AiImportBatchResponse.Analysis(
-                                ShirohaAiClient.generateAnalysis(
-                                apiBaseUrl = endpoint,
-                                apiKey = key,
-                                modelName = model,
-                                questions = batch,
-                                timeoutSeconds = timeout, prompts = prompts
-                                )
-                            )
+                        suspendCancellableCoroutine<AiImportBatchResponse> { continuation ->
+                            val onCall: (okhttp3.Call) -> Unit = { call ->
+                                continuation.invokeOnCancellation { call.cancel() }
+                            }
+                            continuation.resumeWith(runCatching {
+                                when (mode) {
+                                    AiImportTaskMode.REVIEW -> AiImportBatchResponse.Review(
+                                        ShirohaAiClient.reviewQuestions(endpoint, key, model, batch, timeout,
+                                            prompts = prompts, onCall = onCall)
+                                    )
+                                    AiImportTaskMode.ANALYSIS -> AiImportBatchResponse.Analysis(
+                                        ShirohaAiClient.generateAnalysis(endpoint, key, model, batch, timeout,
+                                            prompts = prompts, onCall = onCall)
+                                    )
+                                }
+                            })
                         }
                     }
                 }
+                if (!isActive || bankSelection !== selection) return@launch
 
                 requestResult.onSuccess { response ->
                     when (response) {
@@ -497,7 +533,9 @@ internal fun ImportScreen(
                                     question
                                 }
                             }
-                            currentAnalyzedIds = (currentAnalyzedIds + batch.map { it.id }).distinct()
+                            val attempted = batch.map { it.id }
+                            if (selection != null) unanswered += attempted - appliedIds.toSet()
+                            currentAnalyzedIds = (currentAnalyzedIds + if (selection == null) attempted else appliedIds).distinct()
                             currentAppliedIds = (currentAppliedIds + appliedIds).distinct()
                             currentWarnings = refreshImportWarningsForQuestions(currentWarnings, currentQuestions)
                             editableQuestions = currentQuestions
@@ -537,6 +575,14 @@ internal fun ImportScreen(
                 }
             }
 
+            if (unanswered.isNotEmpty()) {
+                completed -= unanswered.size
+                pendingIds = unanswered + pendingIds
+                if (terminalStatus == AiImportBatchStatus.COMPLETED) {
+                    terminalStatus = AiImportBatchStatus.FAILED
+                    terminalMessage = "有 ${unanswered.size} 题未返回有效解析，可继续处理这些题目。"
+                }
+            }
             val finalStatus = when {
                 terminalStatus == AiImportBatchStatus.FAILED -> AiImportBatchStatus.FAILED
                 terminalStatus == AiImportBatchStatus.STOPPED -> AiImportBatchStatus.STOPPED
@@ -577,10 +623,12 @@ internal fun ImportScreen(
             isImportBusy = false
             busyText = ""
             aiStopRequested = false
+            aiBatchJob = null
         }
     }
 
     fun continueAiBatch(state: AiImportBatchState) {
+        if (state !== aiBatchState) return
         val pendingQuestions = state.pendingQuestionIds.mapNotNull { id ->
             editableQuestions.firstOrNull { it.id == id }
         }
@@ -1168,6 +1216,13 @@ internal fun ImportScreen(
                     },
                     onContinue = {}
                 )
+                bankSelection?.let { selection ->
+                    GlassCard {
+                        Text("处理范围", style = MaterialTheme.typography.titleMedium)
+                        Text("更改勾选将停止当前任务，已发送的内容无法撤回。", style = MaterialTheme.typography.bodySmall)
+                        BankSourceChoices(selection, ::changeBankSelection)
+                    }
+                }
             } else {
                 LoadingIllustration(
                     text = busyText.ifBlank { "正在处理导入任务……" },
@@ -1361,10 +1416,7 @@ internal fun ImportScreen(
                 val missingAnalysisCount = editableQuestions.count(::shouldApplyAiAnalysis)
                 val appliedIds = aiAnalysisAppliedQuestionIds.toSet()
                 val aiAnalysisAppliedCount = editableQuestions.count { it.id in appliedIds }
-                val previewRows = if (previewOnlyAnomaly) anomalyQuestions else editableQuestions
-                val previewQuestions = bankSelection?.let { selection ->
-                    previewRows.filter { q -> selection.owners[q.id]?.let { selection.sources[it].selected } == true }
-                } ?: previewRows
+                val previewQuestions = if (previewOnlyAnomaly) anomalyQuestions else editableQuestions
 
                 GlassCard {
                     Text(
@@ -1809,7 +1861,8 @@ internal fun ImportScreen(
                     Spacer(Modifier.height(10.dp))
                     val selection = bankSelection
                     if (selection != null) {
-                        BankImportPanel(selection, questionsToSave, { bankSelection = it }) { planned ->
+                        BankImportPanel(selection, questionsToSave, ::changeBankSelection) { planned ->
+                            if (bankSelection !== selection || isImportBusy) return@BankImportPanel
                             isImportBusy = true
                             busyText = "正在保存选中的题库……"
                             importScope.launch {
@@ -1950,9 +2003,7 @@ internal fun ImportScreen(
                 NativeImportPreview(
                     questions = previewQuestions,
                     sources = bankSelection,
-                    totalQuestionCount = bankSelection?.let { selection ->
-                        selection.owners.values.count { selection.sources[it].selected }
-                    } ?: editableQuestions.size,
+                    totalQuestionCount = editableQuestions.size,
                     onlyShowAnomaly = previewOnlyAnomaly,
                     aiSuggestions = aiReviewSuggestions,
                     aiReviewedQuestionIds = aiReviewedQuestionIds,

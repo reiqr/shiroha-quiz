@@ -55,6 +55,27 @@ class ImportFlowLayoutTest {
     private val longModel = "study-" + "long-model-".repeat(6) + "v3"
     @Volatile private var mode = "success"
     @Volatile private var requests = 0
+    private val batches = java.util.concurrent.CopyOnWriteArrayList<Pair<String, List<String>>>()
+    private val requestReceived = java.util.concurrent.CountDownLatch(1)
+    private val releaseReply = java.util.concurrent.CountDownLatch(1)
+    private val replyFinished = java.util.concurrent.CountDownLatch(1)
+
+    private fun reply(task: JSONObject, current: String): JSONObject {
+        val rows = task.getJSONArray("questions")
+        val items = org.json.JSONArray()
+        val kind = task.getString("task")
+        val inputs = (0 until rows.length()).map { rows.getJSONObject(it) }
+        batches.add(kind to inputs.map { it.getString("question") })
+        requestReceived.countDown()
+        if (kind == "generate_analysis") {
+            for (q in if (current == "partial") inputs.take(1) else inputs) {
+                items.put(JSONObject().put("questionId", q.getString("questionId"))
+                    .put("analysis", "本地回归生成的解析，足够长以区分待补题目和已补题目。"))
+            }
+        }
+        return JSONObject().put("items", items)
+    }
+
 
     @Before fun mount() {
         kotlin.concurrent.thread(isDaemon = true) {
@@ -76,14 +97,17 @@ class ImportFlowLayoutTest {
                         requests++
                         val messages = JSONObject(reader.readUtf8(length)).getJSONArray("messages")
                         val system = messages.getJSONObject(0).getString("content")
-                        check("按原卷章节归类" in system && "批量解释" !in system)
-                        val raw = messages.getJSONObject(1).getString("content")
-                        val questions = org.json.JSONArray()
-                        JSONObject(raw).getString("sourceText").lines().filter { it.matches(Regex("""\d+\. .*""")) }.forEach {
-                            questions.put(JSONObject().put("number", it.substringBefore(".")).put("type", "blank")
-                                .put("question", it).put("answer", org.json.JSONArray().put("甲")))
+                        val task = JSONObject(messages.getJSONObject(1).getString("content"))
+                        val answer = if (task.has("questions")) reply(task, current) else {
+                            check("按原卷章节归类" in system && "批量解释" !in system)
+                            val questions = org.json.JSONArray()
+                            task.getString("sourceText").lines().filter { it.matches(Regex("""\d+\. .*""")) }.forEach {
+                                questions.put(JSONObject().put("number", it.substringBefore(".")).put("type", "blank")
+                                    .put("question", it).put("answer", org.json.JSONArray().put("甲")))
+                            }
+                            JSONObject().put("mode", "direct_questions").put("questions", questions)
                         }
-                        val answer = JSONObject().put("mode", "direct_questions").put("questions", questions)
+                        if (current == "held") check(releaseReply.await(10, TimeUnit.SECONDS))
                         """{"choices":[{"message":{"content":${JSONObject.quote(answer.toString())}}}]}""".toByteArray()
                     }
                     if (current == "slow") Thread.sleep(1000)
@@ -94,8 +118,10 @@ class ImportFlowLayoutTest {
                             write(bytes)
                         }
                     } catch (error: java.io.IOException) {
-                        if (current != "slow") throw error
+                        if (current != "slow" && current != "held") throw error
                         Unit
+                    } finally {
+                        if (current == "held") replyFinished.countDown()
                     }
                 }
             }
@@ -121,6 +147,7 @@ class ImportFlowLayoutTest {
     }
 
     @After fun release() {
+        releaseReply.countDown()
         server.close()
         view.disposeComposition()
         recomposer.cancel()
@@ -268,6 +295,113 @@ class ImportFlowLayoutTest {
         click("提交答案")
         check(Quiz.practiceLastResult?.correct == true)
         shot("android-regular", "正确答案")
+    }
+
+    private fun openTwoBanks(count: Int = 2) {
+        Quiz.setAiAnalysisEnabled(activity, true)
+        Quiz.setAiReviewEnabled(activity, true)
+        Quiz.setAiProcessingLimits(activity, 5, 30)
+        click("导入")
+        val math = (1..count).joinToString(",") { """{"number":"$it","type":"blank","question":"数学$it ____","answer":["2"]}""" }
+        input("""{"banks":[{"name":"数学","questions":[$math]},
+            {"name":"英语","questions":[{"number":"1","type":"blank","question":"英语1 ____","answer":["apple"]}]}]}""")
+        click("开始解析")
+        waitFor("合并为一个题库")
+    }
+
+    private fun toggleSource(index: Int) {
+        val box = all().filter { it.config.getOrNull(SemanticsProperties.Role) == Role.Checkbox }.takeLast(2)[index]
+        reveal(box)
+        check(box.config[SemanticsActions.OnClick].action!!.invoke())
+        frames()
+    }
+
+    private fun startTask(analysis: Boolean) {
+        click(if (analysis) "AI 补解析" else "AI 核对")
+        val label = if (analysis) "开始补解析" else "开始核对"
+        val sheet = android.view.inspector.WindowInspector.getGlobalWindowViews()
+            .mapNotNull { root(it) }.filter { it != root(view) }.flatMap { owner ->
+                owner.measureAndLayoutForTest()
+                children(owner.semanticsOwner.rootSemanticsNode)
+            }
+        val start = sheet.first { label in it.labels() && it.config.contains(SemanticsActions.OnClick) }
+        check(!start.config.contains(SemanticsProperties.Disabled))
+        check(start.config[SemanticsActions.OnClick].action!!.invoke())
+        frames(18)
+    }
+
+    @Test fun selectedPayloadPartialRetryAndRecheck() {
+        openTwoBanks()
+        toggleSource(1)
+        check(find("英语1 ____") == null)
+        startTask(false)
+        waitFor("AI 核对完成")
+        mode = "partial"
+        startTask(true)
+        waitFor("AI 补解析失败")
+        mode = "success"
+        click("继续处理")
+        waitFor("AI 补解析完成")
+        val math = listOf("数学1 ____", "数学2 ____")
+        check(batches.toList() == listOf("review_questions" to math, "generate_analysis" to math,
+            "generate_analysis" to math.takeLast(1))) { batches.toString() }
+        toggleSource(0)
+        for (label in listOf("AI 核对", "AI 补解析", "确认导入 0 题")) {
+            check(find(label, true)!!.config.contains(SemanticsProperties.Disabled))
+        }
+        check(find("继续处理") == null)
+        toggleSource(1)
+        startTask(false)
+        waitFor("AI 核对完成")
+        check(batches.last() == ("review_questions" to listOf("英语1 ____")))
+        toggleSource(1)
+        toggleSource(0)
+        click("确认导入 2 题")
+        repeat(80) { if (Quiz.banks.none { it.name == "数学" }) { frames(2); Thread.sleep(10) } }
+        val saved = Quiz.banks.single { it.name == "数学" }
+        check(saved.questions.map { it.question } == math && saved.questions.all { it.analysis.startsWith("本地回归") })
+        check(Quiz.banks.none { it.name == "英语" })
+    }
+
+    @Test fun changingBanksCancelsInFlightAndInvalidatesContinuation() {
+        openTwoBanks(6)
+        mode = "held"
+        startTask(true)
+        check(requestReceived.await(5, TimeUnit.SECONDS))
+        check(batches.single().second.size == 5)
+        toggleSource(0)
+        releaseReply.countDown()
+        check(replyFinished.await(5, TimeUnit.SECONDS))
+        frames(18)
+        check(batches.size == 1 && find("继续处理") == null)
+        check(find("数学1 ____") == null)
+        mode = "fail"
+        startTask(true)
+        waitFor("AI 补解析失败")
+        check(batches.last().second == listOf("英语1 ____"))
+        toggleSource(1)
+        toggleSource(0)
+        check(find("继续处理") == null && find("AI已补解析") == null)
+        val toggle = all().last { it.config.getOrNull(SemanticsProperties.Role) == Role.Switch }
+        check(toggle.config[SemanticsActions.OnClick].action!!.invoke())
+        frames()
+        click("确认导入 6 题")
+        repeat(80) { if (Quiz.banks.none { it.name == "合并题库" }) { frames(2); Thread.sleep(10) } }
+        val saved = Quiz.banks.single { it.name == "合并题库" }
+        check(saved.questions.size == 6 && saved.questions.all { it.question.startsWith("数学") && it.analysis.isBlank() })
+        check(batches.size == 2)
+    }
+
+    @Test fun singleJsonStillUsesOrdinarySave() {
+        click("导入")
+        input("""{"name":"单库回归","questions":[{"type":"blank","question":"英语 ____","answer":["English"]}]}""")
+        click("开始解析")
+        waitFor("保存新题库")
+        check(find("合并为一个题库") == null)
+        click("保存新题库")
+        val bank = requireNotNull(Quiz.activeBank())
+        check(bank.name == "单库回归" && bank.questions.single().answer == listOf("English"))
+        check(requests == 0)
     }
 
     @Test fun selectAndSave() {

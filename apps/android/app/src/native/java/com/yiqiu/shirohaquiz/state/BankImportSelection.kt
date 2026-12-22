@@ -8,6 +8,7 @@ internal data class BankSource(val name: String, val group: String, val selected
 internal data class BankImportSelection(
     val sources: List<BankSource>,
     val owners: Map<String, Int>,
+    private val excluded: Map<String, Question> = emptyMap(),
     val merge: Boolean = false,
     val target: String = "合并题库",
     val targetGroup: String = DEFAULT_BANK_GROUP_NAME
@@ -31,13 +32,30 @@ internal data class BankImportSelection(
         }
     }
 
+    fun includes(id: String): Boolean = owners[id]?.let { sources[it].selected } == true
+
+    fun select(next: List<BankSource>, rows: List<Question>): Pair<BankImportSelection, List<Question>> {
+        // Keep the latest edits when a bank is hidden. owners follows the original JSON order.
+        val all = excluded + rows.associateBy { it.id }
+        val hidden = mutableMapOf<String, Question>()
+        val visible = mutableListOf<Question>()
+        for ((id, source) in owners) {
+            val question = all.getValue(id)
+            if (next[source].selected) visible += question else hidden[id] = question
+        }
+        return copy(sources = next, excluded = hidden) to visible
+    }
+
     fun plan(rows: List<Question>, existing: List<QuizBank>): List<QuizBank> {
         val seen = mutableSetOf<String>()
-        val groups = rows.groupBy { q ->
+        val groups = rows.filter { q ->
+            val index = requireNotNull(owners[q.id]) { "题号 ${q.number} 缺少来源，请重新识别。" }
+            sources[index].selected
+        }.groupBy { q ->
             require(q.question.isNotBlank() && seen.add(q.id)) { "题号 ${q.number} 题干为空或来源重复，请重新核对。" }
-            requireNotNull(owners[q.id]) { "题号 ${q.number} 缺少来源，请重新识别。" }
+            owners.getValue(q.id)
         }
-        require(seen.size == owners.size) { "题目数量与预览不符，请重新识别。" }
+        require(seen.size == owners.values.count { sources[it].selected }) { "题目数量与预览不符，请重新识别。" }
         val used = existing.map { it.groupName to it.name }.toMutableSet()
         fun bank(name: String, group: String, questions: List<Question>): QuizBank {
             val base = name.trim()

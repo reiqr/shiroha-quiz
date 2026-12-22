@@ -173,7 +173,8 @@ object ShirohaAiClient {
         modelName: String,
         questions: List<Question>,
         timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS,
-        prompts: Map<PromptTask, String> = PromptTemplates.overrides
+        prompts: Map<PromptTask, String> = PromptTemplates.overrides,
+        onCall: (okhttp3.Call) -> Unit = {}
     ): List<AiReviewSuggestion> {
         validateConfig(apiBaseUrl, apiKey, modelName)
         if (questions.isEmpty()) return emptyList()
@@ -181,6 +182,7 @@ object ShirohaAiClient {
             apiBaseUrl = apiBaseUrl,
             apiKey = apiKey,
             modelName = modelName,
+            onCall = onCall,
             systemPrompt = PromptTask.REVIEW.compose(AiPrompts.AI_REVIEW_SYSTEM_PROMPT, prompts),
             userPayload = JSONObject()
                 .put("task", "review_questions")
@@ -200,7 +202,8 @@ object ShirohaAiClient {
         timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS,
         strictQuestionIds: Boolean = true,
         task: PromptTask = PromptTask.BATCH,
-        prompts: Map<PromptTask, String> = PromptTemplates.overrides
+        prompts: Map<PromptTask, String> = PromptTemplates.overrides,
+        onCall: (okhttp3.Call) -> Unit = {}
     ): List<AiAnalysisSuggestion> {
         validateConfig(apiBaseUrl, apiKey, modelName)
         if (questions.isEmpty()) return emptyList()
@@ -208,6 +211,7 @@ object ShirohaAiClient {
             apiBaseUrl = apiBaseUrl,
             apiKey = apiKey,
             modelName = modelName,
+            onCall = onCall,
             systemPrompt = task.compose(AiPrompts.AI_ANALYSIS_SYSTEM_PROMPT, prompts),
             userPayload = JSONObject()
                 .put("task", "generate_analysis")
