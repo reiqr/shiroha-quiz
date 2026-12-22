@@ -398,3 +398,13 @@ body.practice-focus #app-toast button {pointer-events:auto}
   #prompt-list button {grid-template-columns:1fr auto}
   #prompt-list span {grid-column:1/-1;grid-row:2}
 }
+
+html[data-study-mode=dark] body #import :is(.report-panel,.report-grid>div,.import-report,.ai-suggestion-card-v991,.ai-suggestion-changes-v991>div) {
+  background:var(--bg)!important;color:var(--ink)!important;border-color:var(--line)!important
+}
+html[data-study-mode=dark] body #import :is(.report-grid small,.report-grid span,.report-detail,.candidate-details summary,.import-report) {color:var(--muted)!important}
+html[data-study-mode=dark] body .toast-item {background:var(--card);color:var(--ink)}
+html[data-study-mode=dark] body .toast-item :is(b,p,button) {color:var(--ink)}
+#import-summary details {margin-top:8px;max-height:260px;overflow:auto}
+#import-summary summary {cursor:pointer;font-weight:600}
+#import-preview tbody tr:not(.ai-suggestion-row-v991) td:is(:nth-child(3),:nth-child(7)) {white-space:nowrap}

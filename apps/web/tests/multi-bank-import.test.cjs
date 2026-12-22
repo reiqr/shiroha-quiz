@@ -5,7 +5,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
 const testSource = source.replace(/\ninit\(\);\s*\n\}\)\(\);/,
-  '\nglobalThis.testApi={multiBankEntriesV1120,multiBankDisplayNameV1120,multiBankGroupNameV1120,splitMultiBankRowsV1120,multiBankPlan,normalizeQuestion,state};\n})();');
+  '\nglobalThis.testApi={isFullBankBackup,buildQuestionBanksExportPayloadV598,multiBankEntriesV1120,multiBankDisplayNameV1120,multiBankGroupNameV1120,splitMultiBankRowsV1120,multiBankPlan,normalizeQuestion,state};\n})();');
 assert.notEqual(testSource, source);
 const context = {
   localStorage: { getItem: () => null }, sessionStorage: { getItem: () => null },
@@ -22,6 +22,12 @@ const api = context.testApi;
 const bankA = { name: '线性代数', questions: [{ type: 'blank', question: 'A1', answer: ['1'] }] };
 const bankB = { name: '大学物理CⅠ', groupName: '期末', questions: [{ type: 'single', question: 'B1', options: [{ key: 'A', text: 'x' }], answer: ['A'] }] };
 
+const exported=api.buildQuestionBanksExportPayloadV598([bankA,bankB]);
+assert.equal(exported.exportType,'question_banks');
+assert.equal(api.isFullBankBackup(exported),false);
+assert.equal(api.isFullBankBackup({kind:'shiroha_quiz_selected_banks',banks:[bankA,bankB],wrongBook:[]}),false);
+assert.equal(api.isFullBankBackup({kind:'shiroha_quiz_full_backup',banks:[bankA]}),true);
+assert.equal(api.isFullBankBackup({kind:'shiroha_quiz_web_full_backup',banks:[bankA,bankB]}),true);
 // A plain question array must not be mistaken for a bank collection.
 assert.equal(api.multiBankEntriesV1120([{ type: 'single', question: 'q', options: [], answer: [] }]), null);
 assert.equal(api.multiBankEntriesV1120({ questions: [{}] }), null);
@@ -47,7 +53,11 @@ assert.equal(plan.groups[1].questions[0].question,'b');
 assert.throws(()=>api.multiBankPlan(meta,rows.slice(1)),/英语/);
 assert.throws(()=>api.multiBankPlan(meta,[rows[1],rows[1]]),/重复/);
 assert.throws(()=>api.multiBankPlan(meta,[{id:'unknown'}]),/归属/);
-meta.group='';meta.merge=true;meta.target='合并';
+meta.group='';api.state.banks.push({name:'数学'});
+assert.equal(api.multiBankPlan(meta,rows).conflicts[0],'数学');
+meta.banks.push({name:'空库',selected:true});
+assert.equal(api.multiBankPlan(meta,rows).groups.length,2);
+meta.merge=true;meta.target='合并';
 plan=api.multiBankPlan(meta,rows);
 assert.equal(plan.total,2);
 assert.equal(plan.duplicates[0],'第一章');

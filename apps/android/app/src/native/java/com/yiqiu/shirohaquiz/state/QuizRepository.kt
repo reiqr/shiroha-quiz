@@ -4350,6 +4350,7 @@ object QuizRepository {
     private fun isWebBackupJson(root: JSONObject): Boolean {
         if (!root.has("banks")) return false
         val kind = root.optString("kind")
+        if (kind == "shiroha_quiz_selected_banks" || root.optString("exportType") == "question_banks") return false
         if (kind.startsWith("shiroha_quiz_web") || root.has("crossPlatform")) return true
         if (kind.startsWith("shiroha_quiz")) return false
         return root.optString("app").equals("Shiroha Quiz", ignoreCase = true) ||

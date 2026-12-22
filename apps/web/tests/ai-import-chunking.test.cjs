@@ -12,7 +12,7 @@ globalThis.api={
   getState(){return state},
   getImport(){return {importCache,importWarnings,importReport,importDiagnostics,importPreviewFilter,importSelected}},
   getReq(){return aiImportRequestV99},
-  setCache(items){importCache=items},
+  setCache(items){importCache=items},invalidateImportPreview,
   buildAiImportChunksV993,buildAiImportUnitsV993,collectAtomicRangesV993,
   splitOversizedRangeV993,mergeChunkResultsV993,processChunkTextV993,
   applyChunkAnswerEntriesV993,dedupeMergedQuestionsV993,
@@ -334,6 +334,10 @@ test('image placeholder loss or duplication is detected', () => {
   const ok = api.checkChunkImageIntegrityV993(chunk, [api.normalizeQuestion({ question: '看图 [[SHIROHA_IMAGE:img_0001]]', type: 'single', options: [{ key: 'A', text: 'x' }], answer: ['A'] })]);
   assert.equal(ok.missing.length, 0);
   const extra = api.checkChunkImageIntegrityV993(chunk, [api.normalizeQuestion({ question: '看图 [[SHIROHA_IMAGE:img_0001]] [[SHIROHA_IMAGE:img_0001]]', type: 'single', options: [{ key: 'A', text: 'x' }], answer: ['A'] })]);
+  const moved=api.checkChunkImageIntegrityV993({sourceText:chunk.sourceText+'\n2. 无图'}, [
+    {number:'1',question:'看图'}, {number:'2',question:'无图 [[SHIROHA_IMAGE:img_0001]]'}
+  ]);
+  assert.match(moved.missing[0],/移至/);
   assert(extra.extra.length > 0, 'duplicated image should be reported');
 });
 
@@ -521,6 +525,20 @@ test('cancel during in-flight request aborts and still keeps previous preview', 
   const imported = api.getImport();
   assert.equal(imported.importCache.length, 1);
   assert.equal(imported.importCache[0].id, 'old-2');
+});
+
+test('changed source discards an in-flight reply and never sends the next segment',async()=>{
+  resetImport();
+  context._importText=bigText();
+  fetchHandler=async body=>{
+    const {qs}=fakeParseChunk(body);
+    context._importText='已修改的原文';
+    api.invalidateImportPreview();
+    return okJson({mode:'direct_questions',questions:qs});
+  };
+  await api.startAiImportV99();
+  assert.equal(fetchCalls.length,1);
+  assert.equal(api.getImport().importCache.length,0);
 });
 
 test('request size does not explode: current preview snapshot is not sent', async () => {

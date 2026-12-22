@@ -46,6 +46,11 @@ class ChapterAndBankAnalysisTest {
             {"name":"空库","questions":[]}
         ]}"""
         val parsed = requireNotNull(quiz.parseImportJsonPreview(raw))
+        val web = raw.replace(""""kind":"shiroha_quiz_selected_banks"""",
+            """"app":"Shiroha Quiz","schemaVersion":1,"exportType":"question_banks"""")
+        assertEquals("multi_bank_backup", quiz.parseImportJsonPreview(web)?.kind)
+        assertEquals("full_backup", quiz.parseImportJsonPreview(raw.replace("selected_banks", "full_backup"))?.kind)
+        assertEquals("web_backup", quiz.parseImportJsonPreview(raw.replace("selected_banks", "web_full_backup"))?.kind)
         val (selection, rows) = BankImportSelection.from(parsed.banks)
         val edited = listOf(rows[1].copy(analysis = "词义"), rows[0].copy(question = "修改的数学题"))
         val plan = selection.plan(edited, quiz.banks)
