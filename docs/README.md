@@ -55,7 +55,7 @@
 
 ## 工程与发布
 
-- [v2.8.20-beta 双端更新计划（待开发）](./universal/v2.8.20-beta.md)
+- [v2.8.20-beta 双端更新计划与本地验收记录](./universal/v2.8.20-beta.md)
 - [架构说明](./universal/架构说明.md)
 - [WebDAV 同步早期设计（历史参考）](./WebDAV同步实现方案/Shiroha%20Quiz%20WebDAV%20同步实现方案.md)
 - [Git Release 操作速查](./universal/Git-Release-操作速查.md)
