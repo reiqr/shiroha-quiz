@@ -1245,14 +1245,14 @@ private fun AiSettingsPanel(context: Context) {
         OutlinedTextField(
             value = refactorMaxChars,
             onValueChange = { value -> refactorMaxChars = value.filter { it.isDigit() }.take(5) },
-            label = { Text("重构原文上限") },
+            label = { Text("单次重构上限") },
             placeholder = { Text("30000") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "可设置范围：AI核对每批 5–100 题；AI补解析为避免长文本截断，每批最多10题。导入页可另外选择本次总处理量，由软件自动分批。超时 15–180 秒，重构原文上限 5000–80000 字。",
+            text = "可设置范围：AI核对每批 5–100 题；AI补解析为避免长文本截断，每批最多10题。导入页可另外选择本次总处理量，由软件自动分批。超时 15–180 秒，单次重构上限 5000–80000 字。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -1271,7 +1271,7 @@ private fun AiSettingsPanel(context: Context) {
                 maxQuestions = QuizRepository.aiMaxQuestions.toString()
                 timeoutSeconds = QuizRepository.aiTimeoutSeconds.toString()
                 refactorMaxChars = QuizRepository.aiRefactorMaxChars.toString()
-                limitStatusText = "处理限制已保存：AI核对每批 ${QuizRepository.aiMaxQuestions} 题，AI补解析每批最多 ${QuizRepository.aiMaxQuestions.coerceAtMost(10)} 题，超时 ${QuizRepository.aiTimeoutSeconds} 秒，重构原文上限 ${QuizRepository.aiRefactorMaxChars} 字。"
+                limitStatusText = "处理限制已保存：AI核对每批 ${QuizRepository.aiMaxQuestions} 题，AI补解析每批最多 ${QuizRepository.aiMaxQuestions.coerceAtMost(10)} 题，超时 ${QuizRepository.aiTimeoutSeconds} 秒，单次重构上限 ${QuizRepository.aiRefactorMaxChars} 字。"
             }
         ) {
             Text("保存处理限制")
@@ -1286,7 +1286,7 @@ private fun AiSettingsPanel(context: Context) {
         }
         Spacer(Modifier.height(8.dp))
         NoticeCard(
-            text = "AI 功能会消耗接口额度。AI 重构会先清洗原文并重新本地解析，必要时采用 AI 重构结果；未超过上限的原文可能整体发送给所配置的 AI 服务。AI 核对和 AI 补解析会在导入页选择范围与总量，并自动分批处理。所有结果都应人工检查后再保存题库。",
+            text = "AI 功能会消耗接口额度。AI 重构会先清洗原文并重新本地解析，必要时采用 AI 重构结果；超过单次上限时，会先显示段数和费用提醒，确认后逐段发送。AI 核对和 AI 补解析会在导入页选择范围与总量，并自动分批处理。所有结果都应人工检查后再保存题库。",
             warning = false
         )
     }

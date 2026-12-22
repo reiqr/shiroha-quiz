@@ -105,6 +105,11 @@ import com.yiqiu.shirohaquiz.ai.AiRefactorResult
 import com.yiqiu.shirohaquiz.ai.AiAnalysisSuggestion
 import com.yiqiu.shirohaquiz.ai.AiReviewSuggestion
 import com.yiqiu.shirohaquiz.ai.ShirohaAiClient
+import com.yiqiu.shirohaquiz.ai.RefactorSegments
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.suspendCancellableCoroutine
 import com.yiqiu.shirohaquiz.document.DocumentImportDraft
 import com.yiqiu.shirohaquiz.importer.model.ImportDiagnostics
 import com.yiqiu.shirohaquiz.importer.model.ImportResult
@@ -219,6 +224,18 @@ internal fun ImportScreen(
     var aiRangeEndInput by rememberSaveable { mutableStateOf("") }
     var aiDialogError by rememberSaveable { mutableStateOf<String?>(null) }
     var aiBatchState by remember { mutableStateOf<AiImportBatchState?>(null) }
+    var refactorJob by remember { mutableStateOf<Job?>(null) }
+    var consent by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
+    var consentMessage by remember { mutableStateOf("") }
+    consent?.let { decision ->
+        AlertDialog(
+            onDismissRequest = { decision.complete(false) },
+            title = { Text("开始分段整理？") },
+            text = { Text(consentMessage) },
+            confirmButton = { TextButton({ decision.complete(true) }) { Text("开始分段整理") } },
+            dismissButton = { TextButton({ decision.complete(false) }) { Text("取消") } }
+        )
+    }
     var aiStopRequested by remember { mutableStateOf(false) }
     var saveMode by rememberSaveable { mutableStateOf(ImportSaveMode.NEW_BANK.name) }
     var newBankGroupName by rememberSaveable { mutableStateOf(DEFAULT_BANK_GROUP_NAME) }
@@ -1156,6 +1173,9 @@ internal fun ImportScreen(
                     text = busyText.ifBlank { "正在处理导入任务……" },
                     imageRes = R.drawable.illus_loading_state_webp
                 )
+                if (refactorJob != null) {
+                    TextButton({ refactorJob?.cancel() }) { Text("取消整理，保留原预览") }
+                }
             }
         } else {
             GlassCard(modifier = Modifier.testTag("import_editor_card").onSizeChanged { importEditorCardHeightPx = it.height }) {
@@ -1339,7 +1359,8 @@ internal fun ImportScreen(
                     aiSuggestionsForQuestion(question, aiReviewSuggestions).any(::canApplyAiSuggestion)
                 }
                 val missingAnalysisCount = editableQuestions.count(::shouldApplyAiAnalysis)
-                val aiAnalysisAppliedCount = editableQuestions.count { it.id in aiAnalysisAppliedQuestionIds.toSet() }
+                val appliedIds = aiAnalysisAppliedQuestionIds.toSet()
+                val aiAnalysisAppliedCount = editableQuestions.count { it.id in appliedIds }
                 val previewQuestions = if (previewOnlyAnomaly) anomalyQuestions else editableQuestions
 
                 GlassCard {
@@ -1419,6 +1440,9 @@ internal fun ImportScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Spacer(Modifier.height(10.dp))
+                    if (bankSelection != null) {
+                        Text("多题库可按题核对或补解析。为保留题目归属，整库重构已停用。", style = MaterialTheme.typography.bodySmall)
+                    }
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1426,13 +1450,15 @@ internal fun ImportScreen(
                         ) {
                         ActionPillButton(
                             icon = Icons.Rounded.AutoAwesome,
-                            text = "AI重构",
+                            text = if (rawText.length + (if (useDualImport) answerText.length else 0) >
+                                QuizRepository.aiRefactorMaxChars) "分段整理" else "AI 重构",
+                            textMaxLines = 2,
                             primary = QuizRepository.isAiConfigured() && QuizRepository.aiRefactorEnabled,
                             modifier = Modifier
                                 .weight(1f)
                                 .alpha(if (QuizRepository.isAiConfigured() && QuizRepository.aiRefactorEnabled) 1f else ShirohaDimens.DisabledAlpha),
                             fillWidthContent = true,
-                            enabled = editableQuestions.isNotEmpty() && rawText.isNotBlank() && !isImportBusy && bankSelection == null,
+                            enabled = rawText.isNotBlank() && !isImportBusy && bankSelection == null,
                             onClick = {
                                 if (!QuizRepository.isAiConfigured()) {
                                     showAiConfigPrompt = true
@@ -1446,18 +1472,22 @@ internal fun ImportScreen(
                                     return@ActionPillButton
                                 }
                                 val sourceText = rawText.trim()
-                                val answerSourceText = answerText.trim()
+                                val answerSourceText = if (useDualImport) answerText.trim() else ""
                                 if (sourceText.isBlank()) {
                                     statusText = "AI 重构需要原始文本，请先导入或粘贴题库文本。"
                                     isStatusWarn = true
                                     return@ActionPillButton
                                 }
                                 val sourceLength = sourceText.length + answerSourceText.length
-                                if (sourceLength > QuizRepository.aiRefactorMaxChars) {
-                                    statusText = "AI 重构：原文约 ${sourceLength} 字，超过当前上限 ${QuizRepository.aiRefactorMaxChars} 字。请在 AI 设置中调大上限，或拆分题库后处理。"
-                                    isStatusWarn = true
-                                    return@ActionPillButton
-                                }
+                                val limit = QuizRepository.aiRefactorMaxChars
+                                val endpoint = QuizRepository.aiApiBaseUrl
+                                val key = QuizRepository.aiApiKey
+                                val model = QuizRepository.aiModelName
+                                val timeout = QuizRepository.aiTimeoutSeconds
+                                val prompts = QuizRepository.aiInstructions
+                                val original = editableQuestions
+                                val rawSnapshot = rawText
+                                val answerSnapshot = answerText
                                 val warningTexts = displayResult.warnings.map { warning ->
                                     val numberText = warning.questionNumber?.takeIf { it.isNotBlank() }?.let { "题号$it：" }.orEmpty()
                                     "${warning.level.name}：$numberText${warning.message}"
@@ -1466,22 +1496,48 @@ internal fun ImportScreen(
                                 aiBatchState = null
                                 statusText = "AI 重构中：优先生成结构化题目 JSON；结构化校验失败时自动退回标准文本重解析。"
                                 isStatusWarn = false
-                                importScope.launch {
-                                    isImportBusy = true
-                                    busyText = "AI 重构中……"
+                                isImportBusy = true
+                                busyText = "正在检查题目边界……"
+                                refactorJob = importScope.launch {
                                     runCatching {
+                                        val plan = if (sourceLength > limit) withContext(Dispatchers.Default) {
+                                            RefactorSegments.plan(sourceText, answerSourceText, limit)
+                                        } else null
+                                        if (plan != null) {
+                                            val decision = CompletableDeferred<Boolean>()
+                                            consentMessage = "题目和答案共 $sourceLength 字，超过单次 $limit 字。将向 $model 依次发送 ${plan.size} 段题目，独立答案在本地匹配。分段与重试可能增加费用。结果仅更新预览。"
+                                            consent = decision
+                                            val accepted = decision.await()
+                                            consent = null
+                                            if (!accepted) throw CancellationException()
+                                        }
                                         withContext(Dispatchers.IO) {
-                                            val refactorResult = ShirohaAiClient.refactorQuestions(
-                                                prompts = QuizRepository.aiInstructions,
-                                                apiBaseUrl = QuizRepository.aiApiBaseUrl,
-                                                apiKey = QuizRepository.aiApiKey,
-                                                modelName = QuizRepository.aiModelName,
-                                                rawText = sourceText,
-                                                answerText = answerSourceText,
-                                                currentQuestions = editableQuestions,
-                                                warnings = warningTexts,
-                                                timeoutSeconds = QuizRepository.aiTimeoutSeconds
-                                            )
+                                            suspend fun request(part: String): AiRefactorResult =
+                                                suspendCancellableCoroutine { continuation ->
+                                                    val activeCall = java.util.concurrent.atomic.AtomicReference<okhttp3.Call>()
+                                                    continuation.invokeOnCancellation { activeCall.get()?.cancel() }
+                                                    continuation.resumeWith(runCatching {
+                                                        ShirohaAiClient.refactorQuestions(
+                                                            apiBaseUrl = endpoint, apiKey = key, modelName = model,
+                                                            rawText = part, answerText = if (plan == null) answerSourceText else "",
+                                                            currentQuestions = if (plan == null) original else emptyList(),
+                                                            warnings = if (plan == null) warningTexts else emptyList(),
+                                                            timeoutSeconds = timeout, prompts = prompts,
+                                                            onCall = { call ->
+                                                                activeCall.set(call)
+                                                                if (!continuation.isActive) {
+                                                                    call.cancel()
+                                                                    throw CancellationException()
+                                                                }
+                                                            }
+                                                        )
+                                                    })
+                                                }
+                                            if (plan == null) busyText = "AI 重构中……"
+                                            val refactorResult = if (plan == null) request(sourceText) else
+                                                plan.run({ index, total, count ->
+                                                    busyText = "AI 重构第 $index / $total 段 · 已识别 $count 题"
+                                                }, ::request)
                                             val cleanedText = refactorResult.cleanedText.orEmpty().trim()
                                             val cleanedAnswerText = refactorResult.cleanedAnswerText.orEmpty().trim()
                                             val reparsedResult = if (cleanedText.isNotBlank()) {
@@ -1501,6 +1557,11 @@ internal fun ImportScreen(
                                             AiRefactorApplyResult(refactorResult = refactorResult, reparsedResult = reparsedResult)
                                         }
                                     }.onSuccess { applyResult ->
+                                        if (rawSnapshot != rawText || answerSnapshot != answerText || original !== editableQuestions) {
+                                            statusText = "原文或预览已更改，已丢弃本次整理结果。"
+                                            isStatusWarn = true
+                                            return@onSuccess
+                                        }
                                         val refactorResult = applyResult.refactorResult
                                         val reparsedResult = applyResult.reparsedResult
                                         val directQuestions = refactorResult.questions
@@ -1556,7 +1617,7 @@ internal fun ImportScreen(
                                             aiAnalyzedQuestionIds = emptyList()
                                             aiAnalysisAppliedQuestionIds = emptyList()
                                             aiReviewSuggestions = emptyList()
-                                            statusText = "AI 重构完成：已采用结构化 JSON，由 $beforeCount 题得到 ${refactoredQuestions.size} 题；未再次经过题块切割。请先人工核对，再继续 AI 核对或 AI 补解析。"
+                                            statusText = if (sourceLength > limit) "AI 重构完成。${refactorNotes.firstOrNull().orEmpty()} 请核对题数和答案后保存。" else "AI 重构完成：已采用结构化 JSON，由 $beforeCount 题得到 ${refactoredQuestions.size} 题；未再次经过题块切割。请先人工核对，再继续 AI 核对或 AI 补解析。"
                                             isStatusWarn = nextWarnings.isNotEmpty()
                                         } else if (reparsedResult != null && reparsedResult.questions.isNotEmpty()) {
                                             val refactoredQuestions = reparsedResult.questions
@@ -1602,9 +1663,12 @@ internal fun ImportScreen(
                                             isStatusWarn = true
                                         }
                                     }.onFailure { error ->
-                                        statusText = "AI 重构失败：${error.message ?: "请检查接口配置"}"
+                                        statusText = if (error is CancellationException) "已取消整理，原预览已保留。"
+                                            else "AI 重构失败：${error.message ?: "请检查接口配置"}。原预览已保留。"
                                         isStatusWarn = true
                                     }
+                                    consent = null
+                                    refactorJob = null
                                     isImportBusy = false
                                     busyText = ""
                                 }
@@ -1612,7 +1676,7 @@ internal fun ImportScreen(
                         )
                         ActionPillButton(
                             icon = Icons.Rounded.AutoAwesome,
-                            text = "AI核对",
+                            text = "AI 核对",
                             primary = QuizRepository.isAiConfigured() && QuizRepository.aiReviewEnabled,
                             modifier = Modifier
                                 .weight(1f)
@@ -1628,7 +1692,7 @@ internal fun ImportScreen(
                         ) {
                         ActionPillButton(
                             icon = Icons.Rounded.AutoAwesome,
-                            text = "AI补解析",
+                            text = "AI 补解析",
                             primary = QuizRepository.isAiConfigured() && QuizRepository.aiAnalysisEnabled,
                             modifier = Modifier
                                 .weight(1f)
@@ -4159,7 +4223,7 @@ private fun aiRefactorImportWarnings(
             message = baseMessage
         )
     )
-    val noteWarnings = notes.take(10).map { note ->
+    val noteWarnings = notes.map { note ->
         ImportWarning(
             level = WarningLevel.WARNING,
             questionNumber = null,

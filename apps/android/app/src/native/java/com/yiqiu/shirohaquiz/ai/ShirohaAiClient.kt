@@ -316,7 +316,8 @@ object ShirohaAiClient {
         currentQuestions: List<Question>,
         warnings: List<String>,
         timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS,
-        prompts: Map<String, String> = emptyMap()
+        prompts: Map<String, String> = emptyMap(),
+        onCall: (okhttp3.Call) -> Unit = {}
     ): AiRefactorResult {
         validateConfig(apiBaseUrl, apiKey, modelName)
         checkAiInput(rawText.trim().isNotBlank()) { "AI 重构需要原始文本。" }
@@ -326,6 +327,7 @@ object ShirohaAiClient {
                 apiBaseUrl = apiBaseUrl,
                 apiKey = apiKey,
                 modelName = modelName,
+                onCall = onCall,
                 systemPrompt = PromptTask.REFACTOR.compose(AiPrompts.AI_REFACTOR_SYSTEM_PROMPT, prompts),
                 userPayload = JSONObject()
                     .put("task", "refactor_questions")
@@ -343,8 +345,9 @@ object ShirohaAiClient {
         }
 
         var primaryParseError: String? = null
+        val primaryContent = request("direct_questions")
         val primary = runCatching {
-            parseRefactorResult(request("direct_questions"))
+            parseRefactorResult(primaryContent)
         }.getOrElse { error ->
             primaryParseError = error.message ?: "结构化 JSON 无法解析"
             null
@@ -376,16 +379,12 @@ object ShirohaAiClient {
             if (primary != null && primary.questions.isEmpty()) add("AI 未返回可用结构化题目")
         }.distinct().joinToString("；").ifBlank { "结构化结果不可用" }
 
-        val fallback = runCatching {
-            parseRefactorResult(request("clean_text", fallbackReason))
-        }.getOrElse { error ->
-            throw IllegalStateException(
-                "AI 结构化结果不可用，文本兜底也失败：${error.message ?: fallbackReason}",
-                error
-            )
+        val fallbackContent = request("clean_text", fallbackReason)
+        val fallback = runCatching { parseRefactorResult(fallbackContent) }.getOrElse {
+            throw InvalidRefactorOutput("结构化结果及文本兜底均无效，请核对原文。")
         }
         if (fallback.cleanedText.isNullOrBlank()) {
-            throw IllegalStateException("AI 结构化结果不可用，文本兜底未返回 cleanedText：$fallbackReason")
+            throw InvalidRefactorOutput("文本兜底未返回 cleanedText，请核对原文。")
         }
         return fallback.copy(
             mode = "clean_text",
@@ -429,7 +428,8 @@ object ShirohaAiClient {
         systemPrompt: String,
         userPayload: String,
         timeoutSeconds: Int,
-        maxTokens: Int? = null
+        maxTokens: Int? = null,
+        onCall: (okhttp3.Call) -> Unit = {}
     ): String {
         val endpoint = AiEndpointPolicy.endpoint(apiBaseUrl)
         val timeoutMillis = timeoutSeconds.coerceIn(15, 180) * 1000
@@ -450,7 +450,7 @@ object ShirohaAiClient {
             val request = AiEndpointPolicy.request(endpoint, apiKey)
                 .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
-            val (code, responseText) = client.newCall(request).execute().use {
+            val (code, responseText) = client.newCall(request).also(onCall).execute().use {
                 it.code to it.body?.string().orEmpty()
             }
 
