@@ -52,6 +52,24 @@ class RepositoryAiKeyTest {
         assertEquals("", QuizRepository.aiApiKey)
     }
 
+    @Test fun headersStayWithTheirProviderAndOutOfBackup() {
+        val quiz = QuizRepository
+        val address = "https://example.com/v1"
+        val headers = mapOf("X-Secret" to "private-header-value")
+        assertTrue(quiz.setAiInterfaceConfig(context, "custom", address, "test-key", "model", headers))
+        quiz.resetForTesting()
+        quiz.init(context)
+        assertEquals(headers, quiz.headersFor(address))
+        assertTrue(quiz.headersFor(address, "other").isEmpty())
+        assertTrue(quiz.headersFor("https://example.net/v1").isEmpty())
+        assertFalse(quiz.exportFullBackupJson().contains("private-header-value"))
+        assertFalse(preferences.all.toString().contains("private-header-value"))
+        assertTrue(quiz.setAiInterfaceConfig(context, "custom", address, "test-key", "model", emptyMap()))
+        quiz.resetForTesting()
+        quiz.init(context)
+        assertTrue(quiz.headersFor(address).isEmpty())
+    }
+
     @Test fun savingAndOrdinaryPersistenceNeverWritesPlaintextKey() {
         QuizRepository.setAiInterfaceConfig(context, "DeepSeek", "https://example.com/v1", "test-only-ai-key", "model")
         assertEquals("test-only-ai-key", QuizRepository.aiApiKey)

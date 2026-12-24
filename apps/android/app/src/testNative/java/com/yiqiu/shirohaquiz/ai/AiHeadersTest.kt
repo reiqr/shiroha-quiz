@@ -19,6 +19,12 @@ class AiHeadersTest {
         assertTrue(request(id).header("User-Agent")!!.equals("ShirohaQuiz/${com.yiqiu.shirohaquiz.BuildConfig.VERSION_NAME}"))
     }
 
+    @Test fun goCompatiblePathsAreBuiltWithoutSendingCredentials() {
+        val base = "https://opencode.ai/inference/go/v1"
+        assertEquals("$base/chat/completions", AiEndpointPolicy.endpoint(base).toString())
+        assertEquals("$base/models", AiEndpointPolicy.modelsEndpoint(base).toString())
+    }
+
     @Test fun rejectsUnsafeFields() {
         for (name in listOf("Host", "aUThorization", "Proxy-Authorization", "Content-Length", "x\n", "TE")) {
             assertThrows(IllegalArgumentException::class.java) { AiHeaders.validate(listOf(name to "value")) }
