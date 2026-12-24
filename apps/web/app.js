@@ -9092,7 +9092,34 @@ function openPracticeEditQuestionV120(){
   if(loc.index<0){toast('没有在来源题库中找到这道题，无法编辑。','danger');return}
   practiceEditSessionV120={bankId:loc.bankId,questionId:loc.q.id,questionIndex:loc.index,sessionKey:practiceItemKeyV8916(item),startedAt:now(),item};
   setEditDeleteVisibleV120(false);fillEditQuestionFormV120(loc.bank.questions[loc.index],loc.index,'刷题中编辑：保存后会写回来源题库，并立即刷新当前题。');
+  practiceEditSessionV120.initial=practiceEditFields();
+  practiceEditSessionV120.score=$('#edit-score').value;
+  if(!practiceHasResult())setPracticeAnswerStateV26(practiceEditSessionV120.sessionKey,{chosen:collectAnswer('#practice-card',loc.q)});
   $('#edit-modal').classList.remove('hidden');$('#edit-modal').setAttribute('aria-hidden','false');
+}
+// Compare the edit form to itself. Parsing an unchanged answer can lose literal separators or blank alternatives.
+function practiceEditFields(){
+  const type=$('#edit-type').value;
+  return JSON.stringify([type,$('#edit-question').value,$('#edit-options').value,$('#edit-answer').value,
+    type==='blank'&&editMultiBlankEnabledV58914?collectEditBlankGroupsV58914():null,
+    type==='cloze'?readEditClozeItemsV391():null]);
+}
+function applyPracticeEdit(session,next,reset){
+  const key=session.sessionKey;
+  const detail=(practice.details||[]).find(d=>d.sourceBankId===session.bankId&&d.questionId===session.questionId);
+  if(!reset){
+    if(detail)detail.nativeQuestion=JSON.parse(JSON.stringify(next));
+    return;
+  }
+  if(detail){
+    practice.details.splice(practice.details.indexOf(detail),1);
+    practice.answered--;
+    if(detail.correct)practice.correct--;else practice.wrong--;
+  }
+  if(practice.answerState)delete practice.answerState[key];
+  if(practice.optionOrders)delete practice.optionOrders[key];
+  aiSingleSessionsV613.get(key)?.controller?.abort();
+  aiSingleSessionsV613.delete(key);
 }
 function savePracticeEditQuestionV120(){
   const session=practiceEditSessionV120;if(!session)return;
@@ -9101,8 +9128,16 @@ function savePracticeEditQuestionV120(){
   let index=session.questionIndex;let oldQuestion=bank.questions&&bank.questions[index];
   if(!oldQuestion||oldQuestion.id!==session.questionId){index=(bank.questions||[]).findIndex(q=>q&&q.id===session.questionId);oldQuestion=index>=0?bank.questions[index]:null}
   if(!oldQuestion){$('#edit-status').textContent='来源题目不存在，无法保存。';$('#edit-status').className='notice warn';return}
-  const read=readEditQuestionRawV120(oldQuestion);if(read.error){$('#edit-status').textContent=read.error;$('#edit-status').className='notice warn';return}
-  const next=cleanImportedQuestion(normalizeQuestion(read.raw,index));
+  const reset=editImagesChangedV391||session.initial!==practiceEditFields();
+  let next;
+  if(reset){
+    const read=readEditQuestionRawV120(oldQuestion);
+    if(read.error){$('#edit-status').textContent=read.error;$('#edit-status').className='notice warn';return}
+    next=cleanImportedQuestion(normalizeQuestion(read.raw,index));
+  }else{
+    next={...oldQuestion,analysis:$('#edit-analysis').value,category:$('#edit-category').value.trim()};
+    if($('#edit-score').value!==session.score)next.score=Number($('#edit-score').value)||undefined;
+  }
   const oldUpdatedAt=bank.updatedAt;
   bank.questions[index]=next;bank.updatedAt=now();
   try{saveSilent()}catch(error){
@@ -9110,7 +9145,9 @@ function savePracticeEditQuestionV120(){
     $('#edit-status').textContent=importSaveFailureTextV5911(error,'保存');$('#edit-status').className='notice warn';return;
   }
   (practice.items||[]).forEach(item=>{if(item&&item.bankId===bank.id&&(item.question===oldQuestion||practiceItemKeyV8916(item)===session.sessionKey))item.question=next});
-  if(practice.optionOrders)delete practice.optionOrders[session.sessionKey];
+  applyPracticeEdit(session,next,reset);
+  session.initial=practiceEditFields();
+  session.score=$('#edit-score').value;
   editQuestionImagesV391=normalizeQuestionImagesForWebV83(next.images);editImageSourceImagesV391=editQuestionImagesV391.map(image=>({...image}));editImagesChangedV391=false;
   const status=validateQuestion(next);
   $('#edit-status').textContent='已保存到来源题库。当前状态：'+status;

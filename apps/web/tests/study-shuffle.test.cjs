@@ -44,3 +44,24 @@ assert.equal(JSON.stringify(q),original,'Rendering and scoring must never mutate
 assert.match(api.questionHtml(q,false),/data-key="A"><input[^>]*value="A"><span class="option-key">A\./);
 assert.doesNotMatch(api.questionHtml(q,false),/显示选项 →/);
 console.log('Web study shuffle: stable A-H mapping, grading, feedback and original records passed');
+
+// Quick edit must not discard a shuffled answer or its draft.
+{
+  const script=source.replace(/\ninit\(\);\s*\n\}\)\(\);/, `
+globalThis.edit=(round,session,q,reset)=>{practice=round;applyPracticeEdit(session,q,reset)};
+})();`);
+  vm.runInContext(script,context);
+  const round={answerState:{k:{chosen:['H'],answered:true,correct:false}},optionOrders:{k:order},
+    answered:1,wrong:1,correct:0,details:[{sourceBankId:'bank1',questionId:q.id,correct:false}]};
+  const edit={sessionKey:'k',bankId:'bank1',questionId:q.id};
+  context.edit(round,edit,{...q,analysis:'new'},false);
+  assert.equal(round.details[0].nativeQuestion.analysis,'new');
+  assert.equal(round.optionOrders.k,order);
+  assert.equal(round.answerState.k.chosen[0],'H');
+  assert.equal(round.wrong,1);
+  context.edit(round,edit,q,true);
+  assert.equal(round.answered,0);
+  assert.equal(round.wrong,0);
+  assert.equal(round.details.length,0);
+  assert.equal(round.answerState.k,undefined);
+}
