@@ -76,6 +76,17 @@ data class AiRefactorResult(
 )
 
 object ShirohaAiClient {
+    internal fun gradeExam(base: String, key: String, model: String, timeout: Int,
+                           result: com.yiqiu.shirohaquiz.state.StudyQuestionResult): ExamSuggestion {
+        validateConfig(base, key, model)
+        val prompts = PromptTemplates.overrides
+        return suggestExamGrade(result) { rules, payload ->
+            val content = requestChatCompletion(base, key, model, PromptTask.GRADE.compose(rules, prompts),
+                payload.toString(), timeout)
+            JSONObject(extractJsonObject(content))
+        }
+    }
+
     fun testConnection(
         apiBaseUrl: String,
         apiKey: String,
@@ -430,7 +441,7 @@ object ShirohaAiClient {
             } +
             if (submitted) "" else "尚未交卷，只解释概念和思路，不透露答案或正确选项。"
         val content = JSONObject().put("题干", question.question)
-            .put("选项", JSONArray(question.options.map { it.key + " " + it.text }))
+            .put("选项", JSONArray(question.options.map { it.key + " " + com.yiqiu.shirohaquiz.importer.model.OptionPictures.forModel(it.text) }))
             .put("前文", history).put("提问", query)
         require(instruction.length <= 500) { "请先将问答补充要求调整至 500 字以内。" }
         if (instruction.isNotBlank()) content.put("表达偏好", instruction)
@@ -543,7 +554,7 @@ object ShirohaAiClient {
                 options.put(
                     JSONObject()
                         .put("key", option.key)
-                        .put("text", option.text)
+                        .put("text", com.yiqiu.shirohaquiz.importer.model.OptionPictures.forModel(option.text))
                 )
             }
 

@@ -454,7 +454,7 @@ private fun FullQuestionInfo(question: Question) {
         )
         Spacer(Modifier.height(6.dp))
         question.options.forEach { option ->
-            MathText(
+            com.yiqiu.shirohaquiz.ui.components.OptionRichText(
                 text = "${option.key}. ${option.text}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface

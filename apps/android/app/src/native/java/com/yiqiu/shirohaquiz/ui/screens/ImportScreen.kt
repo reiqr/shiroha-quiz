@@ -3240,7 +3240,7 @@ private fun NativeImportSummary(
     val hardCount = result.warnings.count { it.level == WarningLevel.ERROR }
     val softCount = result.warnings.count { it.level == WarningLevel.WARNING }
     val answeredCount = result.questions.count { it.answer.isNotEmpty() }
-    val imageQuestionCount = result.questions.count { it.images.isNotEmpty() }
+    val imageQuestionCount = result.questions.count { it.images.isNotEmpty() || it.options.any { o -> com.yiqiu.shirohaquiz.importer.model.OptionPictures.has(o.text) } }
     val missingAnalysisCount = result.questions.count(::shouldApplyAiAnalysis)
     val aiReviewedIdSet = aiReviewedQuestionIds.toSet()
     val aiAnalyzedIdSet = aiAnalyzedQuestionIds.toSet()
@@ -3378,7 +3378,6 @@ private fun NativeImportPreview(
         }
         questions.take(8).forEachIndexed { index, question ->
             val answerText = answerDisplayText(question)
-            val optionText = question.options.joinToString("  ") { "${it.key}. ${it.text}" }
             val hasFormula = BuildConfig.MATH_RENDERING_ENABLED &&
                 remember(question.question) { LatexSegmenter.containsMath(question.question) }
 
@@ -3408,13 +3407,9 @@ private fun NativeImportPreview(
                 Spacer(Modifier.height(8.dp))
                 QuestionImagesBlock(question.images, maxPreviewHeight = 220.dp, showMeta = true)
             }
-            if (optionText.isNotBlank()) {
+            if (question.options.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
-                MathText(
-                    text = optionText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                com.yiqiu.shirohaquiz.ui.components.OptionPreviewList(question.options)
             }
             Spacer(Modifier.height(6.dp))
             MathText(
@@ -4023,7 +4018,7 @@ private fun ReviewQuestionEditorContent(
                         label = { Text("项") },
                         singleLine = true
                     )
-                    OutlinedTextField(
+                    com.yiqiu.shirohaquiz.ui.components.OptionEditor(
                         value = option.text,
                         onValueChange = { value ->
                             val updated = question.options.mapIndexed { currentIndex, item ->
@@ -4599,7 +4594,8 @@ private fun applyAiReviewSuggestion(question: Question, suggestion: AiReviewSugg
     suggestion.suggestedQuestion?.let { suggestedQuestion ->
         next = next.copy(question = suggestedQuestion)
     }
-    if (suggestion.suggestedOptions.isNotEmpty()) {
+    if (suggestion.suggestedOptions.isNotEmpty() &&
+        next.options.none { com.yiqiu.shirohaquiz.importer.model.OptionPictures.has(it.text) }) {
         next = next.copy(options = suggestion.suggestedOptions)
     } else if (next.type == QuestionType.JUDGE && next.options.isEmpty()) {
         next = next.copy(options = defaultJudgeOptions())

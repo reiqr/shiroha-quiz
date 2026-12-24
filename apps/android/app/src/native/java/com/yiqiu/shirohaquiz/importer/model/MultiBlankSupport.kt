@@ -92,6 +92,7 @@ object MultiBlankSupport {
     }
 
     fun isUserAnswerComplete(question: Question, answers: List<String>): Boolean {
+        if (question.type == QuestionType.CLOZE) return ClozeSupport.allAnswered(question, answers)
         return if (hasStructuredAnswers(question)) {
             padUserAnswers(answers, question.blankAnswers.size).all { it.isNotBlank() }
         } else {

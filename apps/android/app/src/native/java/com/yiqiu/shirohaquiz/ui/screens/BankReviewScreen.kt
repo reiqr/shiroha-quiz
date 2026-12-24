@@ -634,7 +634,7 @@ fun BankReviewScreen(
                             label = { Text("项") },
                             singleLine = true
                         )
-                        OutlinedTextField(
+                        com.yiqiu.shirohaquiz.ui.components.OptionEditor(
                             value = option.text,
                             onValueChange = { value ->
                                 val updated = question.options.mapIndexed { currentOptionIndex, item ->
@@ -853,7 +853,7 @@ private fun bankQuestionMatchesFilter(question: Question, filter: BankReviewFilt
         BankReviewFilter.ALL -> true
         BankReviewFilter.ANOMALY -> bankReviewTips(question).isNotEmpty()
         BankReviewFilter.NO_ANSWER -> question.answer.isEmpty()
-        BankReviewFilter.IMAGE -> question.images.isNotEmpty()
+        BankReviewFilter.IMAGE -> question.images.isNotEmpty() || question.options.any { com.yiqiu.shirohaquiz.importer.model.OptionPictures.has(it.text) }
         BankReviewFilter.HARD_ERROR -> bankHasHardReviewError(question)
     }
 }
@@ -867,7 +867,7 @@ private fun bankQuestionMatchesQuery(question: Question, query: String): Boolean
         question.answer.joinToString(" ").lowercase().contains(normalized) ||
         question.blankAnswers.flatten().joinToString(" ").lowercase().contains(normalized) ||
         question.options.any { option ->
-            option.key.lowercase().contains(normalized) || option.text.lowercase().contains(normalized)
+            option.key.lowercase().contains(normalized) || com.yiqiu.shirohaquiz.importer.model.OptionPictures.plain(option.text).lowercase().contains(normalized)
         }
 }
 

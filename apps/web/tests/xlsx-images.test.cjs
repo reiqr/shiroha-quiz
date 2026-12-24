@@ -129,6 +129,21 @@ async function main() {
   assert.equal(result.questions[0].images.length, 1);
   assert.equal(result.questions[1].images.length, 0);
   assert.ok(result.warnings.some(warning => warning.includes('第 1 行')));
+  // Blank D3 contains a drawing only. E3 contains both text and the same drawing.
+  const optionSheet = sheet.replace('</row>', '<c r="D1" t="inlineStr"><is><t>选项A</t></is></c><c r="E1" t="inlineStr"><is><t>选项B</t></is></c></row>')
+    .replace('判断题','单选题').replace('正确</t></is></c></row>', 'B</t></is></c><c r="E3" t="inlineStr"><is><t>说明</t></is></c></row>');
+  const anchored = drawing.replace('<xdr:row>0', '<xdr:col>4</xdr:col><xdr:row>2')
+    .replace('<xdr:from><xdr:row>2','<xdr:from><xdr:col>3</xdr:col><xdr:row>2');
+  const optionZip = makeStoredZip({...parts,'xl/worksheets/sheet1.xml':optionSheet,'xl/drawings/drawing1.xml':anchored});
+  const optionSheets = await context.xlsxTestApi.extractXlsxSheetsV49({
+    arrayBuffer: async () => optionZip.buffer.slice(optionZip.byteOffset,optionZip.byteOffset+optionZip.byteLength)
+  });
+  const picture = context.xlsxTestApi.tableSheetsToQuestionsV49(optionSheets, 'options.xlsx').questions[0];
+  assert.equal(picture.images?.length||0,0);
+  assert.deepEqual(Array.from(picture.options,o=>o.key),['A','B']);
+  assert.match(picture.options[0].text,/^!\[.*data:image\/png/);
+  assert.match(picture.options[1].text,/^说明 .*data:image\/png/);
+  assert.equal(picture.answer[0],'B');
   const broken = makeStoredZip({ ...parts, 'xl/media/question.png': Buffer.from('broken image') });
   const brokenFile = { arrayBuffer: async () => broken.buffer.slice(broken.byteOffset, broken.byteOffset + broken.byteLength) };
   const brokenSheets = await context.xlsxTestApi.extractXlsxSheetsV49(brokenFile);

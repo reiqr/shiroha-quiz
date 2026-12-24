@@ -1,6 +1,7 @@
 package com.yiqiu.shirohaquiz.ai
 
 internal enum class PromptTask(val group: String, val title: String, val template: String) {
+    GRADE("考试阅卷", "AI 阅卷", "按得分点评阅，接受语义等价表述。逐项指出依据和遗漏，给出简明的复习建议。"),
     ASK("学习辅助", "问 AI", "围绕提问解释概念，适当举例，说明容易混淆的地方。"),
     SINGLE("学习辅助", "单题解析", "说明本题考点，按步骤分析解题依据，指出易错点。追问时聚焦新问题。"),
     IMPORT("题库导入", "AI 重构", "按原文顺序清除排版噪声，保留原题措辞、章节、题号、公式和图片标记。"),

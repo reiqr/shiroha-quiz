@@ -360,6 +360,8 @@ object ExcelQuestionTableParser {
             .replace("ｇ", "g")
     }
 
+    internal fun isOptionColumn(raw: String) = optionColumnKey(normalizeHeader(raw)) != null
+
     private fun optionColumnKey(normalizedHeader: String): String? {
         if (normalizedHeader.length > 8) return null
         val direct = Regex("""^(?:选项)?([a-h])(?:选项|项)?$""").find(normalizedHeader)

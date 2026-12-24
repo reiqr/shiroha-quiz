@@ -52,7 +52,9 @@ object QuestionSearchEngine {
             bank.questions.mapIndexedNotNull { index, question ->
                 val fieldTexts = mapOf(
                     QuestionSearchMatchedField.Question to question.question,
-                    QuestionSearchMatchedField.Options to question.options.joinToString(" ") { "${it.key} ${it.text}" },
+                    QuestionSearchMatchedField.Options to question.options.joinToString(" ") {
+                        it.key + " " + com.yiqiu.shirohaquiz.importer.model.OptionPictures.plain(it.text)
+                    },
                     QuestionSearchMatchedField.Answer to buildString {
                         append(question.answer.joinToString(" "))
                         if (question.blankAnswers.isNotEmpty()) {

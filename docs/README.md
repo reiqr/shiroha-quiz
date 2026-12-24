@@ -4,7 +4,7 @@
 
 公开主线为 Web 与原生 Android Compose。下载的版本以 [GitHub Releases](https://github.com/reiqr/shiroha-quiz/releases/latest) 中的附件为准；已合入但尚未发包的变更见 [CHANGELOG](../CHANGELOG.md)。Android 公式引擎的发布与开发状态见 [原生开发进度](./native/原生开发进度.md)。
 
-当前源码对应统一版 v2.8.20-beta（Android v0.9.26-native、Web v0.8.17-alpha）。两端支持分项提示词、模型列表、长题库分段和多题库 JSON 导入。AI 整理题库时，建议按[普通题库 JSON 示例](./标准题库格式示例/标准题库格式示例.md#std-16)输出，减少选项拆分和答案匹配错误。
+当前源码对应统一版 v2.8.22-beta（Android v0.9.28-native、Web v0.8.19-alpha）。两端支持简答题考试、自评、AI 分项阅卷和失分题重做。AI 整理题库时，建议按[普通题库 JSON 示例](./标准题库格式示例/标准题库格式示例.md#std-16)输出，减少选项拆分和答案匹配错误。
 
 ## 目录
 
@@ -17,6 +17,8 @@
 <a name="docs-user"></a>
 
 ## 用户文档
+
+- [图片选项更新与验收](./universal/图片选项更新与验收.md)涵盖导入、编辑、显示、作答、回看与跨端兼容。
 
 - 标准题库格式示例：推荐题库格式模板，含文本、Excel、普通 JSON 示例。  
   [Markdown](./标准题库格式示例/标准题库格式示例.md) / [Word](./标准题库格式示例/标准题库格式示例.docx) / [PDF](./标准题库格式示例/标准题库格式示例.pdf) / [Excel 通用模板](./标准题库格式示例/Shiroha_Quiz_Excel题库导入通用模板.xlsx)

@@ -180,12 +180,14 @@ object TextImportDecoder {
 
     internal fun decodeXlsxWithMarkers(
         bytes: ByteArray,
-        markersBySheetRow: Map<String, Map<Int, List<String>>>
-    ): String? = readZipEntriesResult(bytes).getOrNull()?.let { decodeXlsxFromEntries(it, markersBySheetRow) }
+        markersBySheetRow: Map<String, Map<Int, List<String>>>,
+        markerColumns: Map<String, Int> = emptyMap()
+    ): String? = readZipEntriesResult(bytes).getOrNull()?.let { decodeXlsxFromEntries(it, markersBySheetRow, markerColumns) }
 
     private fun decodeXlsxFromEntries(
         entries: List<RawZipEntry>,
-        markersBySheetRow: Map<String, Map<Int, List<String>>> = emptyMap()
+        markersBySheetRow: Map<String, Map<Int, List<String>>> = emptyMap(),
+        markerColumns: Map<String, Int> = emptyMap()
     ): String? {
         val sharedStrings = entries.firstOrNull { it.name == "xl/sharedStrings.xml" }
             ?.bytes
@@ -203,7 +205,7 @@ object TextImportDecoder {
             .mapNotNull { entry ->
                 extractSpreadsheetRows(
                     entry.bytes.toString(Charsets.UTF_8), sharedStrings,
-                    markersBySheetRow[entry.name].orEmpty()
+                    markersBySheetRow[entry.name].orEmpty(), markerColumns
                 )
                     .takeIf { it.isNotBlank() }
             }
@@ -529,8 +531,10 @@ object TextImportDecoder {
     private fun extractSpreadsheetRows(
         xml: String,
         sharedStrings: List<String>,
-        markersByRow: Map<Int, List<String>> = emptyMap()
+        markersByRow: Map<Int, List<String>> = emptyMap(),
+        markerColumns: Map<String, Int> = emptyMap()
     ): String {
+        var optionColumns = emptySet<Int>()
         var stemColumn: Int? = null
         var headerRowNumber: Int? = null
         var seenRows = 0
@@ -559,12 +563,16 @@ object TextImportDecoder {
                     }?.key
                     if (candidate != null && cells.values.any { it.trim() in setOf("答案", "正确答案", "参考答案", "题型", "类型", "解析") }) {
                         stemColumn = candidate
+                        optionColumns = cells.filterValues { ExcelQuestionTableParser.isOptionColumn(it) }.keys
                         headerRowNumber = rowNumber
                     }
                 }
                 val stem = stemColumn
                 if (stem != null && rowNumber != headerRowNumber && cells[stem]?.isNotBlank() == true && markersByRow[rowNumber]?.isNotEmpty() == true) {
-                    cells[stem] = cells.getValue(stem) + " " + markersByRow.getValue(rowNumber).joinToString(" ")
+                    for (marker in markersByRow.getValue(rowNumber)) {
+                        val target = markerColumns[marker]?.takeIf { it in optionColumns } ?: stem
+                        cells[target] = (cells[target].orEmpty() + " " + marker).trim()
+                    }
                 }
                 if (cells.isEmpty()) {
                     null

@@ -127,7 +127,11 @@ data class StudyQuestionResult(
     val autoScored: Boolean = true,
     val sourceBankId: String? = null,
     val sourceBankName: String? = null,
-    val elapsedMs: Long? = null
+    val elapsedMs: Long? = null,
+    val reviewNote: String = "",
+    val reviewPoints: List<ReviewPoint> = emptyList(),
+    val suggestedScore: Double? = null,
+    val reviewedBy: String = ""
 )
 
 data class PracticeQuestionSource(
@@ -494,6 +498,9 @@ object QuizRepository {
     var examRemainingSeconds by mutableStateOf(0)
         private set
     var examFinished by mutableStateOf(false)
+        private set
+    var examGradingMode by mutableStateOf("self")
+    var finishedRecordId by mutableStateOf<String?>(null)
         private set
     var examAutoSubmitted by mutableStateOf(false)
         private set
@@ -3118,6 +3125,7 @@ object QuizRepository {
     ): Boolean {
         if (sourceItems.isEmpty()) return false
         examQuestions = sourceItems.map { it.question }
+        finishedRecordId = null
         examTypeScores = defaultExamTypeScores() + typeScores.mapValues { it.value.coerceAtLeast(0.0) }
         examIndex = 0
         examDurationSeconds = durationMinutes.coerceAtLeast(1) * 60
@@ -3143,6 +3151,8 @@ object QuizRepository {
     }
 
     fun resetExam() {
+        examGradingMode = "self"
+        finishedRecordId = null
         examQuestions = emptyList()
         examIndex = 0
         examDurationSeconds = 0
@@ -3196,7 +3206,7 @@ object QuizRepository {
 
     fun updateExamTextAnswer(text: String) {
         val question = currentExamQuestion() ?: return
-        val cleanAnswer = text.trim()
+        val cleanAnswer = if (question.type == QuestionType.SHORT) text else text.trim()
         if (cleanAnswer.isBlank()) {
             examAnswers.remove(examKey(question))
         } else {
@@ -3248,19 +3258,22 @@ object QuizRepository {
             val result = evaluateQuestion(question, userAnswer)
             val maxScore = scoreForExamQuestion(question)
             val sourceBank = bankForExamQuestion(question)
+            val subjective = question.type == QuestionType.SHORT
+            val emptyShort = subjective && userAnswer.none { it.isNotBlank() }
             StudyQuestionResult(
                 question = question,
                 userAnswer = result.userAnswer,
                 userBlankAnswers = result.userBlankAnswers,
                 correct = result.correct,
                 answerText = result.answerText,
-                earnedScore = if (result.autoScored) {
+                earnedScore = if (emptyShort) 0.0 else if (result.autoScored) {
                     if (question.type == QuestionType.CLOZE && question.clozeItems.isNotEmpty())
                         maxScore * ClozeSupport.correctCount(question, userAnswer) / question.clozeItems.size
                     else if (result.correct) maxScore else 0.0
                 } else null,
-                maxScore = if (result.autoScored) maxScore else null,
-                autoScored = result.autoScored,
+                maxScore = if (result.autoScored || subjective) maxScore else null,
+                autoScored = result.autoScored || emptyShort,
+                reviewedBy = if (emptyShort) "未答" else "",
                 sourceBankId = sourceBank?.id,
                 elapsedMs = examTime.read(examKey(question)),
                 sourceBankName = sourceBank?.name ?: examQuestionBankNames[examKey(question)]
@@ -3281,12 +3294,13 @@ object QuizRepository {
                 autoSubmitted = autoSubmitted,
                 startedAt = now - usedSeconds * 1000L,
                 earnedScore = summary.earnedScore,
-                totalScore = summary.totalScore,
+                totalScore = detailResults.sumOf { it.maxScore ?: 0.0 },
                 questionResults = detailResults,
                 scopeType = examSessionScopeType,
                 scopeName = examSessionScopeName
             )
         )
+        finishedRecordId = studyRecords.first().id
         rememberAttempts(listOf(studyRecords.first()))
 
         examQuestions.forEach { question ->
@@ -3305,6 +3319,16 @@ object QuizRepository {
             }
         }
         persist()
+    }
+
+    fun saveExamGrade(recordId: String, index: Int, original: StudyQuestionResult, score: Double?,
+                      suggestion: Double?, note: String, by: String, points: List<ReviewPoint> = original.reviewPoints): Boolean {
+        val position = studyRecords.indexOfFirst { it.id == recordId }
+        val record = studyRecords.getOrNull(position) ?: return false
+        if (record.questionResults.getOrNull(index) !== original) return false
+        studyRecords[position] = record.withExamGrade(index, score, suggestion, note, by, points)
+        persist()
+        return true
     }
 
     fun tickExam() {
@@ -3993,7 +4017,7 @@ object QuizRepository {
                 require(value is String && value.isNotBlank() || value is JSONObject) { "Invalid option" }
                 if (value is JSONObject) {
                     validateBackupFields(value, strings = listOf("key", "text", "value", "content", "label"))
-                    require(listOf("text", "value", "content", "label").any { value.optString(it).isNotBlank() }) { "Empty option would be lost" }
+                    require(listOf("text", "value", "content", "label").any { value.optString(it).isNotBlank() } || com.yiqiu.shirohaquiz.importer.model.OptionPictures.fromJson("", value).isNotBlank()) { "Empty option would be lost" }
                 }
             }
             if (options is JSONArray) for (i in 0 until options.length()) option(options.get(i))
@@ -6458,6 +6482,10 @@ object QuizRepository {
             item.put("earnedScore", result.earnedScore)
             item.put("maxScore", result.maxScore)
             item.put("autoScored", result.autoScored)
+            if (result.reviewNote.isNotEmpty()) item.put("reviewNote", result.reviewNote)
+            if (result.reviewPoints.isNotEmpty()) item.put("reviewPoints", result.reviewPoints.toReviewJson())
+            if (result.reviewedBy.isNotEmpty()) item.put("reviewedBy", result.reviewedBy)
+            result.suggestedScore?.let { item.put("suggestedScore", it) }
             item.put("elapsedMs", result.elapsedMs)
             item.put("sourceBankId", result.sourceBankId)
             item.put("sourceBankName", result.sourceBankName)
@@ -6666,6 +6694,10 @@ object QuizRepository {
                         earnedScore = if (item.has("earnedScore") && !item.isNull("earnedScore")) item.optDouble("earnedScore") else null,
                         maxScore = if (item.has("maxScore") && !item.isNull("maxScore")) item.optDouble("maxScore") else null,
                         autoScored = item.optBoolean("autoScored", true),
+                        reviewNote = item.optString("reviewNote"),
+                        reviewPoints = item.optJSONArray("reviewPoints").readReviewPoints(),
+                        reviewedBy = item.optString("reviewedBy"),
+                        suggestedScore = item.optDouble("suggestedScore").takeIf { it.isFinite() },
                         elapsedMs = item.optLong("elapsedMs").takeIf { it > 0 },
                         sourceBankId = item.optString("sourceBankId").ifBlank { null },
                         sourceBankName = item.optString("sourceBankName").ifBlank { null }
@@ -6739,7 +6771,7 @@ object QuizRepository {
                                 optionJson.optString("content"),
                                 optionJson.optString("label")
                             ).firstOrNull { it.isNotBlank() }.orEmpty()
-                            add(Option(key = key, text = text))
+                            add(Option(key = key, text = com.yiqiu.shirohaquiz.importer.model.OptionPictures.fromJson(text, optionJson)))
                         } else {
                             val text = optionsArray.optString(k).trim()
                             if (text.isNotBlank()) add(Option(key = optionKeyForIndex(k), text = text))
@@ -6752,12 +6784,12 @@ object QuizRepository {
                         val key = keys.next().toString()
                         val value = optionsObject.opt(key)
                         val text = when (value) {
-                            is JSONObject -> listOf(
+                            is JSONObject -> com.yiqiu.shirohaquiz.importer.model.OptionPictures.fromJson(listOf(
                                 value.optString("text"),
                                 value.optString("value"),
                                 value.optString("content"),
                                 value.optString("label")
-                            ).firstOrNull { it.isNotBlank() }.orEmpty()
+                            ).firstOrNull { it.isNotBlank() }.orEmpty(), value)
                             else -> value?.toString().orEmpty()
                         }.trim()
                         if (key.isNotBlank() && text.isNotBlank()) add(Option(key = key, text = text))
@@ -6834,6 +6866,7 @@ object QuizRepository {
                 question = normalizeJsonMultilineText(questionJson.optString("question")),
                 options = options,
                 answer = if (questionType == QuestionType.CLOZE) clozeItems.map { it.answer } else answers,
+                rubric = com.yiqiu.shirohaquiz.ai.readScoreRules(questionJson.optJSONArray("rubric")),
                 clozeItems = clozeItems,
                 blankAnswers = parseNestedStringArray(questionJson.optJSONArray("blankAnswers")),
                 inkStrokes = cleanInk,
@@ -7023,6 +7056,7 @@ object QuizRepository {
             }
             questionJson.put("inkStrokes", ink)
         }
+        if (question.rubric.isNotEmpty()) questionJson.put("rubric", com.yiqiu.shirohaquiz.ai.scoreRulesJson(question.rubric))
         if (question.clozeItems.isNotEmpty()) {
             questionJson.put("clozeItems", JSONArray().also { array ->
                 question.clozeItems.forEach { item ->

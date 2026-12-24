@@ -22,6 +22,72 @@ import java.util.zip.ZipOutputStream
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class XlsxImageRowBindingTest {
+    @Test fun docxPictureStaysWithChoice() {
+        val xml = """<w:document><w:body>
+            <w:p><w:r><w:t>1. 选择正确的图形</w:t></w:r></w:p>
+            <w:p><w:r><w:t>A. </w:t><w:drawing><a:blip r:embed="i1"/></w:drawing></w:r></w:p>
+            <w:p><w:r><w:t>B. 乙</w:t><w:drawing><a:blip r:embed="i2"/></w:drawing></w:r></w:p>
+            <w:p><w:r><w:t>答案：B</w:t></w:r></w:p></w:body></w:document>"""
+        val rels = """<Relationships><Relationship Id="i1" Target="media/a.png"/><Relationship Id="i2" Target="media/b.png"/></Relationships>"""
+        val png = ByteArrayOutputStream().also { Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val bytes = ByteArrayOutputStream().also { out ->
+            ZipOutputStream(out).use { zip ->
+                mapOf("word/document.xml" to xml.toByteArray(), "word/_rels/document.xml.rels" to rels.toByteArray(),
+                    "word/media/a.png" to png, "word/media/b.png" to png).forEach { (path, body) ->
+                    zip.putNextEntry(ZipEntry(path)); zip.write(body); zip.closeEntry()
+                }
+            }
+        }.toByteArray()
+        val decoded = QuestionImportAssetExtractor.decodeDetailed(RuntimeEnvironment.getApplication(), bytes, "fixture.docx")
+        val content = (decoded as QuestionImportAssetExtractor.DecodeResult.Success).content
+        try {
+            val parsed = QuizImportParser.parseStandardText(content.text)
+            val q = QuestionImageBinder.attach(parsed, content.images).questions.single()
+            assertTrue(content.text, q.images.isEmpty() && q.options.size == 2)
+            assertTrue(q.options.all { it.text.contains("data:image/png;base64,") })
+            assertTrue(q.options[1].text.contains("乙"))
+            assertEquals(listOf("B"),q.answer)
+        } finally {
+            content.images.forEach { File(it.image.localPath).delete() }
+        }
+    }
+
+    @Test fun optionAnchorFollowsColumnAcrossBlankCells() {
+        val xml = """
+            <worksheet><sheetData>
+            <row r="1"><c r="A1" t="inlineStr"><is><t>题干</t></is></c><c r="C1" t="inlineStr"><is><t>选项A</t></is></c><c r="D1" t="inlineStr"><is><t>选项B</t></is></c><c r="E1" t="inlineStr"><is><t>答案</t></is></c></row>
+            <row r="3"><c r="A3" t="inlineStr"><is><t>选出图形</t></is></c><c r="D3" t="inlineStr"><is><t>蓝色</t></is></c><c r="E3" t="inlineStr"><is><t>B</t></is></c></row>
+            </sheetData></worksheet>
+        """.trimIndent()
+        val sheet = "xl/worksheets/sheet1.xml"
+        val bytes = ByteArrayOutputStream().also { out ->
+            ZipOutputStream(out).use { zip ->
+                zip.putNextEntry(ZipEntry(sheet))
+                zip.write(xml.toByteArray())
+                zip.closeEntry()
+            }
+        }.toByteArray()
+        val a = QuestionImageMarker.canonical("img_0001")
+        val b = QuestionImageMarker.canonical("img_0002")
+        val text = TextImportDecoder.decodeXlsxWithMarkers(bytes, mapOf(sheet to mapOf(3 to listOf(b, a))), mapOf(a to 2, b to 3))!!
+        val q = ExcelQuestionTableParser.parse(text).single()
+        assertEquals(listOf("A", "B"), q.options.map { it.key })
+        assertTrue(q.options[0].text.contains(a) && q.options[1].text.contains(b))
+        val dir = RuntimeEnvironment.getApplication().cacheDir
+        val images = listOf(a,b).mapIndexed { index, marker ->
+            val file = File.createTempFile("fixture", ".png", dir)
+            file.writeBytes(byteArrayOf((index+1).toByte()))
+            QuestionImportAssetExtractor.ExtractedImportImage(marker, com.yiqiu.shirohaquiz.importer.model.QuestionImage(localPath = file.path))
+        }
+        try {
+            val bound = QuestionImageBinder.attach(ImportResult(listOf(q), "standard", emptyList(), ImportDiagnostics()), images).questions.single()
+            assertTrue(bound.images.isEmpty())
+            assertTrue(bound.options[0].text.contains("base64,AQ=="))
+            assertTrue(bound.options[1].text.contains("蓝色") && bound.options[1].text.contains("base64,Ag=="))
+            assertEquals(listOf("B"), bound.answer)
+        } finally { images.forEach { File(it.image.localPath).delete() } }
+    }
+
     @Test
     fun imageMarkerFollowsOriginalSheetRowAcrossBlankRows() {
         val xml = """

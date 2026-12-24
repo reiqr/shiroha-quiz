@@ -433,6 +433,26 @@ fun QuizOptionCard(
         else -> "未选中"
     }
 
+    if (com.yiqiu.shirohaquiz.importer.model.OptionPictures.has(text)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().clip(shape).semantics { stateDescription = accessibilityState }
+                .clickable(enabled = true, onClick = onClick),
+            shape = shape, color = containerColor,
+            border = BorderStroke(ShirohaDimens.Hairline, borderColor)
+        ) {
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                OptionPicturesBlock(text, label, header = {
+                    Text(label, Modifier.weight(1f), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    if (isCorrect || isWrong || selected) Text(
+                        when { isCorrect && selected -> "已选 · 正确"; isCorrect -> "正确"; isWrong -> "错误"; else -> "已选" },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isWrong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    )
+                })
+            }
+        }
+        return
+    }
     if (compact) {
         val compactContentColor = when {
             isCorrect -> ShirohaColors.StateSuccess

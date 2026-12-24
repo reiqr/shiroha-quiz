@@ -389,11 +389,7 @@ private fun QuestionPreviewBlock(
     )
     if (question.options.isNotEmpty()) {
         Spacer(Modifier.height(6.dp))
-        MathText(
-            text = question.options.joinToString("  ") { "${it.key}. ${it.text}" },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        com.yiqiu.shirohaquiz.ui.components.OptionPreviewList(question.options)
     }
     if (editable) {
         Spacer(Modifier.height(6.dp))
@@ -422,7 +418,7 @@ private fun QuestionEditDialog(
     onSave: (Question) -> Unit
 ) {
     var stem by remember(question.id) { mutableStateOf(question.question) }
-    var optionsText by remember(question.id) { mutableStateOf(formatOptions(question.options)) }
+    var editedOptions by remember(question.id) { mutableStateOf(question.options) }
     var answerText by remember(question.id) {
         mutableStateOf(question.answer.joinToString(if (question.type == QuestionType.SHORT) "\n\n" else " "))
     }
@@ -451,13 +447,22 @@ private fun QuestionEditDialog(
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 3
                 )
-                OutlinedTextField(
-                    value = optionsText,
-                    onValueChange = { optionsText = it },
-                    label = { Text("选项，每行一个，例如 A. 选项内容") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 3
-                )
+                if (question.type in listOf(QuestionType.SINGLE, QuestionType.MULTIPLE, QuestionType.JUDGE)) {
+                    editedOptions.forEachIndexed { i, opt ->
+                        com.yiqiu.shirohaquiz.ui.components.OptionEditor(value = opt.text, label = { Text("选项 " + opt.key) },
+                            modifier = Modifier.fillMaxWidth(),
+                            onValueChange = { text -> editedOptions = editedOptions.mapIndexed { j, old -> if (j == i) old.copy(text = text) else old } })
+                    }
+                    Row {
+                        androidx.compose.material3.TextButton(enabled = editedOptions.size < 8, onClick = {
+                            val key = ('A'..'H').first { ch -> editedOptions.none { it.key == ch.toString() } }
+                            editedOptions = editedOptions + Option(key.toString(), "")
+                        }) { Text("添加选项") }
+                        androidx.compose.material3.TextButton(enabled = editedOptions.isNotEmpty(), onClick = {
+                            editedOptions = editedOptions.dropLast(1)
+                        }) { Text("移除末项") }
+                    }
+                }
                 val isStructuredBlank = question.type == QuestionType.BLANK && blankAnswerDrafts.isNotEmpty()
                 val detectedBlankCount = MultiBlankSupport.countExplicitBlanks(stem)
                 if (isStructuredBlank) {
@@ -501,7 +506,7 @@ private fun QuestionEditDialog(
                 AiAnalysisFillPanel(
                     question = question.copy(
                         question = normalizeBankEditorMultilineText(stem),
-                        options = parseOptions(optionsText),
+                        options = editedOptions.filter { it.text.isNotBlank() },
                         answer = if (question.type == QuestionType.BLANK && blankAnswerDrafts.isNotEmpty()) {
                             MultiBlankSupport.compatibilityAnswer(blankAnswerDrafts)
                         } else {
@@ -521,7 +526,7 @@ private fun QuestionEditDialog(
                     onSave(
                         question.copy(
                             question = normalizeBankEditorMultilineText(stem),
-                            options = parseOptions(optionsText),
+                            options = editedOptions.filter { it.text.isNotBlank() },
                             answer = if (question.type == QuestionType.BLANK && blankAnswerDrafts.isNotEmpty()) {
                                 MultiBlankSupport.compatibilityAnswer(blankAnswerDrafts)
                             } else {
@@ -538,26 +543,6 @@ private fun QuestionEditDialog(
             TextButton(onClick = onDismiss) { Text("取消") }
         }
     )
-}
-
-private fun formatOptions(options: List<Option>): String {
-    return options.joinToString("\n") { "${it.key}. ${it.text}" }
-}
-
-private fun parseOptions(raw: String): List<Option> {
-    return raw.lines().mapNotNull { line ->
-        val trimmed = line.trim()
-        if (trimmed.isBlank()) return@mapNotNull null
-        val match = Regex("^([A-Ha-h])\\s*[.．、:：]?\\s*(.+)$").find(trimmed)
-        if (match != null) {
-            Option(
-                key = match.groupValues[1].uppercase(),
-                text = match.groupValues[2].trim()
-            )
-        } else {
-            null
-        }
-    }
 }
 
 private fun parseAnswer(raw: String, type: QuestionType): List<String> {

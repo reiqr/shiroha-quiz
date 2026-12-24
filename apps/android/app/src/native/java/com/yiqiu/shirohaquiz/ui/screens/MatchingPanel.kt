@@ -44,7 +44,9 @@ internal fun MatchingPanel(
         TextButton(onClick = { expanded = !expanded }) {
             Text("共用备选答案 · 已答 $done/${indexes.size} · " + if (expanded) "收起" else "展开")
         }
-        if (expanded) choices.forEach { MathText("${it.label}. ${it.text}", style = style) }
+        if (expanded) choices.forEach {
+            com.yiqiu.shirohaquiz.ui.components.OptionRichText("${it.label}. ${it.text}", style, LocalContentColor.current)
+        }
         indexes.forEach { i ->
             val q = questions[i]
             val selected = answer(i)

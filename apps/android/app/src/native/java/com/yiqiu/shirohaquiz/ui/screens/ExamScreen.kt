@@ -207,7 +207,8 @@ fun ExamScreen(
             Box(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = "考试模式",
-                    style = MaterialTheme.typography.displaySmall,
+                    style = if (isActiveExamRunning && examStatusExpanded) MaterialTheme.typography.headlineSmall
+                        else MaterialTheme.typography.displaySmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.align(Alignment.CenterStart)
                 )
@@ -236,7 +237,7 @@ fun ExamScreen(
         if (examScopeQuestions.isEmpty() || availableExamCount == 0) {
             EmptyStateIllustration(
                 title = "还没有可用于考试的题目",
-                message = "当前考试支持单选、多选、判断、完形填空和填空题。",
+                message = "当前考试支持单选、多选、判断、完形填空、填空和简答题。",
                 action = { Spacer(Modifier.height(14.dp)) }
             )
             GlassCard {
@@ -251,6 +252,7 @@ fun ExamScreen(
         }
 
         if (QuizRepository.examQuestions.isEmpty() && !QuizRepository.examFinished) {
+            if ((typeAvailableCounts[QuestionType.SHORT] ?: 0) > 0) ExamGradingOptions()
             ExamSetupPanel(
                 bankName = examScopeLabel,
                 totalQuestions = examScopeQuestions.size,
@@ -345,7 +347,7 @@ fun ExamScreen(
 
         FinishedExamPanel(
             examSummary = examSummary,
-            recordId = QuizRepository.studyRecords.firstOrNull { it.source == "考试" }?.id,
+            recordId = QuizRepository.finishedRecordId,
             onRestart = { QuizRepository.resetExam() },
             onOpenRecord = onOpenRecord,
             onBackHome = {
@@ -902,7 +904,7 @@ private fun ActiveExamPanel(
             QuestionType.MULTIPLE,
             QuestionType.JUDGE -> {
                 val currentAnswer = QuizRepository.examAnswers[QuizRepository.examKey(examQuestion)].orEmpty()
-                if (!examQuestion.isMatching) displayOptions.forEach { option ->
+                if (!examQuestion.isMatching) com.yiqiu.shirohaquiz.ui.components.ChoiceLayout(displayOptions, { it.text }) { option ->
                     Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "option:${option.originalKey}")) {
                     QuizOptionCard(
                         label = option.displayKey,
@@ -963,7 +965,12 @@ private fun ActiveExamPanel(
             }
 
             QuestionType.SHORT -> {
-                NoticeCard("这道题属于简答题。当前考试模式暂不自动判分。")
+                OutlinedTextField(
+                    value = QuizRepository.examAnswers[QuizRepository.examKey(examQuestion)]?.firstOrNull().orEmpty(),
+                    onValueChange = QuizRepository::updateExamTextAnswer,
+                    modifier = Modifier.fillMaxWidth(), label = { Text("你的作答") },
+                    placeholder = { Text("分点作答，交卷后查看评分") }, minLines = 4, maxLines = 10
+                )
             }
         }
 
@@ -1301,32 +1308,45 @@ private fun FinishedExamPanel(
     onBackHome: () -> Unit
 ) {
     GlassCard {
+        val record = QuizRepository.findStudyRecord(recordId)
+        val pending = record?.questionResults?.count { it.maxScore != null && it.earnedScore == null } ?: 0
         Text("考试结果", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(12.dp))
         if (examSummary.autoSubmitted) {
             NoticeCard("本场考试因为倒计时结束而自动交卷。", warning = false)
             Spacer(Modifier.height(12.dp))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MetricGlassCard("总题数", examSummary.total.toString(), "", Modifier.weight(1f))
-            MetricGlassCard("答题数", examSummary.answered.toString(), "", Modifier.weight(1f))
+        val correct = record?.correct ?: examSummary.correct
+        val full = record?.totalScore ?: examSummary.totalScore
+        val earned = record?.earnedScore ?: examSummary.earnedScore
+        val marked = record?.questionResults?.filter { it.earnedScore != null }?.sumOf { it.maxScore ?: 0.0 } ?: full
+        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = 0.075f)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (pending > 0) "已评得分" else "考试得分", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    val rate = when {
+                        pending > 0 -> "待评 $pending 题"
+                        full > 0 -> "得分率 ${(earned * 100 / full).trimScoreText()}%"
+                        else -> "正确率 ${correct * 100 / examSummary.total.coerceAtLeast(1)}%"
+                    }
+                    Text(rate,
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+                Text(if (pending > 0 && marked == 0.0) "待评分" else "${earned.trimScoreText()} / ${marked.trimScoreText()}",
+                    color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                if (pending > 0) Text("全卷 ${full.trimScoreText()} 分 · 待评部分暂不计分", style = MaterialTheme.typography.bodySmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val stats = listOfNotNull("共 ${examSummary.total} 题", "已答 ${examSummary.answered} 题",
+                        if (pending == examSummary.total) null else "全对 $correct 题")
+                    stats.forEach {
+                        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MetricGlassCard("正确数", examSummary.correct.toString(), "", Modifier.weight(1f))
-            MetricGlassCard("正确率", "${examAccuracy(examSummary)}%", "", Modifier.weight(1f))
-        }
-        if (examSummary.totalScore > 0.0) {
-            Spacer(Modifier.height(12.dp))
-            MetricGlassCard(
-                label = "得分",
-                value = "${examSummary.earnedScore.trimScoreText()} / ${examSummary.totalScore.trimScoreText()}",
-                desc = "按题型分值设置计算",
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+        if (record != null) ExamReviewPanel(record, start = true)
         Spacer(Modifier.height(18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             ActionPillButton(Icons.Rounded.RestartAlt, "再来一场", primary = true, onClick = onRestart)
             ActionPillButton(
                 Icons.AutoMirrored.Rounded.ListAlt,
@@ -1471,7 +1491,8 @@ private val examTypeOrder = listOf(
     QuestionType.MULTIPLE,
     QuestionType.JUDGE,
     QuestionType.CLOZE,
-    QuestionType.BLANK
+    QuestionType.BLANK,
+    QuestionType.SHORT
 )
 
 private fun defaultTypeCountTextMap(): Map<QuestionType, String> = examTypeOrder.associateWith { "0" }
@@ -1499,10 +1520,6 @@ private fun formatExamSeconds(totalSeconds: Int): String {
     return "%02d:%02d".format(minutes, seconds)
 }
 
-private fun examAccuracy(summary: ExamSummary): Int {
-    if (summary.total == 0) return 0
-    return summary.correct * 100 / summary.total
-}
 
 private fun typeLabel(type: QuestionType): String = when (type) {
     QuestionType.SINGLE -> "单选题"

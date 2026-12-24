@@ -379,12 +379,17 @@ C. 判断题
             <label>考试名称<input id="exam-name" value="模拟考试" /></label>
             <label>题量<input id="exam-count" type="number" value="50" min="1" /></label>
             <label>限时/分钟<input id="exam-minutes" type="number" value="60" min="0" /></label>
-            <label>及格线<input id="exam-pass-score" type="number" value="60" min="0" step="0.5" /></label>
+            <div class="pass-setting"><label for="exam-pass-score">及格线</label><div>
+              <input id="exam-pass-score" type="number" value="60" min="0" step="any" />
+              <select id="exam-pass-unit" aria-label="及格线单位"><option value="percent">%</option><option value="points">分</option></select>
+            </div></div>
             <label>单选分值<input id="score-single" type="number" value="1" min="0" step="0.5" /></label>
             <label>多选分值<input id="score-multiple" type="number" value="2" min="0" step="0.5" /></label>
             <label>判断分值<input id="score-judge" type="number" value="1" min="0" step="0.5" /></label>
             <label>填空分值<input id="score-blank" type="number" value="1" min="0" step="0.5" /></label>
             <label>简答分值<input id="score-short" type="number" value="5" min="0" step="0.5" /></label>
+            <label>简答题评分<select id="exam-grading"><option value="self">对照答案自评</option><option value="assist">AI 建议，自己确认</option><option value="auto">AI 自动评分</option></select></label>
+            <p class="muted" id="exam-grade-hint" hidden>交卷后会将简答题、参考和作答发送至当前模型，可能产生费用。缺少评分依据时需自行确认。</p>
             <label>题型范围<select id="exam-type"><option value="all">全部题型</option><option value="single">只考单选</option><option value="multiple">只考多选</option><option value="judge">只考判断</option><option value="blank">只考填空</option><option value="short">只考简答</option></select></label>
             <label>抽题方式<select id="exam-order"><option value="random">随机抽题</option><option value="sequence">顺序抽题</option></select></label>
             <div class="settings-action-cell web-settings-action-cell">

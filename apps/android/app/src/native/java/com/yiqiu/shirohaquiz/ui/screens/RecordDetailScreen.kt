@@ -183,6 +183,7 @@ private fun RecordSummaryCard(
     jump: (Int) -> Unit
 ) {
     val graded = record.questionResults.filter { it.hasAnswer() && it.autoScored }
+    val pending = record.questionResults.count { it.maxScore != null && it.earnedScore == null }
     val correct = graded.count { it.correct }
     val wrong = graded.size - correct
     val accuracy = if (graded.isEmpty()) "—" else "%.1f%%".format(correct * 100.0 / graded.size)
@@ -233,11 +234,12 @@ private fun RecordSummaryCard(
         if (record.totalScore != null && record.earnedScore != null) {
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "得分：${record.earnedScore.trimScore()} / ${record.totalScore.trimScore()} 分",
+                text = (if (pending > 0) "已评得分：" else "得分：") + "${record.earnedScore.trimScore()} / ${record.totalScore.trimScore()} 分",
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold
             )
         }
+        ExamReviewPanel(record)
     }
 }
 
@@ -252,7 +254,7 @@ private fun QuestionResultCard(
         StudyCardHeader(bank, question.id) {
             StatusChip("第 $index 题", selected = true)
             StatusChip(typeLabelForRecord(question.type))
-            StatusChip(when { !result.hasAnswer() -> "未答"; !result.autoScored -> "未判分"; result.correct -> "正确"; else -> "错误" }, selected = result.correct)
+            StatusChip(when { !result.hasAnswer() -> "未答"; !result.autoScored -> "待评"; result.correct -> "正确"; (result.earnedScore ?: 0.0) > 0 -> "部分得分"; else -> "错误" }, selected = result.correct)
         }
         result.sourceBankName?.takeIf { it.isNotBlank() }?.let { sourceBankName ->
             Spacer(Modifier.height(8.dp))
@@ -275,7 +277,7 @@ private fun QuestionResultCard(
         if (question.options.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             question.options.forEach { option ->
-                MathText(
+                com.yiqiu.shirohaquiz.ui.components.OptionRichText(
                     text = "${option.key}. ${option.text}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium
@@ -284,7 +286,12 @@ private fun QuestionResultCard(
             }
         }
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!result.autoScored) {
+            Text(if (result.suggestedScore != null) "AI 建议 ${result.suggestedScore.trimScore()} 分，待确认" else "尚未评分",
+                color = MaterialTheme.colorScheme.primary)
+        } else if (!result.correct && (result.earnedScore ?: 0.0) > 0) {
+            Text("本题部分得分", color = MaterialTheme.colorScheme.primary)
+        } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.material3.Icon(
                 imageVector = if (result.correct) Icons.Rounded.CheckCircle else Icons.Rounded.Close,
                 contentDescription = null,

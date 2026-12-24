@@ -50,8 +50,9 @@ class ImportFlowLayoutTest {
     private val recomposer = Recomposer(dispatcher + clock)
     private val job = CoroutineScope(dispatcher + clock).launch { recomposer.runRecomposeAndApplyChanges() }
     private val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
-    private val width get() = activity.resources.configuration.screenWidthDp * 2
+    private var width = activity.resources.configuration.screenWidthDp * 2
     private var height = activity.resources.configuration.screenHeightDp * 2
+    private var reviewDialogInset = 0
     private val longModel = "study-" + "long-model-".repeat(6) + "v3"
     @Volatile private var mode = "success"
     @Volatile private var requests = 0
@@ -98,7 +99,10 @@ class ImportFlowLayoutTest {
                         val messages = JSONObject(reader.readUtf8(length)).getJSONArray("messages")
                         val system = messages.getJSONObject(0).getString("content")
                         val task = JSONObject(messages.getJSONObject(1).getString("content"))
-                        val answer = if (task.has("questions")) reply(task, current) else {
+                        val answer = if (task.has("rubric")) {
+                            check(task.getString("answer") == "记录数值")
+                            JSONObject("""{"criteria":[{"index":0,"score":3,"reason":"已说明记录步骤","evidence":"记录数值"},{"index":1,"score":0,"reason":"遗漏单位","evidence":""}],"needsReview":false,"feedback":"补充单位。"}""")
+                        } else if (task.has("questions")) reply(task, current) else {
                             check("按原卷章节归类" in system && "批量解释" !in system)
                             val questions = org.json.JSONArray()
                             task.getString("sourceText").lines().filter { it.matches(Regex("""\d+\. .*""")) }.forEach {
@@ -170,9 +174,10 @@ class ImportFlowLayoutTest {
             clock.sendFrame(SystemClock.uptimeMillis() * 1_000_000)
             dispatcher.scheduler.runCurrent()
             for (v in listOfNotNull(view, dialog())) {
-                v.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(height, if (v === view) View.MeasureSpec.EXACTLY else View.MeasureSpec.AT_MOST))
-                v.layout(0, 0, width, v.measuredHeight)
+                val inset = if (v === view) 0 else reviewDialogInset
+                v.measure(View.MeasureSpec.makeMeasureSpec(width - 2 * inset, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height - 2 * inset, if (v === view) View.MeasureSpec.EXACTLY else View.MeasureSpec.AT_MOST))
+                v.layout(0, 0, v.measuredWidth, v.measuredHeight)
                 root(v)?.measureAndLayoutForTest()
             }
         }
@@ -271,10 +276,141 @@ class ImportFlowLayoutTest {
         click("单题解析")
         click("恢复默认")
         click("保存修改")
-        check(Quiz.aiInstructions.size == 4 && PromptTask.SINGLE !in Quiz.aiInstructions)
+        check(Quiz.aiInstructions.keys == PromptTask.entries.toSet() - PromptTask.SINGLE)
         click("全部恢复默认")
         click("恢复默认")
         check(Quiz.aiInstructions.isEmpty() && Quiz.isAiConfigured())
+    }
+
+    @Test @Config(qualifiers = "zh-rCN-w360dp-h740dp-normal-port-xhdpi")
+    fun examReviewOnOriginalPhone() = exerciseReview(360, 740, 1f)
+
+    @Test @Config(qualifiers = "zh-rCN-w360dp-h800dp-normal-port-xxxhdpi")
+    fun examReviewOnNarrowScreen() = exerciseReview(360, 800, 1.15f, density = 4f)
+
+    @Test @Config(qualifiers = "zh-rCN-w410dp-h910dp-normal-port-500dpi")
+    fun examReviewOnSecondPhone() = exerciseReview(410, 910, 1f, density = 3.125f, windowWidth = 1280, windowHeight = 2844)
+
+    @Test @Config(qualifiers = "zh-rCN-w390dp-h845dp-normal-port-xhdpi")
+    fun examReviewOnTallPhone() = exerciseReview(390, 845, 1f, dark = true)
+
+    @Test @Config(qualifiers = "zh-rCN-w360dp-h640dp-normal-port-xhdpi")
+    fun examReviewOnShortPhone() = exerciseReview(360, 640, 1.3f)
+
+    private fun exerciseReview(w: Int, h: Int, font: Float, dark: Boolean = false, density: Float = 2f,
+                               windowWidth: Int = (w * density).toInt(), windowHeight: Int = (h * density).toInt()) {
+        width = windowWidth
+        height = windowHeight
+        val bank = requireNotNull(Quiz.parseImportJsonBank("""{"name":"读数","questions":[{"type":"short","question":"如何记录测量结果？","score":5,"answer":["记录数值和单位"],"rubric":[{"description":"记录数值","points":3},{"description":"单位","points":2}]}]}"""))
+        Quiz.importSelectedBanks(activity, listOf(bank))
+        Quiz.examGradingMode = "assist"
+        check(Quiz.startExam(1, 30))
+        view.setContent {
+            ShirohaQuizTheme(darkTheme = dark) {
+                CompositionLocalProvider(LocalDensity provides Density(density, font)) {
+                    ShirohaAppShell()
+                }
+            }
+        }
+        frames(20)
+        click("模拟考试")
+        waitFor("切换练习")
+        input("记录数值")
+        Quiz.submitExam()
+        waitFor("查看与自评")
+        click("查看与自评")
+        waitFor("第 1 题")
+        repeat(60) {
+            if (Quiz.studyRecords.first().questionResults.single().suggestedScore == null) {
+                frames(2)
+                Thread.sleep(16)
+            }
+        }
+        val draft = Quiz.studyRecords.first().questionResults.single()
+        check(draft.suggestedScore == 3.0 && draft.earnedScore == null) { all().flatMap { it.labels() }.toString() }
+        check(draft.reviewPoints.map { it.score } == listOf(3.0, 0.0))
+        shot("exam-review-${w}x$h", "考试模式")
+        reviewDialogInset = (24 * density).toInt()
+        click("第 1 题")
+        waitFor("扣分原因")
+        System.getenv("SHIROHA_UI_DIR")?.let { directory ->
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            view.draw(canvas)
+            canvas.drawColor(0x66000000)
+            val overlay = requireNotNull(dialog())
+            canvas.translate((width - overlay.width) / 2f, (height - overlay.height) / 2f)
+            overlay.draw(canvas)
+            File(directory, "exam-points-${w}x$h.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+        }
+        input("4")
+        click("确认评分")
+        check(Quiz.studyRecords.first().earnedScore == 4.0 && requests == 1)
+        check(Quiz.studyRecords.first().questionResults.single().reviewPoints == draft.reviewPoints)
+        waitFor("得分率 80%")
+        shot("exam-final-${w}x$h", "考试模式")
+        shot("exam-actions-${w}x$h", "查看详情")
+    }
+
+    @Test @Config(qualifiers = "zh-rCN-w360dp-h800dp-normal-port-xxxhdpi")
+    fun imageChoicesSelectAndZoom() = imageExam(360,800,4f,false)
+    @Test @Config(qualifiers = "zh-rCN-w410dp-h910dp-normal-port-500dpi")
+    fun imageChoicesDark() = imageExam(410,910,3.125f,true)
+
+    private fun imageExam(w: Int, h: Int, density: Float, dark: Boolean) {
+        width = if (w == 410) 1280 else (w*density).toInt()
+        height = if (w == 410) 2844 else (h*density).toInt()
+        val options = org.json.JSONArray()
+        val colors = listOf(0xff2563eb, 0xff159477, 0xffe18b30, 0xffc65d85)
+        for ((i,key) in "ABCD".withIndex()) {
+            val bmp = Bitmap.createBitmap(280, 180, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            canvas.drawColor(android.graphics.Color.WHITE)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = colors[i].toInt() }
+            when (i) {
+                0 -> canvas.drawCircle(140f,90f,60f,paint)
+                1 -> canvas.drawRect(80f,30f,200f,150f,paint)
+                2 -> canvas.drawPath(android.graphics.Path().apply { moveTo(140f,20f); lineTo(220f,152f); lineTo(60f,152f); close() },paint)
+                else -> canvas.drawOval(45f,42f,235f,138f,paint)
+            }
+            val bytes = java.io.ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.PNG,100,bytes)
+            val url = com.yiqiu.shirohaquiz.importer.model.OptionPictures.encode(bytes.toByteArray(),"image/png")
+            options.put(JSONObject().put("key",key.toString()).put("images",org.json.JSONArray().put(JSONObject().put("dataUrl",url))))
+            bmp.recycle()
+        }
+        val raw = """{"name":"几何基础","questions":[{"type":"single","question":"下列图形中，哪一个是正方形？","options":$options,"answer":["B"]}]}"""
+        val bank = requireNotNull(Quiz.parseImportJsonBank(raw))
+        check(bank.questions.single().options.all { it.text.startsWith("![选项图]") })
+        Quiz.importSelectedBanks(activity, listOf(bank))
+        val backup = Quiz.exportBanksBackupJson(setOf(checkNotNull(Quiz.activeBank()).id))
+        val restored = checkNotNull(Quiz.parseImportJsonBank(backup)).questions.single()
+        check(restored.options == bank.questions.single().options)
+        check(restored.answer == bank.questions.single().answer)
+        if (w == 360) System.getenv("SHIROHA_UI_DIR")?.let {
+            File(it, "choice-android-backup.json").writeText(backup)
+        }
+        check(Quiz.startExam(1, 30))
+        view.setContent {
+            ShirohaQuizTheme(darkTheme = dark) {
+                CompositionLocalProvider(LocalDensity provides Density(density,1f)) { ShirohaAppShell() }
+            }
+        }
+        frames(20)
+        click("模拟考试")
+        waitFor("放大选项B")
+        shot("choice-$w", "考试模式")
+        click("放大选项B")
+        click("关闭")
+        check(Quiz.examAnswers.isEmpty())
+        click("B")
+        check(Quiz.examAnswers.values.single() == listOf("B"))
+        if (w == 360) click("收起")
+        shot("choice-selected-$w", "考试模式")
+        check(checkNotNull(find("立即交卷")).boundsInRoot.height > 0)
+        Quiz.submitExam()
+        check(Quiz.studyRecords.first().correct == 1)
     }
 
     @Test fun regularImportAndPractice() {

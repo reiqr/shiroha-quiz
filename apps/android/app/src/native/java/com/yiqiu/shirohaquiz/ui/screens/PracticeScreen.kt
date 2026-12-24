@@ -1341,7 +1341,7 @@ fun PracticeScreen(
                 QuestionType.SINGLE,
                 QuestionType.MULTIPLE,
                 QuestionType.JUDGE -> {
-                    if (!question.isMatching) displayOptions.forEach { option ->
+                    if (!question.isMatching) com.yiqiu.shirohaquiz.ui.components.ChoiceLayout(displayOptions, { it.text }) { option ->
                         Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "option:${option.originalKey}")) {
                         QuizOptionCard(
                             label = option.displayKey,
@@ -1942,7 +1942,7 @@ fun PracticeQuickEditScreen(
                 )
                 Spacer(Modifier.height(8.dp))
                 optionDrafts.forEachIndexed { index, option ->
-                    OutlinedTextField(
+                    com.yiqiu.shirohaquiz.ui.components.OptionEditor(
                         value = option.text,
                         onValueChange = { value ->
                             optionDrafts = optionDrafts.toMutableList().also { drafts ->

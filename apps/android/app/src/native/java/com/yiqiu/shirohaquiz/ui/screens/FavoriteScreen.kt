@@ -419,7 +419,7 @@ private fun FavoriteQuestionPreview(entry: FavoriteQuestionEntry) {
         if (entry.question.options.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             entry.question.options.forEach { option ->
-                MathText(
+                com.yiqiu.shirohaquiz.ui.components.OptionRichText(
                     text = "${option.key}. ${option.text}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium

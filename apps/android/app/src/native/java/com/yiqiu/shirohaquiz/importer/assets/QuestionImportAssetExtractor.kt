@@ -71,6 +71,7 @@ object QuestionImportAssetExtractor {
         val textFallback = { TextImportDecoder.decodeDetailed(bytes, fileName).toImportedContentResult() }
         val entries = runCatching { readZipEntries(bytes) }.getOrElse { return textFallback() }
         val byPath = entries.associateBy { it.name }
+        val markerColumns = mutableMapOf<String, Int>()
         val markersBySheetRow = mutableMapOf<String, MutableMap<Int, MutableList<String>>>()
         val extracted = mutableListOf<ExtractedImportImage>()
         val locations = mutableMapOf<String, String>()
@@ -130,6 +131,8 @@ object QuestionImportAssetExtractor {
                     }
                     extracted += ExtractedImportImage(marker, image)
                     locations[marker] = location
+                     Regex("""<(?:\w+:)?from>[\s\S]*?<(?:\w+:)?col>(\d+)</(?:\w+:)?col>""")
+                         .find(anchor)?.groupValues?.get(1)?.toIntOrNull()?.let { markerColumns[marker] = it }
                     markersBySheetRow.getOrPut(sheet.name) { mutableMapOf() }
                         .getOrPut(row) { mutableListOf() }.add(marker)
                 }
@@ -142,13 +145,13 @@ object QuestionImportAssetExtractor {
                 is DecodeResult.Failure -> fallback
             }
         }
-        val text = TextImportDecoder.decodeXlsxWithMarkers(bytes, markersBySheetRow) ?: run {
+        val text = TextImportDecoder.decodeXlsxWithMarkers(bytes, markersBySheetRow, markerColumns) ?: run {
             extracted.forEach { File(it.image.localPath).delete() }
             sessionDir.delete()
             return textFallback()
         }
         val parsedQuestions = ExcelQuestionTableParser.parse(text)
-        val attached = extracted.filter { image -> parsedQuestions.any { it.question.contains(image.marker) } }
+        val attached = extracted.filter { image -> parsedQuestions.any { q -> q.question.contains(image.marker) || q.options.any { it.text.contains(image.marker) } } }
         extracted.filterNot { it in attached }.forEach {
             File(it.image.localPath).delete()
             warnings += "${locations[it.marker]}：图片未能对应标准表格题目，需人工核对"
@@ -204,7 +207,7 @@ object QuestionImportAssetExtractor {
         val builder = StringBuilder()
         var order = 0
 
-        val paragraphRegex = Regex("""<w:p[\s\S]*?</w:p>""")
+        val paragraphRegex = Regex("""<w:p\b[\s\S]*?</w:p>""")
         val paragraphMatches = paragraphRegex.findAll(documentXml).toList()
         if (paragraphMatches.isEmpty()) {
             return TextImportDecoder.decodeDetailed(bytes, fileName).toImportedContentResult()
@@ -212,10 +215,7 @@ object QuestionImportAssetExtractor {
 
         paragraphMatches.forEach { paragraphMatch ->
             val paragraphXml = paragraphMatch.value
-            val paragraphText = extractTextFromParagraph(paragraphXml).trimEnd()
-            if (paragraphText.isNotBlank()) {
-                builder.append(paragraphText).append('\n')
-            }
+            val markers = mutableMapOf<String, String>()
             extractEmbedIds(paragraphXml).forEach { relationId ->
                 val target = relationshipTargets[relationId] ?: return@forEach
                 val mediaName = normalizeWordTarget(target)
@@ -229,8 +229,16 @@ object QuestionImportAssetExtractor {
                     bytes = imageBytes
                 )
                 extracted += ExtractedImportImage(marker = marker, image = image)
-                builder.append(marker).append('\n')
+                markers[relationId] = marker
             }
+            // Anchor each marker at its run so adjacent A/B drawings keep their original order.
+            val withMarkers = Regex("""<a:blip\b[^>]*\br:embed="([^"]+)"[^>]*>""").replace(paragraphXml) { hit ->
+                val marker = markers[hit.groupValues[1]]
+                if (marker == null) hit.value else hit.value + "<w:t> $marker </w:t>"
+            }
+            val paragraphText = extractTextFromParagraph(withMarkers).trimEnd()
+            if (paragraphText.isNotBlank()) builder.append(paragraphText).append('\n')
+            for (marker in markers.values) if (marker !in paragraphText) builder.append(marker).append('\n')
         }
 
         val normalized = QuestionTextNormalizer.normalize(builder.toString())

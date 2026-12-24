@@ -22,7 +22,8 @@ internal const val MAX_BANK_ANALYSIS_LENGTH = 8_000
 internal fun bankAnalysisSkipReason(question: Question): String? {
     if (question.analysis.isNotBlank()) return "已有解析"
     if (question.images.isNotEmpty() || question.question.contains("SHIROHA_IMAGE", ignoreCase = true) ||
-        question.options.any { it.text.contains("SHIROHA_IMAGE", ignoreCase = true) }
+        question.options.any { it.text.contains("SHIROHA_IMAGE", ignoreCase = true) ||
+            com.yiqiu.shirohaquiz.importer.model.OptionPictures.has(it.text) }
     ) return "含图片"
     if (question.type == QuestionType.CLOZE) return "完形填空暂不批量处理"
     if (question.question.isBlank() || question.warnings.isNotEmpty()) return "题目信息待核对"

@@ -3,6 +3,7 @@ package com.yiqiu.shirohaquiz.importer.assets
 import com.yiqiu.shirohaquiz.importer.model.ImportResult
 import com.yiqiu.shirohaquiz.importer.model.ImportWarning
 import com.yiqiu.shirohaquiz.importer.model.Question
+import com.yiqiu.shirohaquiz.importer.model.OptionPictures
 import com.yiqiu.shirohaquiz.importer.model.QuestionImage
 import com.yiqiu.shirohaquiz.importer.model.WarningLevel
 
@@ -13,19 +14,40 @@ object QuestionImageBinder {
         if (images.isEmpty()) return result
         val markerToImage = images.associate { (QuestionImageMarker.markerId(it.marker) ?: it.marker) to it.image }
         val usedMarkers = mutableSetOf<String>()
+        val optionIds = mutableSetOf<String>()
         val attached = result.questions.map { question ->
             val markers = markersInQuestion(question)
             usedMarkers += markers
-            val questionImages = markers.mapNotNull { markerToImage[it] }
-            cleanQuestionMarkers(question).let { cleaned ->
+            val options = question.options.map optionLoop@ { option ->
+                val ids = QuestionImageMarker.idsIn(option.text)
+                if (ids.isEmpty()) return@optionLoop option
+                val urls = ids.mapNotNull { id ->
+                    val image = markerToImage[id] ?: return@mapNotNull null
+                    val file = java.io.File(image.localPath)
+                    if (!file.isFile || file.length() !in 1..2_999_970L) return@mapNotNull null
+                    val mime = when (file.extension.lowercase()) {
+                        "jpg", "jpeg" -> "image/jpeg"
+                        "webp" -> "image/webp"
+                        "gif" -> "image/gif"
+                        else -> "image/png"
+                    }
+                    optionIds += id
+                    OptionPictures.encode(file.readBytes(), mime)
+                }
+                val hint = if (urls.size < ids.size) " [图片需核对]" else ""
+                option.copy(text = OptionPictures.compose(cleanText(option.text) + hint, urls))
+            }
+            val body = QuestionImageMarker.idsIn(question.question) + QuestionImageMarker.idsIn(question.analysis)
+            val questionImages = markers.filter { it !in optionIds || it in body }.mapNotNull { markerToImage[it] }
+            cleanQuestionMarkers(question).copy(options = options).let { cleaned ->
                 if (questionImages.isEmpty()) cleaned else cleaned.copy(images = mergeImages(cleaned.images, questionImages))
             }
         }.toMutableList()
 
         applyMaterialImageSharing(attached)
 
-        val boundCount = attached.sumOf { it.images.size }
-        val uniqueBound = attached.flatMap { it.images }.map { it.localPath }.distinct().size
+        val boundCount = attached.sumOf { it.images.size + it.options.sumOf { option -> OptionPictures.sources(option.text).size } }
+        val uniqueBound = (attached.flatMap { it.images } + optionIds.mapNotNull(markerToImage::get)).map { it.localPath }.distinct().size
         val unboundCount = images.count { (QuestionImageMarker.markerId(it.marker) ?: it.marker) !in usedMarkers }
         val imageWarnings = buildList {
             add(
@@ -66,7 +88,6 @@ object QuestionImageBinder {
     private fun cleanQuestionMarkers(question: Question): Question {
         return question.copy(
             question = cleanText(question.question),
-            options = question.options.map { it.copy(text = cleanText(it.text)) },
             analysis = cleanText(question.analysis)
         )
     }

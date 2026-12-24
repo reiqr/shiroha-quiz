@@ -1,6 +1,7 @@
 package com.yiqiu.shirohaquiz.importer.parser
 
 import com.yiqiu.shirohaquiz.importer.model.ClozeSupport
+import com.yiqiu.shirohaquiz.importer.model.MultiBlankSupport
 import com.yiqiu.shirohaquiz.importer.model.QuestionType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,6 +51,8 @@ class ClozeQuestionParserTest {
         assertEquals(listOf("A", "", "C", "", ""), ClozeSupport.padAnswers(listOf("A", "", "C"), 5))
         assertEquals(3, ClozeSupport.correctCount(question, listOf("A", "B", "A", "D", "B")))
         assertTrue(ClozeSupport.allAnswered(question, listOf("A", "B", "C", "D", "A")))
+        assertFalse(MultiBlankSupport.isUserAnswerComplete(question, listOf("A", "", "C", "D", "A")))
+        assertTrue(MultiBlankSupport.isUserAnswerComplete(question, listOf("A", "B", "C", "D", "A")))
     }
 
     @Test fun doesNotChangeOrdinarySingleChoiceOrReading() {
