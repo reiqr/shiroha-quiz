@@ -1866,11 +1866,8 @@ fun PracticeQuickEditScreen(
         }
 
         var questionText by remember(currentSessionKey) { mutableStateOf(question.question) }
-        var answerText by remember(currentSessionKey) {
-            mutableStateOf(
-                question.answer.joinToString(if (question.type == QuestionType.SHORT) "\n\n" else " / ")
-            )
-        }
+        val originalAnswer = question.answer.joinToString(if (question.type == QuestionType.SHORT) "\n\n" else " / ")
+        var answerText by remember(currentSessionKey) { mutableStateOf(originalAnswer) }
         var blankAnswerDrafts by remember(currentSessionKey) { mutableStateOf(question.blankAnswers) }
         var analysisText by remember(currentSessionKey) { mutableStateOf(question.analysis) }
         var optionDrafts by remember(currentSessionKey) { mutableStateOf(initialQuickEditOptions(question)) }
@@ -1880,6 +1877,20 @@ fun PracticeQuickEditScreen(
             question.type == QuestionType.JUDGE
         val isStructuredBlank = question.type == QuestionType.BLANK && blankAnswerDrafts.isNotEmpty()
         val detectedBlankCount = MultiBlankSupport.countExplicitBlanks(questionText)
+
+        // Only parse fields that actually changed. The editable text is a lossy view of answer groups.
+        fun editedQuestion() = question.copy(
+            question = if (questionText == question.question) question.question else questionText.trim(),
+            options = if (!isObjective || optionDrafts == initialQuickEditOptions(question)) question.options
+                else optionDrafts.map { it.copy(text = it.text.trim()) },
+            answer = when {
+                answerText == originalAnswer && blankAnswerDrafts == question.blankAnswers -> question.answer
+                isStructuredBlank -> MultiBlankSupport.compatibilityAnswer(blankAnswerDrafts)
+                else -> parseQuickEditAnswer(answerText, question.type, optionDrafts)
+            },
+            blankAnswers = blankAnswerDrafts,
+            analysis = if (analysisText == question.analysis) question.analysis else analysisText.trim()
+        )
 
         GlassCard {
             FlowRow(
@@ -2032,13 +2043,7 @@ fun PracticeQuickEditScreen(
             )
             Spacer(Modifier.height(10.dp))
             AiAnalysisFillPanel(
-                question = question.copy(
-                    question = questionText.trim(),
-                    options = if (isObjective) optionDrafts.map { it.copy(text = it.text.trim()) } else emptyList(),
-                    answer = if (isStructuredBlank) MultiBlankSupport.compatibilityAnswer(blankAnswerDrafts) else parseQuickEditAnswer(answerText, question.type, optionDrafts),
-                    blankAnswers = if (isStructuredBlank) blankAnswerDrafts else emptyList(),
-                    analysis = analysisText.trim()
-                ),
+                question = editedQuestion(),
                 currentAnalysis = analysisText,
                 onApplyAnalysis = { value ->
                     analysisText = value
@@ -2076,13 +2081,7 @@ fun PracticeQuickEditScreen(
                 fillWidthContent = true,
                 enabled = questionText.isNotBlank(),
                 onClick = {
-                    val updatedQuestion = question.copy(
-                        question = questionText.trim(),
-                        options = if (isObjective) optionDrafts.map { it.copy(text = it.text.trim()) } else emptyList(),
-                        answer = if (isStructuredBlank) MultiBlankSupport.compatibilityAnswer(blankAnswerDrafts) else parseQuickEditAnswer(answerText, question.type, optionDrafts),
-                        blankAnswers = if (isStructuredBlank) blankAnswerDrafts else emptyList(),
-                        analysis = analysisText.trim()
-                    )
+                    val updatedQuestion = editedQuestion()
                     if (QuizRepository.updateCurrentPracticeQuestion(updatedQuestion)) {
                         savedNotice = "已保存修改，当前练习题已刷新。"
                         onBack()

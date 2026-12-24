@@ -31,6 +31,30 @@ class StudyProgressTest {
         quiz.selectBanks(listOf("a", "b"))
     }
 
+    @Test fun quickEditAnalysisKeepsDraftResultAndCopies() {
+        seed()
+        val bank = quiz.banks.last()
+        assertTrue(quiz.startSequentialPracticeSession(1, setOf(QuestionType.SINGLE), bank = bank, sourceLabel = bank.name))
+        val q = quiz.currentPracticeQuestion()!!
+        quiz.toggleAnswer("B", false)
+        assertTrue(quiz.updateCurrentPracticeQuestion(q.copy(analysis = "新增")))
+        assertEquals(listOf("B"), quiz.selectedAnswer)
+        quiz.toggleCurrentPracticeFavorite(org.robolectric.RuntimeEnvironment.getApplication())
+        assertFalse(quiz.submitPracticeQuestion()!!.correct)
+        for (value in listOf("修改", "修改", "")) {
+            assertTrue(quiz.updateCurrentPracticeQuestion(q.copy(analysis = value)))
+            assertFalse(quiz.practiceLastResult!!.correct)
+            assertEquals(listOf("B"), quiz.selectedAnswer)
+            assertEquals(value, quiz.practiceAnswerResults.values.single().question.analysis)
+            assertEquals(value, quiz.wrongBook.single().question.analysis)
+            assertEquals(value, quiz.favoriteQuestions.single().question.analysis)
+        }
+        assertTrue(quiz.updateCurrentPracticeQuestion(q.copy(answer = listOf("B"))))
+        assertNull(quiz.practiceLastResult)
+        assertTrue(quiz.selectedAnswer.isEmpty())
+        assertTrue(quiz.practiceAnswerResults.isEmpty())
+    }
+
     @Test fun temporaryPracticeAndScopeChangesKeepTheirOwnSources() {
         seed()
         val bank = quiz.banks.last()

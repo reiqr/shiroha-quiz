@@ -1779,6 +1779,9 @@ object QuizRepository {
 
     fun updateCurrentPracticeQuestion(updated: Question): Boolean {
         val current = currentPracticeQuestion() ?: return false
+        if (updated.copy(analysis = current.analysis) == current) {
+            return updated.analysis == current.analysis || replacePracticeAnalysis(updated.analysis)
+        }
         val targetBank = bankForPracticeQuestion(current) ?: return false
         val bankIndex = banks.indexOfFirst { it.id == targetBank.id }
         if (bankIndex < 0) return false
@@ -1835,6 +1838,10 @@ object QuizRepository {
     fun updateCurrentPracticeQuestionAnalysis(analysis: String): Boolean {
         val normalizedAnalysis = normalizeJsonMultilineText(analysis).trim()
         if (normalizedAnalysis.isBlank()) return false
+        return replacePracticeAnalysis(normalizedAnalysis)
+    }
+
+    private fun replacePracticeAnalysis(normalizedAnalysis: String): Boolean {
         val current = currentPracticeQuestion() ?: return false
         val targetBank = bankForPracticeQuestion(current) ?: return false
         val bankIndex = banks.indexOfFirst { it.id == targetBank.id }
@@ -1843,7 +1850,7 @@ object QuizRepository {
         if (questionIndex < 0) return false
 
         val sourceQuestion = banks[bankIndex].questions[questionIndex]
-        val updatedQuestion = sanitizeQuestion(sourceQuestion.copy(analysis = normalizedAnalysis))
+        val updatedQuestion = sourceQuestion.copy(analysis = normalizedAnalysis)
         val updatedQuestions = banks[bankIndex].questions.toMutableList()
         updatedQuestions[questionIndex] = updatedQuestion
         banks[bankIndex] = banks[bankIndex].copy(questions = updatedQuestions)
