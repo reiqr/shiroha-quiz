@@ -9135,12 +9135,25 @@ function savePracticeEditQuestionV120(){
     if(read.error){$('#edit-status').textContent=read.error;$('#edit-status').className='notice warn';return}
     next=cleanImportedQuestion(normalizeQuestion(read.raw,index));
   }else{
-    next={...oldQuestion,analysis:$('#edit-analysis').value,category:$('#edit-category').value.trim()};
+    const analysis=$('#edit-analysis').value;
+    const updated=analysis===oldQuestion.analysis?oldQuestion:aiSingleWithAnalysisV613(oldQuestion,analysis);
+    next={...updated,category:$('#edit-category').value.trim()};
     if($('#edit-score').value!==session.score)next.score=Number($('#edit-score').value)||undefined;
   }
   const oldUpdatedAt=bank.updatedAt;
+  const snapshots=[];
+  function syncSnapshot(entry,field){
+    if(!entry?.[field])return;
+    snapshots.push([entry,field,entry[field]]);
+    entry[field]=JSON.parse(JSON.stringify(next));
+  }
+  for(const entry of state.wrongBook?.[bank.id]||[]){
+    if(entry.id===oldQuestion.id)syncSnapshot(entry,'nativeQuestion');
+  }
+  syncSnapshot(state.crossPlatformMeta?.favoriteQuestions?.[bank.id]?.[oldQuestion.id],'question');
   bank.questions[index]=next;bank.updatedAt=now();
   try{saveSilent()}catch(error){
+    for(const [entry,field,old] of snapshots)entry[field]=old;
     bank.questions[index]=oldQuestion;bank.updatedAt=oldUpdatedAt;
     $('#edit-status').textContent=importSaveFailureTextV5911(error,'保存');$('#edit-status').className='notice warn';return;
   }
