@@ -97,7 +97,7 @@ internal fun MatchingPanel(
 internal fun MatchingEditor(question: Question, update: (Question) -> Unit) {
     Text("B 型题 · 修改共用内容将同步至整组", style = MaterialTheme.typography.titleMedium)
     question.options.forEachIndexed { index, option ->
-        OutlinedTextField(value = option.text, onValueChange = { text ->
+        com.yiqiu.shirohaquiz.ui.components.OptionEditor(value = option.text, onValueChange = { text ->
             update(question.copy(options = question.options.mapIndexed { i, old ->
                 if (i == index) old.copy(text = text) else old
             }))

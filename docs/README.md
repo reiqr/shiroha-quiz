@@ -4,7 +4,7 @@
 
 公开主线为 Web 与原生 Android Compose。下载的版本以 [GitHub Releases](https://github.com/reiqr/shiroha-quiz/releases/latest) 中的附件为准；已合入但尚未发包的变更见 [CHANGELOG](../CHANGELOG.md)。Android 公式引擎的发布与开发状态见 [原生开发进度](./native/原生开发进度.md)。
 
-当前源码对应统一版 v2.8.22-beta（Android v0.9.28-native、Web v0.8.19-alpha）。两端支持简答题考试、自评、AI 分项阅卷和失分题重做。AI 整理题库时，建议按[普通题库 JSON 示例](./标准题库格式示例/标准题库格式示例.md#std-16)输出，减少选项拆分和答案匹配错误。
+当前源码对应统一版 v2.8.23-beta（Android v0.9.29-native、Web v0.8.20-alpha）。两端支持简答题考试、自评、AI 分项阅卷和失分题重做。AI 整理题库时，建议按[普通题库 JSON 示例](./标准题库格式示例/标准题库格式示例.md#std-16)输出，减少选项拆分和答案匹配错误。
 
 ## 目录
 
@@ -17,6 +17,8 @@
 <a name="docs-user"></a>
 
 ## 用户文档
+
+- [快速编辑、AI 请求头和 B 型题](./native/原生版更新说明-快速编辑与AI请求头及B型题.md)
 
 - [图片选项更新与验收](./universal/图片选项更新与验收.md)涵盖导入、编辑、显示、作答、回看与跨端兼容。
 
