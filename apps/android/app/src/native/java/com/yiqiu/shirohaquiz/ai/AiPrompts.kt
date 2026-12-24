@@ -100,7 +100,8 @@ object AiPrompts {
 7. 如果原文包含 [[SHIROHA_IMAGE:img_0001]] 这类图片占位标记，必须原样保留在对应题干、选项或解析字段中，不得删除、改写或移动到其他题。
 
 结构化输出要求：
-1. type 只允许 single / multiple / judge / blank / short。
+1. type 只允许 single / multiple / judge / blank / short / matching。
+B 型题、配伍选择题每个小题输出一条 matching，保留 number，每条重复同组相同的 options（连续 A～H，2～8 项）、matchingGroupId（每组唯一字符串）和 commonAnalysis（公共解析），answer 为单个选项的数组，analysis 为小题解析。
 2. question 必须是非空题干。
 3. options 使用 [{"key":"A","text":"选项文本"}]，选项键仅允许 A-H，不能重复；没有选项时返回 []。
 4. 单选/多选 answer 使用选项字母数组，例如 ["A"] 或 ["A","C"]；判断题使用 ["正确"] 或 ["错误"]；无法确认时返回 []。

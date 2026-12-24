@@ -1252,7 +1252,7 @@ fun PracticeScreen(
                             if (isBatchPractice) "第 $batchGroupNumber 组 · ${QuizRepository.practiceIndex - batchGroupStart + 1} / $batchGroupTotal 题" else "第 $displayNumber / $displayTotal 题",
                             selected = true
                         )
-                        CompactPracticeChip(typeLabel(question.type))
+                        CompactPracticeChip((if (question.isMatching) "B 型题" else typeLabel(question.type)))
                         if (isReciteMode) CompactPracticeChip("背题模式", selected = true)
                         if (isBatchSubmitted && batchReviewWrongOnly) CompactPracticeChip("只看错题", selected = true)
                     }
@@ -1294,12 +1294,20 @@ fun PracticeScreen(
             } else {
                 "第 $displayNumber / $displayTotal 题"
             }
-            MathText(
+            if (question.isMatching) {
+                MatchingPanel(question, displayOptions.map { MatchingChoice(it.originalKey, it.displayKey, it.text) },
+                    false, Modifier.fillMaxWidth().questionInkLayer(questionInk, "stem"), isReciteMode) { key ->
+                    QuizRepository.toggleAnswer(key, false)
+                    if (!isBatchPractice && QuizRepository.practiceAutoSubmitEnabled) submitCurrentPracticeQuestion()
+                    else if (isBatchBeforeSubmit && QuizRepository.practiceBatchAutoNextEnabled)
+                        scheduleBatchAutoNextAfterSelect(currentSessionKey, QuizRepository.practiceIndex)
+                }
+            } else MathText(
                 text = question.question,
                 modifier = (if (QuizRepository.screenReaderAssistEnabled) {
                     Modifier.semantics {
                         liveRegion = LiveRegionMode.Polite
-                        contentDescription = "$questionProgressText，${typeLabel(question.type)}。$questionText"
+                        contentDescription = "$questionProgressText，${(if (question.isMatching) "B 型题" else typeLabel(question.type))}。$questionText"
                     }
                 } else {
                     Modifier
@@ -1333,7 +1341,7 @@ fun PracticeScreen(
                 QuestionType.SINGLE,
                 QuestionType.MULTIPLE,
                 QuestionType.JUDGE -> {
-                    displayOptions.forEach { option ->
+                    if (!question.isMatching) displayOptions.forEach { option ->
                         Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "option:${option.originalKey}")) {
                         QuizOptionCard(
                             label = option.displayKey,
@@ -1902,7 +1910,7 @@ fun PracticeQuickEditScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 StatusChip("第 ${question.number.ifBlank { "-" }} 题")
-                StatusChip(typeLabel(question.type))
+                StatusChip((if (question.isMatching) "B 型题" else typeLabel(question.type)))
                 StatusChip("保留题型")
             }
             Spacer(Modifier.height(14.dp))
@@ -1923,7 +1931,9 @@ fun PracticeQuickEditScreen(
                 NoticeCard("图片题图暂不在快速编辑中修改，保存后会继续保留原题图片。")
             }
 
-            if (isObjective) {
+            if (question.isMatching) {
+                NoticeCard("共用选项和公共解析请在题库编辑器中修改。")
+            } else if (isObjective) {
                 Spacer(Modifier.height(16.dp))
                 Text(
                     text = "选项",
@@ -4184,13 +4194,13 @@ private fun formatAnalysisForDisplay(analysis: String): String {
         .trim()
 }
 
-private data class PracticeDisplayOption(
+internal data class PracticeDisplayOption(
     val displayKey: String,
     val originalKey: String,
     val text: String
 )
 
-private fun practiceDisplayOptions(
+internal fun practiceDisplayOptions(
     question: Question,
     shuffleEnabled: Boolean,
     sessionSeed: Long,
@@ -4200,7 +4210,7 @@ private fun practiceDisplayOptions(
         (question.type == QuestionType.SINGLE || question.type == QuestionType.MULTIPLE) &&
         question.options.size > 1
     val orderedOptions = if (canShuffle) {
-        val seedSource = "$sessionKey|${question.number}|${question.question}"
+        val seedSource = question.matchingGroupId.ifBlank { "$sessionKey|${question.number}|${question.question}" }
         val seed = sessionSeed xor seedSource.hashCode().toLong()
         question.options.toMutableList().also { options ->
             java.util.Collections.shuffle(options, java.util.Random(seed))

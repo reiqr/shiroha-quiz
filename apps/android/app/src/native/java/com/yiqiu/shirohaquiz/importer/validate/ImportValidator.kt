@@ -11,7 +11,16 @@ object ImportValidator {
     fun validate(questions: List<Question>): List<ImportWarning> {
         val warnings = mutableListOf<ImportWarning>()
 
+        val groups = mutableMapOf<String, Question>()
         questions.forEach { question ->
+            if (question.isMatching) {
+                val first = groups.getOrPut(question.matchingGroupId) { question }
+                if (question.type != QuestionType.SINGLE || question.options.size !in 2..8 ||
+                    question.options.withIndex().any { (i, option) -> option.key != ('A' + i).toString() || option.text.isBlank() } ||
+                    question.options != first.options || question.commonAnalysis != first.commonAnalysis) {
+                    warnings += ImportWarning(WarningLevel.ERROR, question.number, "B 型题须共用相同的 2～8 个连续选项和公共解析")
+                }
+            }
             question.warnings.forEach { message ->
                 warnings += ImportWarning(WarningLevel.WARNING, question.number, message)
             }

@@ -16,6 +16,21 @@ object QuizImportParser {
     )
     fun parseStandardText(raw: String): ImportResult {
         val normalized = QuestionTextNormalizer.normalize(raw)
+        return matchingResult(normalized, null) ?: parseOrdinary(normalized)
+    }
+
+    private fun matchingResult(normalized: String, answers: String?): ImportResult? {
+        if ("共用" !in normalized && "型题" !in normalized && "配伍选择题" !in normalized) return null
+        val (area, section) = AnswerSectionParser.splitSections(normalized)
+        val questions = MatchingQuestionParser.parse(area) ?: return null
+        val merged = (answers ?: section)?.takeIf { it.isNotBlank() }?.let {
+            DualFileMerger.mergeAuto(questions, AnswerSectionParser.parse(it))
+        }
+        val candidate = buildCandidate("B 型题与普通试题", merged?.questions ?: questions, merged?.warnings.orEmpty())
+        return buildResult(normalized, listOf(candidate), candidate)
+    }
+
+    internal fun parseOrdinary(normalized: String): ImportResult {
         val cloze = ClozeQuestionParser.extract(normalized)
         val candidates = mutableListOf<Candidate>()
         val hasAnswerSection = AnswerSectionParser.hasAnswerSection(cloze.remainingText)
@@ -90,6 +105,7 @@ object QuizImportParser {
     fun parseDualText(questionText: String, answerText: String): ImportResult {
         val normalizedQuestion = QuestionTextNormalizer.normalize(questionText)
         val normalizedAnswer = QuestionTextNormalizer.normalize(answerText)
+        matchingResult(normalizedQuestion, normalizedAnswer)?.let { return it }
         val cloze = ClozeQuestionParser.extract(normalizedQuestion, normalizedAnswer)
         val questionArea = cloze.remainingText
         val questionCandidates = mutableListOf<Candidate>()

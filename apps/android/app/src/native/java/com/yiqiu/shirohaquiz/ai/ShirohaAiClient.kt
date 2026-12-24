@@ -557,7 +557,13 @@ object ShirohaAiClient {
                     .put("index", index)
                     .put("questionId", question.id)
                     .put("number", question.number)
-                    .put("type", question.type.name.lowercase())
+                    .put("type", question.wireType.lowercase())
+                    .apply {
+                        if (question.isMatching) {
+                            put("matchingGroupId", question.matchingGroupId)
+                            put("commonAnalysis", question.commonAnalysis)
+                        }
+                    }
                     .put("question", question.question)
                     .put("options", options)
                     .put("answer", answers)
@@ -855,7 +861,12 @@ object ShirohaAiClient {
                 ?.optDouble("score")
                 ?.takeIf { !it.isNaN() && !it.isInfinite() }
 
+            val matching = item.optString("type").trim().equals("matching", true)
+            val group = if (matching) item.optString("matchingGroupId").trim() else ""
+            require(!matching || group.isNotEmpty()) { "B 型题缺少题组标识" }
             questions += Question(
+                matchingGroupId = group,
+                commonAnalysis = if (matching) item.optString("commonAnalysis") else "",
                 number = item.optString("number", (index + 1).toString()).trim().ifBlank { (index + 1).toString() },
                 type = type,
                 question = questionText,
@@ -895,7 +906,7 @@ object ShirohaAiClient {
 
     private fun parseRefactorQuestionType(value: String): QuestionType? {
         return when (value.trim().lowercase()) {
-            "single", "single_choice", "choice", "单选", "单选题" -> QuestionType.SINGLE
+            "matching", "single", "single_choice", "choice", "单选", "单选题" -> QuestionType.SINGLE
             "multiple", "multiple_choice", "multi", "多选", "多选题" -> QuestionType.MULTIPLE
             "judge", "true_false", "判断", "判断题" -> QuestionType.JUDGE
             "blank", "fill_blank", "填空", "填空题" -> QuestionType.BLANK
@@ -906,7 +917,7 @@ object ShirohaAiClient {
 
     private fun parseQuestionType(value: String): QuestionType {
         return when (value.trim().lowercase()) {
-            "single", "single_choice", "choice", "单选", "单选题" -> QuestionType.SINGLE
+            "matching", "single", "single_choice", "choice", "单选", "单选题" -> QuestionType.SINGLE
             "multiple", "multiple_choice", "multi", "多选", "多选题" -> QuestionType.MULTIPLE
             "judge", "true_false", "判断", "判断题" -> QuestionType.JUDGE
             "blank", "fill_blank", "填空", "填空题" -> QuestionType.BLANK
@@ -1019,7 +1030,7 @@ object ShirohaAiClient {
                 JSONArray().put(
                     JSONObject()
                         .put("number", "1")
-                        .put("type", "single / multiple / judge / blank / short")
+                        .put("type", "single / multiple / judge / blank / short / matching")
                         .put("question", "原题干；保留图片占位标记")
                         .put("options", JSONArray().put(JSONObject().put("key", "A").put("text", "原选项文本")))
                         .put("answer", JSONArray().put("A"))

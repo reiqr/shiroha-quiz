@@ -908,7 +908,7 @@ internal fun ImportScreen(
             onQuestionChange = { question ->
                 syncEditableQuestions(
                     editableQuestions.mapIndexed { currentIndex, item ->
-                        if (currentIndex == safeEditingIndex) question else item
+                        if (currentIndex == safeEditingIndex) question else item.withSharedFieldsFrom(question)
                     }
                 )
             },
@@ -977,7 +977,7 @@ internal fun ImportScreen(
             onQuestionChange = { index, question ->
                 syncEditableQuestions(
                     editableQuestions.mapIndexed { currentIndex, item ->
-                        if (currentIndex == index) question else item
+                        if (currentIndex == index) question else item.withSharedFieldsFrom(question)
                     }
                 )
             },
@@ -1383,6 +1383,11 @@ internal fun ImportScreen(
                     aiAnalyzedQuestionIds = aiAnalyzedQuestionIds,
                     aiAnalysisAppliedQuestionIds = aiAnalysisAppliedQuestionIds
                 )
+                val matchingItems = remember(editableQuestions) { editableQuestions.filter { it.isMatching } }
+                if (matchingItems.isNotEmpty()) {
+                    val groups = matchingItems.distinctBy { it.matchingGroupId }.size
+                    NoticeCard("识别 B 型题 $groups 组，共 ${matchingItems.size} 道小题。练习时按单选题筛选。", warning = false)
+                }
                 val recognizedChapters = remember(importedChapters, editableQuestions) {
                     importedChapters.size + editableQuestions.map { it.importChapterTitle }
                         .filter { it.isNotBlank() }.distinct().size
@@ -3380,7 +3385,7 @@ private fun NativeImportPreview(
             val sourceName = sources?.let { selection -> selection.owners[question.id]?.let { selection.sources[it].name } }
             val number = question.number.ifBlank { (index + 1).toString() }
             Text(
-                text = listOfNotNull(sourceName, number + ". " + typeLabel(question.type)).joinToString(" · "),
+                text = listOfNotNull(sourceName, number + ". " + (if (question.isMatching) "B 型题" else typeLabel(question.type))).joinToString(" · "),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold
@@ -3621,7 +3626,7 @@ private fun NativeQuestionReviewScreen(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = buildString {
-                            append(typeLabel(question.type))
+                            append((if (question.isMatching) "B 型题" else typeLabel(question.type)))
                             append(" · 答案：")
                             append(answerDisplayText(question))
                             if (activeFilter != ReviewFilter.ALL) {
@@ -3733,7 +3738,7 @@ private fun ReviewQuestionEditScreen(
         ShirohaHeader(
             kicker = "Edit",
             title = "编辑题目",
-            subtitle = "第 ${questionIndex + 1} / $totalCount 题 · ${typeLabel(question.type)} · 答案：${answerDisplayText(question)}"
+            subtitle = "第 ${questionIndex + 1} / $totalCount 题 · ${(if (question.isMatching) "B 型题" else typeLabel(question.type))} · 答案：${answerDisplayText(question)}"
         )
 
         GlassCard {
@@ -3943,7 +3948,7 @@ private fun ReviewQuestionEditorContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                QuestionType.values().filter { it != QuestionType.CLOZE || question.type == QuestionType.CLOZE }.forEach { type ->
+                if (!question.isMatching) QuestionType.values().filter { it != QuestionType.CLOZE || question.type == QuestionType.CLOZE }.forEach { type ->
                     ReviewTypeChip(
                         text = typeLabel(type),
                         selected = question.type == type,
@@ -3989,7 +3994,7 @@ private fun ReviewQuestionEditorContent(
             }
         }
 
-        if (question.type != QuestionType.CLOZE) GlassCard {
+        if (question.isMatching) GlassCard { MatchingEditor(question, onQuestionChange) } else if (question.type != QuestionType.CLOZE) GlassCard {
             Text(
                 text = "选项",
                 style = MaterialTheme.typography.titleLarge,
@@ -4387,7 +4392,7 @@ private fun importWarningSummaryText(warning: ImportWarning, questions: List<Que
             append(question.number.ifBlank { warning.questionNumber ?: "-" })
             append(" 题")
             append(" · ")
-            append(typeLabel(question.type))
+            append((if (question.isMatching) "B 型题" else typeLabel(question.type)))
             val category = question.category.trim()
             if (category.isNotBlank()) {
                 append(" · ")
@@ -4901,7 +4906,7 @@ private fun ReviewFilteredJumpList(
                             .shirohaNoRippleClickable { onIndexChange(index) }
                     ) {
                         Text(
-                            text = "第 ${index + 1} 题 · ${typeLabel(question.type)} · 答案：${answerDisplayText(question)}",
+                            text = "第 ${index + 1} 题 · ${(if (question.isMatching) "B 型题" else typeLabel(question.type))} · 答案：${answerDisplayText(question)}",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary

@@ -1365,6 +1365,18 @@ object QuizRepository {
 
     fun currentPracticeSessionKey(): String? = practiceSessionKeyAt(practiceIndex)
 
+    fun matchingIndexes(exam: Boolean): List<Int> {
+        val questions = if (exam) examQuestions else practiceQuestions
+        val current = if (exam) examIndex else practiceIndex
+        val group = questions.getOrNull(current)?.matchingGroupId ?: return emptyList()
+        if (group.isBlank()) return emptyList()
+        fun bank(i: Int) = if (exam) examQuestionBankIds[examKey(questions[i])]
+            else practiceSessionKeyAt(i)?.let { practiceQuestionBankIds[it] }
+        val range = if (!exam && practiceMode == PRACTICE_MODE_BATCH)
+            practiceCurrentBatchStartIndex()..practiceCurrentBatchEndIndex() else questions.indices
+        return range.filter { questions[it].matchingGroupId == group && bank(it) == bank(current) }
+    }
+
     fun practiceSessionKeyAt(index: Int): String? = practiceQuestionSessionKeys.getOrNull(index)
 
     fun currentPracticeSourceBank(): QuizBank? = bankForPracticeIndex(practiceIndex)
@@ -1434,7 +1446,7 @@ object QuizRepository {
             reciteMode = reciteMode
         )
         val count = questionCount.coerceIn(1, source.size)
-        val endIndex = (startIndex + count - 1).coerceAtMost(source.lastIndex)
+        val endIndex = source.sequentialEnd(startIndex, count, startMode)
         return (startIndex + 1) to (endIndex + 1)
     }
 
@@ -1490,7 +1502,7 @@ object QuizRepository {
             reciteMode = useReciteProgress
         )
         val count = questionCount.coerceIn(1, source.size)
-        val selectedSources = source.drop(startIndex).take(count)
+        val selectedSources = source.subList(startIndex, source.sequentialEnd(startIndex, count, startMode) + 1)
         if (selectedSources.isEmpty()) return false
         val started = startPracticeSession(
             questionCount = selectedSources.size,
@@ -1525,6 +1537,15 @@ object QuizRepository {
         val progress = if (reciteMode) practiceReciteSequentialProgress else practiceSequentialProgress
         progress[key] = 0
         persist()
+    }
+
+    private fun List<PracticeQuestionSource>.sequentialEnd(start: Int, count: Int, mode: String): Int {
+        var end = (start + count - 1).coerceAtMost(lastIndex)
+        if (mode == SEQUENTIAL_START_CUSTOM || !this[end].question.isMatching) return end
+        val tail = this[end]
+        while (end < lastIndex && this[end + 1].bankId == tail.bankId &&
+            this[end + 1].question.matchingGroupId == tail.question.matchingGroupId) end++
+        return end
     }
 
     private fun sequentialPracticeSource(
@@ -1590,7 +1611,10 @@ object QuizRepository {
         val filteredItems = rawItems.filter { it.question.type in selectedTypes }
         if (filteredItems.isEmpty()) return false
         val count = questionCount.coerceIn(1, filteredItems.size)
-        val selectedItems = if (randomize) {
+        val selectedItems = if (filteredItems.any { it.question.isMatching }) {
+            val seen = if (practicePreferUnseenEnabled && randomize) banks.associate { it.id to it.practicedIds } else emptyMap()
+            filteredItems.pickGroups(count, randomize, seen)
+        } else if (randomize) {
             val randomizedItems = if (practicePreferUnseenEnabled) {
                 val practiced = banks.associate { it.id to it.practicedIds }
                 val (unseenItems, seenItems) = filteredItems.partition { item ->
@@ -1613,7 +1637,7 @@ object QuizRepository {
         practiceSessionReciteMode = reciteMode
         this.practiceMode = if (reciteMode) PRACTICE_MODE_INSTANT else normalizePracticeMode(practiceMode)
         practiceBatchSubmitted = false
-        practiceBatchGroupSize = batchGroupSize.coerceIn(1, count)
+        practiceBatchGroupSize = batchGroupSize.coerceIn(1, selectedItems.size)
         practiceBatchGroupStartIndex = 0
         practiceSessionResults.clear()
         practiceAnswerResults.clear()
@@ -2332,7 +2356,7 @@ object QuizRepository {
             answer.map { it.trim() }.filter { it.isNotBlank() }
         }
         selectedAnswer = normalizedAnswer
-        if (practiceMode == PRACTICE_MODE_BATCH && !practiceBatchSubmitted) {
+        if ((practiceMode == PRACTICE_MODE_BATCH && !practiceBatchSubmitted) || question?.isMatching == true) {
             val sessionKey = currentPracticeSessionKey()
             if (question != null && sessionKey != null) {
                 if (normalizedAnswer.none { it.isNotBlank() }) {
@@ -2975,7 +2999,22 @@ object QuizRepository {
     fun practiceCurrentBatchEndIndex(): Int {
         if (practiceQuestions.isEmpty()) return 0
         val start = practiceCurrentBatchStartIndex()
-        return (start + practiceBatchGroupSize - 1).coerceAtMost(practiceQuestions.lastIndex)
+        return batchEnd(start)
+    }
+
+    private fun batchEnd(start: Int): Int {
+        var end = (start + practiceBatchGroupSize - 1).coerceAtMost(practiceQuestions.lastIndex)
+        val q = practiceQuestions[end]
+        if (q.isMatching) {
+            fun bank(i: Int) = practiceSessionKeyAt(i)?.let { practiceQuestionBankIds[it] }
+            while (end < practiceQuestions.lastIndex && practiceQuestions[end + 1].matchingGroupId == q.matchingGroupId &&
+                bank(end) == bank(end + 1)) end++
+        }
+        return end
+    }
+
+    private fun batchStarts() = generateSequence(0) { start ->
+        (batchEnd(start) + 1).takeIf { it < practiceQuestions.size }
     }
 
     fun practiceCurrentBatchIndexes(): List<Int> {
@@ -2991,12 +3030,14 @@ object QuizRepository {
 
     fun practiceBatchGroupNumber(): Int {
         if (practiceQuestions.isEmpty()) return 0
-        return practiceCurrentBatchStartIndex() / practiceBatchGroupSize + 1
+        if (practiceMode != PRACTICE_MODE_BATCH) return 1
+        return batchStarts().takeWhile { it < practiceCurrentBatchStartIndex() }.count() + 1
     }
 
     fun practiceBatchGroupCount(): Int {
         if (practiceQuestions.isEmpty()) return 0
-        return (practiceQuestions.size + practiceBatchGroupSize - 1) / practiceBatchGroupSize
+        if (practiceMode != PRACTICE_MODE_BATCH) return 1
+        return batchStarts().count()
     }
 
     fun canStartNextPracticeBatchGroup(): Boolean {
@@ -3045,7 +3086,7 @@ object QuizRepository {
         if (source.isEmpty()) return false
 
         val count = questionCount.coerceIn(1, source.size)
-        val pickedItems = if (randomize) source.shuffled().take(count) else source.take(count)
+        val pickedItems = source.pickGroups(count, randomize)
         return beginExam(pickedItems, durationMinutes, typeScores)
     }
 
@@ -3056,8 +3097,8 @@ object QuizRepository {
     ): Boolean {
         val source = activePracticePoolSources()
         val pickedItems = typeCounts.entries.flatMap { (type, count) ->
-            if (count <= 0) emptyList() else source.filter { it.question.type == type }.shuffled().take(count)
-        }.shuffled()
+            if (count <= 0) emptyList() else source.filter { it.question.type == type }.pickGroups(count, true)
+        }.pickGroups(Int.MAX_VALUE, true)
         if (pickedItems.isEmpty()) return false
         return beginExam(pickedItems, durationMinutes, typeScores)
     }
@@ -3941,7 +3982,7 @@ object QuizRepository {
             val type = question.optString("type").trim().lowercase(Locale.ROOT).replace("-", "_").replace(" ", "_")
             require(type in listOf("", "single", "single_choice", "singlechoice", "choice", "radio", "multiple",
                 "multiple_choice", "multiplechoice", "multi", "checkbox", "judge", "judgement", "judgment", "true_false",
-                "truefalse", "boolean", "cloze", "cloze_test", "clozetest", "blank", "fill_blank", "fillblank", "fill_in_blank", "short", "subjective", "essay", "qa", "question_answer")) {
+                "truefalse", "boolean", "matching", "cloze", "cloze_test", "clozetest", "blank", "fill_blank", "fillblank", "fill_in_blank", "short", "subjective", "essay", "qa", "question_answer")) {
                 "Unknown question type would fall back to single choice"
             }
         }
@@ -5244,6 +5285,7 @@ object QuizRepository {
         selectedAnswer = when {
             question == null -> emptyList()
             practiceMode == PRACTICE_MODE_BATCH && !practiceBatchSubmitted -> currentPracticeSessionKey()?.let { practiceDraftAnswers[it].orEmpty() }.orEmpty()
+            question.isMatching -> currentPracticeSessionKey()?.let { practiceAnswerResults[it]?.userAnswer ?: practiceDraftAnswers[it] }.orEmpty()
             question != null -> currentPracticeSessionKey()?.let { practiceAnswerResults[it]?.userAnswer.orEmpty() }.orEmpty()
             else -> emptyList()
         }
@@ -6678,6 +6720,9 @@ object QuizRepository {
 
     private fun parseQuestion(questionJson: JSONObject): Question {
         val questionType = parseQuestionType(questionJson.optString("type"))
+        val matching = questionJson.optString("type").trim().equals("matching", true)
+        val groupId = if (matching) questionJson.optString("matchingGroupId").trim() else ""
+        require(!matching || groupId.isNotEmpty()) { "B 型题缺少 matchingGroupId" }
         val optionsArray = questionJson.optJSONArray("options")
         val optionsObject = questionJson.optJSONObject("options")
 
@@ -6782,6 +6827,8 @@ object QuizRepository {
         return sanitizeQuestion(
             Question(
                 id = questionJson.optString("id"),
+                matchingGroupId = groupId,
+                commonAnalysis = if (matching) questionJson.optString("commonAnalysis") else "",
                 number = questionJson.optString("number"),
                 type = questionType,
                 question = normalizeJsonMultilineText(questionJson.optString("question")),
@@ -6838,7 +6885,7 @@ object QuizRepository {
         val value = rawType.orEmpty().trim()
         if (value.isBlank()) return QuestionType.SINGLE
         return when (value.lowercase(Locale.ROOT).replace("-", "_").replace(" ", "_")) {
-            "single", "single_choice", "singlechoice", "choice", "radio" -> QuestionType.SINGLE
+            "matching", "single", "single_choice", "singlechoice", "choice", "radio" -> QuestionType.SINGLE
             "multiple", "multiple_choice", "multiplechoice", "multi", "checkbox" -> QuestionType.MULTIPLE
             "judge", "judgement", "judgment", "true_false", "truefalse", "boolean" -> QuestionType.JUDGE
             "cloze", "cloze_test", "clozetest" -> QuestionType.CLOZE
@@ -6930,7 +6977,11 @@ object QuizRepository {
         val questionJson = JSONObject()
         questionJson.put("id", question.id)
         questionJson.put("number", question.number)
-        questionJson.put("type", question.type.name)
+        questionJson.put("type", question.wireType)
+        if (question.isMatching) {
+            questionJson.put("matchingGroupId", question.matchingGroupId)
+            questionJson.put("commonAnalysis", question.commonAnalysis)
+        }
         questionJson.put("question", question.question)
         questionJson.put("analysis", question.analysis)
         questionJson.put("category", question.category)

@@ -135,6 +135,11 @@ class PracticeSetupLayoutTest {
             QuizRepository.PRACTICE_MODE_INSTANT, width = 1180, height = 780, analysis = true)
     }
 
+    @Test fun matchingGroupShowsSharedChoicesOnceAndKeepsDraftWhenCollapsed() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
+            QuizRepository.PRACTICE_MODE_BATCH, height = 1050, matching = true)
+    }
+
     @Test fun shortPracticeQuestionKeepsExitNearTheQuestion() {
         assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
             QuizRepository.PRACTICE_MODE_INSTANT, height = 1050, answerStem = "这是一道短题。")
@@ -166,6 +171,7 @@ class PracticeSetupLayoutTest {
         verifyTabs: Boolean = false,
         analysis: Boolean = false,
         fontScale: Float = 1f,
+        matching: Boolean = false,
         customRangeEntry: String? = null
     ): Pair<Int, Float> {
         QuizRepository.resetForTesting()
@@ -199,6 +205,14 @@ class PracticeSetupLayoutTest {
             QuizRepository.setShirohaModeEnabled(context, true)
             QuizRepository.setCardAnimationEnabled(context, false)
             QuizRepository.setPracticeBatchAutoNextEnabled(context, false)
+            if (matching) {
+                val items = (137..139).map { n ->
+                    Question(number = "$n", type = QuestionType.SINGLE, question = "小题$n", matchingGroupId = "m",
+                        options = listOf(Option("A", "甲"), Option("B", "乙")), answer = listOf("A"))
+                }
+                assertTrue(QuizRepository.startPracticeSession(1, setOf(QuestionType.SINGLE),
+                    sourceQuestions = items, practiceMode = practiceMode, batchGroupSize = 1))
+            }
             if (answerStem != null) {
                 val question = Question(type = QuestionType.SINGLE, question = answerStem,
                     options = listOf(Option("A", "正确"), Option("B", "错误")), answer = listOf("A"))
@@ -236,6 +250,22 @@ class PracticeSetupLayoutTest {
             fun nodes(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::nodes)
             fun currentNodes() = nodes(requireNotNull(root(composeView)).semanticsOwner.rootSemanticsNode)
             repeat(5) { frame() }
+            if (matching) {
+                fun labels(text: String) = currentNodes().filter { node ->
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.contains(text) }
+                }
+                assertEquals(3, labels("小题1").size)
+                assertEquals(1, labels("甲").size)
+                assertEquals(1, labels("已答 0/3").size)
+                QuizRepository.toggleAnswer("A", false)
+                repeat(4) { frame() }
+                val button = labels("已答 1/3").single()
+                assertTrue(button.config[SemanticsActions.OnClick].action!!.invoke())
+                repeat(4) { frame() }
+                assertTrue(labels("甲").isEmpty())
+                assertEquals(1, labels("已答 1/3").size)
+                return 0 to 0f
+            }
             if (analysis) {
                 for (enabled in listOf(true, false)) {
                     QuizRepository.setShirohaModeEnabled(context, enabled)

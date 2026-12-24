@@ -31,6 +31,55 @@ class StudyProgressTest {
         quiz.selectBanks(listOf("a", "b"))
     }
 
+    @Test fun matchingChildrenShareOptionsAndScoreIndependently() {
+        seed()
+        val base = quiz.banks.first()
+        val children = (137..139).map { n -> base.questions.single().copy(id = "child$n", number = "$n",
+            matchingGroupId = "m1", commonAnalysis = "公共解析", question = "题干$n") }
+        quiz.banks.clear()
+        quiz.banks.add(base.copy(questions = children))
+        quiz.selectBanks(listOf("a"))
+        assertTrue(quiz.startExam(1, 10))
+        assertEquals(listOf(0, 1, 2), quiz.matchingIndexes(true))
+        listOf("A", "B", "A").forEach {
+            quiz.toggleExamAnswer(it, false)
+            quiz.nextExamQuestion()
+        }
+        quiz.submitExam()
+        assertEquals(listOf(true, false, true), quiz.studyRecords.single().questionResults.map { it.correct })
+        assertEquals("138", quiz.wrongBook.single().question.number)
+        assertEquals(2.0 / 3, quiz.examEarnedScore() / quiz.examTotalScore(), 0.00001)
+        assertEquals(children.first().options, quiz.wrongBook.single().question.options)
+        val backup = quiz.exportFullBackupJson()
+        assertTrue(backup.contains("MATCHING"))
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        quiz.importBackupJson(context, backup)
+        val restored = quiz.banks.first().questions
+        assertTrue(restored.all { it.matchingGroupId == "m1" && it.commonAnalysis == "公共解析" })
+        assertTrue(quiz.startPracticeSession(1, setOf(QuestionType.SINGLE), randomize = true))
+        assertEquals(3, quiz.practiceQuestions.size)
+        quiz.toggleAnswer("B", false)
+        quiz.goToPracticeQuestion(1)
+        quiz.toggleAnswer("A", false)
+        quiz.goToPracticeQuestion(0)
+        assertEquals(listOf("B"), quiz.selectedAnswer)
+        val types = setOf(QuestionType.SINGLE)
+        assertEquals(1 to 3, quiz.sequentialPracticeRangePreview(1, types, quiz.SEQUENTIAL_START_FIRST))
+        assertTrue(quiz.startSequentialPracticeSession(1, types, quiz.SEQUENTIAL_START_CUSTOM, 2))
+        assertEquals("138", quiz.practiceQuestions.single().number)
+        val options = ('A'..'H').map { Option("$it", "选项$it") }
+        val group = children.map { it.copy(options = options) }
+        val practice = group.map { q ->
+            com.yiqiu.shirohaquiz.ui.screens.practiceDisplayOptions(q, true, 17L, q.id).map { it.originalKey }
+        }
+        val exam = group.map { q ->
+            com.yiqiu.shirohaquiz.ui.screens.examDisplayOptions(q, true, 17L).map { it.originalKey }
+        }
+        assertEquals(1, practice.distinct().size)
+        assertEquals(8, practice.first().distinct().size)
+        assertEquals(practice, exam)
+    }
+
     @Test fun quickEditAnalysisKeepsDraftResultAndCopies() {
         seed()
         val bank = quiz.banks.last()

@@ -854,7 +854,7 @@ private fun ActiveExamPanel(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                StatusChip(typeLabel(questionType))
+                StatusChip(if (examQuestion.isMatching) "B 型题" else typeLabel(questionType))
             }
             Box(
                 modifier = Modifier.weight(1f),
@@ -864,7 +864,12 @@ private fun ActiveExamPanel(
             }
         }
         Spacer(Modifier.height(18.dp))
-        MathText(
+        if (examQuestion.isMatching) {
+            MatchingPanel(examQuestion, displayOptions.map { MatchingChoice(it.originalKey, it.displayKey, it.text) },
+                true, Modifier.fillMaxWidth().questionInkLayer(questionInk, "stem")) { key ->
+                QuizRepository.toggleExamAnswer(key, false)
+            }
+        } else MathText(
             text = examQuestion.question,
             modifier = Modifier.questionInkLayer(questionInk, "stem"),
             style = MaterialTheme.typography.titleLarge.copy(
@@ -897,7 +902,7 @@ private fun ActiveExamPanel(
             QuestionType.MULTIPLE,
             QuestionType.JUDGE -> {
                 val currentAnswer = QuizRepository.examAnswers[QuizRepository.examKey(examQuestion)].orEmpty()
-                displayOptions.forEach { option ->
+                if (!examQuestion.isMatching) displayOptions.forEach { option ->
                     Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "option:${option.originalKey}")) {
                     QuizOptionCard(
                         label = option.displayKey,
@@ -1078,13 +1083,13 @@ private fun ActiveExamPanel(
 }
 
 
-private data class ExamDisplayOption(
+internal data class ExamDisplayOption(
     val displayKey: String,
     val originalKey: String,
     val text: String
 )
 
-private fun examDisplayOptions(
+internal fun examDisplayOptions(
     question: Question,
     shuffleEnabled: Boolean,
     sessionSeed: Long
@@ -1093,7 +1098,7 @@ private fun examDisplayOptions(
         (question.type == QuestionType.SINGLE || question.type == QuestionType.MULTIPLE) &&
         question.options.size > 1
     val orderedOptions = if (canShuffle) {
-        val seedSource = "${question.id}|${question.number}|${question.question}"
+        val seedSource = question.matchingGroupId.ifBlank { "${question.id}|${question.number}|${question.question}" }
         val seed = sessionSeed xor seedSource.hashCode().toLong()
         question.options.toMutableList().also { options ->
             java.util.Collections.shuffle(options, java.util.Random(seed))

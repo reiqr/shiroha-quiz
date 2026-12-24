@@ -28,8 +28,13 @@ data class Question(
     val warnings: List<String> = emptyList(),
     val inkStrokes: List<InkStroke> = emptyList(),
     val chapterId: String = "",
-    val importChapterTitle: String = ""
-)
+    val importChapterTitle: String = "",
+    val matchingGroupId: String = "",
+    val commonAnalysis: String = ""
+) {
+    val isMatching get() = matchingGroupId.isNotBlank()
+    val wireType get() = if (isMatching) "MATCHING" else type.name
+}
 
 /** 每个完形填空空位拥有独立的选项、答案和可选解析。 */
 data class ClozeItem(

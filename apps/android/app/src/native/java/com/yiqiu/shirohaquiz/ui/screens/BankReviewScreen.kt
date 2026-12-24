@@ -369,7 +369,7 @@ fun BankReviewScreen(
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = buildString {
-                                append(typeLabel(question.type))
+                                append((if (question.isMatching) "B 型题" else typeLabel(question.type)))
                                 append(" · 答案：")
                                 append(answerDisplayText(question))
                                 if (filter != BankReviewFilter.ALL || searchText.isNotBlank()) {
@@ -526,7 +526,7 @@ fun BankReviewScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    QuestionType.values().filter { it != QuestionType.CLOZE || question.type == QuestionType.CLOZE }.forEach { type ->
+                    if (!question.isMatching) QuestionType.values().filter { it != QuestionType.CLOZE || question.type == QuestionType.CLOZE }.forEach { type ->
                         ReviewTypeChip(
                             text = typeLabel(type),
                             selected = question.type == type,
@@ -599,7 +599,13 @@ fun BankReviewScreen(
                     }
             }
 
-            if (question.type != QuestionType.CLOZE) GlassCard {
+            if (question.isMatching) GlassCard {
+                MatchingEditor(question) { updated ->
+                    editableQuestions.indices.forEach { i ->
+                        editableQuestions[i] = editableQuestions[i].withSharedFieldsFrom(updated)
+                    }
+                }
+            } else if (question.type != QuestionType.CLOZE) GlassCard {
                 Text(
                     text = "选项",
                     style = MaterialTheme.typography.titleLarge,
@@ -920,7 +926,7 @@ private fun ReviewFilteredJumpList(
             ) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                     Text(
-                        text = "第 ${index + 1} 题 · ${typeLabel(question.type)} · 答案：${answerDisplayText(question)}",
+                        text = "第 ${index + 1} 题 · ${(if (question.isMatching) "B 型题" else typeLabel(question.type))} · 答案：${answerDisplayText(question)}",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary
