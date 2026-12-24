@@ -1,10 +1,8 @@
 # Shiroha Quiz 文档索引
 
-这里整理当前仍建议阅读的文档入口。主要文档按主题放在独立文件夹中；历史计划和旧方案统一放在 `archive/`，避免和当前主线混在一起。
+第一次导入题库，先按手里的文件选入口。下方提供可复制的示例、Excel 模板和完整操作指南。
 
-公开主线为 Web 与原生 Android Compose。下载的版本以 [GitHub Releases](https://github.com/reiqr/shiroha-quiz/releases/latest) 中的附件为准；已合入但尚未发包的变更见 [CHANGELOG](../CHANGELOG.md)。Android 公式引擎的发布与开发状态见 [原生开发进度](./native/原生开发进度.md)。
-
-当前源码对应统一版 v2.8.23-beta（Android v0.9.29-native、Web v0.8.20-alpha）。两端支持简答题考试、自评、AI 分项阅卷和失分题重做。AI 整理题库时，建议按[普通题库 JSON 示例](./标准题库格式示例/标准题库格式示例.md#std-16)输出，减少选项拆分和答案匹配错误。
+**版本提示**　v2.8.23-beta 请使用通用模板。Excel 单元格图片、解析图和 ZIP 图片包属于 v2.8.23.1-beta 的功能预览，v2.8.23-beta 尚不支持。可用版本见 [GitHub Releases](https://github.com/reiqr/shiroha-quiz/releases/latest)，更新内容见[版本记录](../CHANGELOG.md)。
 
 ## 目录
 
@@ -18,20 +16,32 @@
 
 ## 用户文档
 
+### 按文件选入口
+
+| 手里的材料 | 怎么导入 | 示例和说明 |
+| --- | --- | --- |
+| Word、TXT 或粘贴的文字 | 用「导入题库」。题目和答案分开时选双文件 | [标准写法](./标准题库格式示例/标准题库格式示例.md#std-04) · [双文件对号](./标准题库格式示例/标准题库格式示例.md#std-12) |
+| 普通 Excel 或 CSV | 每行一题，章节和分类分列 | [下载 Excel 通用模板](./标准题库格式示例/Shiroha_Quiz_Excel题库导入通用模板.xlsx) |
+| 含图 XLSX 或一份 XLSX 加图片的 ZIP | 用普通导入，检查题干、选项和解析的图片归属 | [下载 Excel 图片题模板](../apps/web/data/excel-pictures.xlsx) · [图片与 ZIP 规则](./标准题库格式示例/标准题库格式示例.md#excel-图片与-zip-图片包) |
+| AI 整理的 JSON 或多个题库 | 用普通导入，勾选所需题库，分别新建或合并 | [可直接试导的 JSON](./标准题库格式示例/标准题库格式示例.md#std-16) |
+| 共用备选答案的 B 型题 | 原生 Android 按组导入 | [文本与 JSON 对照](./标准题库格式示例/标准题库格式示例.md#std-18) |
+| PDF 或扫描卷 | Web 先试提取文字，扫描件可用 OCR。Android 在线文档识别需上传原件 | [识别与核对](./题库导入策略与使用指南/Shiroha%20Quiz%20题库导入策略与使用指南.md) |
+| 含错题、收藏和记录的完整备份 | Web 用「设置/导出 → 导入备份 JSON/ZIP」，Android 用「我的 → 数据管理 → 导入题库」 | [WebDAV 云备份与恢复](./WebDAV云备份使用指南/Shiroha%20Quiz%20WebDAV%20云备份使用指南.md) |
+
+### 完整手册
+
+| 想解决的问题 | 在线阅读 | 离线查看 |
+| --- | --- | --- |
+| 选入口、核对预览、AI 分段、练习与备份 | [题库导入策略与使用指南](./题库导入策略与使用指南/Shiroha%20Quiz%20题库导入策略与使用指南.md) | [Word](./题库导入策略与使用指南/Shiroha%20Quiz%20题库导入策略与使用指南.docx) |
+| 照着样例整理题目 | [标准题库格式示例](./标准题库格式示例/标准题库格式示例.md) | [Word](./标准题库格式示例/标准题库格式示例.docx) · [PDF](./标准题库格式示例/标准题库格式示例.pdf) |
+| 查题型、表头、答案和 JSON 字段 | [题库导入格式支持说明](./题库导入格式支持说明/Shiroha_Quiz_题库导入格式支持说明.md) | [Word](./题库导入格式支持说明/Shiroha_Quiz_题库导入格式支持说明.docx) |
+| 排查漏题、串题、图片错位或答案错配 | [题目导入解析方法说明](./题目导入解析方法说明/Shiroha%20Quiz%20题目导入解析方法说明.md) | [Word](./题目导入解析方法说明/Shiroha%20Quiz%20题目导入解析方法说明.docx) |
+| 上传、下载和恢复完整备份 | [WebDAV 云备份使用指南](./WebDAV云备份使用指南/Shiroha%20Quiz%20WebDAV%20云备份使用指南.md) | [Word](./WebDAV云备份使用指南/Shiroha%20Quiz%20WebDAV%20云备份使用指南.docx) |
+
+Android 也可在「我的 → 标准导入格式」离线查阅四份导入手册。桌面 Web 在「导入题库 → 查看导入格式说明」查看简例。
+
 - [快速编辑、AI 请求头和 B 型题](./native/原生版更新说明-快速编辑与AI请求头及B型题.md)
-
-- [图片选项更新与验收](./universal/图片选项更新与验收.md)涵盖导入、编辑、显示、作答、回看与跨端兼容。
-
-- 标准题库格式示例：推荐题库格式模板，含文本、Excel、普通 JSON 示例。  
-  [Markdown](./标准题库格式示例/标准题库格式示例.md) / [Word](./标准题库格式示例/标准题库格式示例.docx) / [PDF](./标准题库格式示例/标准题库格式示例.pdf) / [Excel 通用模板](./标准题库格式示例/Shiroha_Quiz_Excel题库导入通用模板.xlsx)
-- 题库导入格式支持说明：支持哪些文件格式、每种格式怎么写。  
-  [Markdown](./题库导入格式支持说明/Shiroha_Quiz_题库导入格式支持说明.md) / [Word](./题库导入格式支持说明/Shiroha_Quiz_题库导入格式支持说明.docx)
-- 题库导入策略与使用指南：导入入口、AI 辅助、预览检查和备份恢复。第十节介绍练习范围、桌面分章、背题与进度恢复、学习笔记和数据筛选。<br>
-  [Markdown](./题库导入策略与使用指南/Shiroha%20Quiz%20题库导入策略与使用指南.md) / [Word](./题库导入策略与使用指南/Shiroha%20Quiz%20题库导入策略与使用指南.docx)
-- 题目导入解析方法说明：解释软件如何识别题号、选项、答案、解析、集中答案区和异常提示。<br>
-  [Markdown](./题目导入解析方法说明/Shiroha%20Quiz%20题目导入解析方法说明.md) / [Word](./题目导入解析方法说明/Shiroha%20Quiz%20题目导入解析方法说明.docx)
-- WebDAV 云备份使用指南：把题库备份到自己的 WebDAV 云盘，含双端配置、云端恢复与自动备份说明。<br>
-  [Markdown](./WebDAV云备份使用指南/Shiroha%20Quiz%20WebDAV%20云备份使用指南.md) / [Word](./WebDAV云备份使用指南/Shiroha%20Quiz%20WebDAV%20云备份使用指南.docx)
+- [图片选项的编辑、作答与回看](./universal/图片选项更新与验收.md)
 - [Web 离线扩展资源](../apps/web/离线资源下载速查.txt)：PDF.js、MathJax 和 OCR 的本地资源获取方法。
 
 <a name="docs-native"></a>
@@ -59,6 +69,7 @@
 
 ## 工程与发布
 
+- [WebDAV 多端同步开发计划（#158，待开发）](./universal/WebDAV多端同步开发计划.md)
 - [v2.8.20-beta 双端更新计划与本地验收记录](./universal/v2.8.20-beta.md)
 - [架构说明](./universal/架构说明.md)
 - [WebDAV 同步早期设计（历史参考）](./WebDAV同步实现方案/Shiroha%20Quiz%20WebDAV%20同步实现方案.md)

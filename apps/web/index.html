@@ -232,18 +232,20 @@
         </div>
         <details class="card import-help import-help-details"><summary>查看导入格式说明</summary>
           <h2>支持的题库格式</h2>
-          <p><strong>用 AI 整理题库时，优先导入普通题库 JSON。</strong>题干、选项、答案和解析分字段保存，比纯文本更不容易串题或错配答案。请上传 .json 文件，核对预览后再保存。</p>
-          <p>支持 Word / Excel / TXT / 普通题库 JSON / 文字层 PDF 等常见题库来源。普通题库会进入识别预览；扫描 PDF 可先用 OCR 测试功能转成可编辑文本或 DOCX，再人工核对后导入。从 Shiroha Quiz 导出的完整备份 JSON/ZIP、题库集合 JSON 或配置文件，请到“设置/导出”页使用“导入备份 JSON/ZIP”，不要当作普通题库文本解析。</p>
+          <p><strong>Word、TXT、Excel 和普通题库 JSON</strong> 上传后点“开始识别”，核对预览再确认导入。扫描 PDF 可先用 OCR 测试提取文字，校对后再导入。</p>
+          <p><strong>多题库 JSON</strong> 可勾选来源，分别新建或合并为一个题库。预览、AI 核对、补解析和保存只包含勾选的题库。</p>
+          <p><strong>完整备份 JSON/ZIP</strong> 含学习记录，请到“设置/导出 → 导入备份 JSON/ZIP”恢复。</p>
           <div class="help-grid">
-            <div><b>单选题</b><code>1. 下列说法正确的是？
-A. 选项一
-B. 选项二
-答案：A</code></div>
-            <div><b>多选题</b><code>1. 以下哪些属于常见题型？
-A. 单选题
-B. 多选题
-C. 判断题
-答案：AB</code></div>
+            <div><b>单选题</b><code>1. 2 + 3 等于几？
+A. 4
+B. 5
+C. 6
+答案：B</code></div>
+            <div><b>多选题</b><code>1. 以下哪些数是偶数？
+A. 2
+B. 3
+C. 4
+答案：AC</code></div>
             <div><b>判断题</b><code>1. Shiroha Quiz 支持导入题库。
 答案：正确</code></div>
             <div><b>填空 / 简答</b><code>1. 请填写关键词：____。
