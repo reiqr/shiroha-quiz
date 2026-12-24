@@ -74,6 +74,7 @@ internal fun AskDialog(question: Question, submitted: Boolean, bank: String?, cl
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     var input by rememberSaveable(bank, question.id) { mutableStateOf("") }
+    val sessionId = remember(bank, question.id) { java.util.UUID.randomUUID().toString() }
     var turns by remember(bank, question.id) { mutableStateOf(emptyList<Pair<String, String>>()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -143,7 +144,7 @@ internal fun AskDialog(question: Question, submitted: Boolean, bank: String?, cl
                         try {
                             val reply = withContext(Dispatchers.IO) {
                                 ShirohaAiClient.askConcept(Quiz.aiApiBaseUrl, Quiz.aiApiKey, Quiz.aiModelName,
-                                    Quiz.aiTimeoutSeconds, question, submitted, history, query, Quiz.askStyle, Quiz.askInstruction, Quiz.aiInstructions)
+                                    Quiz.aiTimeoutSeconds, question, submitted, history, query, Quiz.askStyle, Quiz.askInstruction, Quiz.aiInstructions, sessionId)
                             }
                             turns = turns + (query to reply)
                             input = ""

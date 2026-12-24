@@ -3,7 +3,11 @@ package com.yiqiu.shirohaquiz.security
 import android.content.SharedPreferences
 import org.json.JSONObject
 
-data class AiKeyConfiguration(val provider: String, val apiBaseUrl: String, val modelName: String)
+data class AiKeyConfiguration(val provider: String, val apiBaseUrl: String, val modelName: String,
+    val headers: Map<String, String> = emptyMap()
+) {
+    override fun toString() = "AiKeyConfiguration(redacted)"
+}
 
 class LoadedAiKey(val apiKey: String, val warning: String? = null, val configuration: AiKeyConfiguration? = null) {
     override fun toString(): String = "LoadedAiKey(redacted)"
@@ -36,7 +40,7 @@ class AiApiKeyStore(private val preferences: SharedPreferences, private val secr
 
     fun save(value: String, configuration: AiKeyConfiguration? = null): AiKeyWriteResult {
         val key = value.trim()
-        if (key.isEmpty()) return clear()
+        if (key.isEmpty() && configuration?.headers.isNullOrEmpty()) return clear()
         var previous: String? = null
         var written = false
         return try {
@@ -73,13 +77,16 @@ class AiApiKeyStore(private val preferences: SharedPreferences, private val secr
         if (!value.startsWith(CONFIG_PREFIX)) return LoadedAiKey(value)
         val json = JSONObject(value.removePrefix(CONFIG_PREFIX))
         val configuration = if (json.has("provider")) AiKeyConfiguration(
-            json.getString("provider"), json.getString("apiBaseUrl"), json.getString("modelName")) else null
+            json.getString("provider"), json.getString("apiBaseUrl"), json.getString("modelName"),
+            json.optJSONObject("headers")?.let { fields ->
+                fields.keys().asSequence().associateWith { fields.getString(it) }
+            }.orEmpty()) else null
         return LoadedAiKey(json.getString("apiKey"), configuration = configuration)
     }
 
     private fun encode(key: String, configuration: AiKeyConfiguration?): String {
         val json = JSONObject().put("apiKey", key)
-        configuration?.let { json.put("provider", it.provider).put("apiBaseUrl", it.apiBaseUrl).put("modelName", it.modelName) }
+        configuration?.let { json.put("provider", it.provider).put("apiBaseUrl", it.apiBaseUrl).put("modelName", it.modelName).put("headers", JSONObject(it.headers)) }
         return CONFIG_PREFIX + json.toString()
     }
 

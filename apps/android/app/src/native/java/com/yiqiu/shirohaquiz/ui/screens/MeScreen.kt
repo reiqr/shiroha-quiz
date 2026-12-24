@@ -64,6 +64,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yiqiu.shirohaquiz.R
+import com.yiqiu.shirohaquiz.ai.AiHeaders
 import com.yiqiu.shirohaquiz.ai.ShirohaAiClient
 import com.yiqiu.shirohaquiz.state.QuizBank
 import com.yiqiu.shirohaquiz.state.QuizRepository
@@ -961,7 +962,9 @@ private fun AiSettingsPanel(context: Context) {
     var apiBaseUrl by remember {
         mutableStateOf(QuizRepository.aiApiBaseUrl.ifBlank { aiProviderPreset(QuizRepository.aiProvider)?.apiBaseUrl.orEmpty() })
     }
-    var apiKey by remember { mutableStateOf(QuizRepository.aiApiKey) }
+    var apiKey by remember(provider, apiBaseUrl) {
+        mutableStateOf(if (provider == QuizRepository.aiProvider && apiBaseUrl.trim() == QuizRepository.aiApiBaseUrl) QuizRepository.aiApiKey else "")
+    }
     var modelName by remember {
         mutableStateOf(QuizRepository.aiModelName.ifBlank { aiProviderPreset(QuizRepository.aiProvider)?.modelName.orEmpty() })
     }
@@ -984,6 +987,13 @@ private fun AiSettingsPanel(context: Context) {
         picker = false
         statusText = null
     }
+    var headerRows by remember(provider, apiBaseUrl) {
+        mutableStateOf(QuizRepository.headersFor(apiBaseUrl, provider).toList())
+    }
+    fun checkedHeaders() = runCatching { AiHeaders.validate(headerRows) }.onFailure {
+        statusWarning = true
+        statusText = it.message
+    }.getOrNull()
     var showClearAiConfigConfirm by remember { mutableStateOf(false) }
     val aiScope = rememberCoroutineScope()
     LaunchedEffect(QuizRepository.aiCredentialWarning) {
@@ -999,6 +1009,7 @@ private fun AiSettingsPanel(context: Context) {
             onConfirm = {
                 val cleared = QuizRepository.clearAiConfig(context)
                 if (cleared) {
+                    headerRows = emptyList()
                     apiBaseUrl = ""
                     apiKey = ""
                     modelName = ""
@@ -1072,12 +1083,14 @@ private fun AiSettingsPanel(context: Context) {
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
+        AiHeaderEditor(headerRows) { resetModels(); headerRows = it }
         TextButton(onClick = {
             if (modelRequest != null) {
                 resetModels()
                 statusText = "已取消获取模型列表。"
                 return@TextButton
             }
+            val headers = checkedHeaders() ?: return@TextButton
             val address = apiBaseUrl
             val key = apiKey
             val timeout = timeoutSeconds.toIntOrNull() ?: QuizRepository.aiTimeoutSeconds
@@ -1085,7 +1098,7 @@ private fun AiSettingsPanel(context: Context) {
             statusWarning = false
             modelRequest = aiScope.launch {
                 val result = runCatching {
-                    ShirohaAiClient.fetchModels(address, key, timeout)
+                    ShirohaAiClient.fetchModels(address, key, timeout, headers)
                 }
                 if (!isActive) return@launch
                 modelRequest = null
@@ -1122,6 +1135,7 @@ private fun AiSettingsPanel(context: Context) {
                 onClick = {
                     val saved = QuizRepository.setAiInterfaceConfig(
                         context = context,
+                        headers = checkedHeaders() ?: return@TextButton,
                         provider = provider,
                         apiBaseUrl = apiBaseUrl,
                         apiKey = apiKey,
@@ -1141,6 +1155,10 @@ private fun AiSettingsPanel(context: Context) {
                         statusWarning = true
                         return@TextButton
                     }
+                    val headers = checkedHeaders() ?: return@TextButton
+                    val address = apiBaseUrl
+                    val secret = apiKey
+                    val model = modelName
                     isTestingConnection = true
                     statusText = "正在测试 AI 接口连接……"
                     statusWarning = false
@@ -1148,9 +1166,9 @@ private fun AiSettingsPanel(context: Context) {
                         val result = runCatching {
                             withContext(Dispatchers.IO) {
                                 ShirohaAiClient.testConnection(
-                                    apiBaseUrl = apiBaseUrl,
-                                    apiKey = apiKey,
-                                    modelName = modelName,
+                                    headers = headers, apiBaseUrl = address,
+                                    apiKey = secret,
+                                    modelName = model,
                                     timeoutSeconds = timeoutSeconds.toIntOrNull() ?: QuizRepository.aiTimeoutSeconds
                                 )
                             }

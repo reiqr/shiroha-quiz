@@ -14,6 +14,17 @@ import org.robolectric.annotation.Config
 class AiApiKeyStoreTest {
     private val preferences get() = RuntimeEnvironment.getApplication().getSharedPreferences("key-store-test", Context.MODE_PRIVATE)
 
+    @Test fun customHeadersAreStoredOnlyWithSecretAndClearedWithIt() {
+        val store = AiApiKeyStore(preferences, FakeSecrets())
+        val config = AiKeyConfiguration("local", "http://localhost", "test", mapOf("X-Test" to "hidden-value"))
+        assertTrue(store.save("", config).success)
+        assertEquals(config, store.load().configuration)
+        assertFalse(preferences.all.toString().contains("hidden-value"))
+        assertFalse(config.toString().contains("hidden-value"))
+        assertTrue(store.clear().success)
+        assertNull(store.load().configuration)
+    }
+
     @Test fun secureValueWinsOverStalePlaintextAndCleansIt() {
         preferences.edit().putString(AiApiKeyStore.LEGACY_KEY, "stale-key").commit()
         val secrets = FakeSecrets().apply { values[AiApiKeyStore.SECRET_KEY] = "secure-key" }

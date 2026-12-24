@@ -688,6 +688,7 @@ object QuizRepository {
         aiApiKey = loadedAiKey.apiKey
         aiCredentialWarning = loadedAiKey.warning
         aiModelName = prefs.getString(KEY_AI_MODEL_NAME, "") ?: ""
+        aiHeaders = loadedAiKey.configuration?.headers.orEmpty()
         loadedAiKey.configuration?.let { configuration ->
             aiProvider = configuration.provider
             aiApiBaseUrl = configuration.apiBaseUrl
@@ -2658,18 +2659,27 @@ object QuizRepository {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE), SecureSecretStore(context)
     )
 
+    internal var aiHeaders: Map<String, String> = emptyMap()
+        private set
+
+    internal fun headersFor(address: String, provider: String = aiProvider): Map<String, String> =
+        if (address.trim() == aiApiBaseUrl && provider == aiProvider) aiHeaders else emptyMap()
+
     fun setAiInterfaceConfig(
         context: Context,
         provider: String,
         apiBaseUrl: String,
         apiKey: String,
-        modelName: String
+        modelName: String,
+        headers: Map<String, String> = headersFor(apiBaseUrl, provider)
     ): Boolean {
-        val configuration = AiKeyConfiguration(provider.ifBlank { "DeepSeek" }, apiBaseUrl.trim(), modelName.trim())
+        val configuration = AiKeyConfiguration(provider.ifBlank { "DeepSeek" }, apiBaseUrl.trim(), modelName.trim(),
+            com.yiqiu.shirohaquiz.ai.AiHeaders.validate(headers.toList()))
         val result = aiKeyStore(context).save(apiKey, configuration)
         aiCredentialWarning = result.warning
         if (!result.success) return false
         appContext = context.applicationContext
+        aiHeaders = configuration.headers
         aiProvider = provider.ifBlank { "DeepSeek" }
         aiApiBaseUrl = apiBaseUrl.trim()
         aiApiKey = apiKey.trim()
@@ -2738,6 +2748,7 @@ object QuizRepository {
         aiCredentialWarning = result.warning
         if (!result.success) return false
         appContext = context.applicationContext
+        aiHeaders = emptyMap()
         aiApiBaseUrl = ""
         aiApiKey = ""
         aiModelName = ""

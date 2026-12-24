@@ -1019,6 +1019,7 @@ fun PracticeScreen(
                     )
                 }
                 autoNextScope.launch {
+                    val conversationId = java.util.UUID.randomUUID().toString()
                     val requestUserAnswer = effectiveResult?.userAnswer ?: displayedSelection
                     val aiQuestion = practiceQuestionForDisplay(question, displayOptions)
                     val aiUserAnswer = practiceAnswersForDisplay(requestUserAnswer, displayAnswerMap)
@@ -1028,6 +1029,7 @@ fun PracticeScreen(
                                 apiBaseUrl = QuizRepository.aiApiBaseUrl,
                                 apiKey = QuizRepository.aiApiKey,
                                 modelName = QuizRepository.aiModelName,
+                                sessionId = conversationId,
                                 question = aiQuestion,
                                 userAnswer = aiUserAnswer,
                                 prompts = QuizRepository.aiInstructions, timeoutSeconds = QuizRepository.aiTimeoutSeconds
@@ -1037,6 +1039,7 @@ fun PracticeScreen(
                     result.onSuccess { analysis ->
                         updateSingleQuestionAiSession { state ->
                             state.copy(
+                                sessionId = conversationId,
                                 initialAnalysis = analysis,
                                 analysis = analysis,
                                 messages = emptyList(),
@@ -1103,6 +1106,7 @@ fun PracticeScreen(
                                     userAnswer = aiUserAnswer,
                                     initialAnalysis = initialAnalysis,
                                     currentAnalysisDraft = currentAnalysis.analysis,
+                                    sessionId = currentAiState.sessionId,
                                     conversation = conversation,
                                     followUp = followUp,
                                     prompts = QuizRepository.aiInstructions, timeoutSeconds = QuizRepository.aiTimeoutSeconds
@@ -3935,6 +3939,7 @@ private data class SingleQuestionAiChatMessage(
 )
 
 private data class SingleQuestionAiSessionState(
+    val sessionId: String = java.util.UUID.randomUUID().toString(),
     val initialAnalysis: AiSingleQuestionAnalysis? = null,
     val analysis: AiSingleQuestionAnalysis? = null,
     val messages: List<SingleQuestionAiChatMessage> = emptyList(),

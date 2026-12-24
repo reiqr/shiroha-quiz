@@ -90,10 +90,13 @@ class ShirohaAiClientLocalTest {
                         headers
                     }
                 }
-                val models = ShirohaAiClient.listModels("http://127.0.0.1:${server.localPort}", "test-key", 15)
+                val models = ShirohaAiClient.listModels("http://127.0.0.1:${server.localPort}", "test-key", 15,
+                    headers = mapOf("X-Api-Key" to "{{api_key}}", "x-opencode-session" to "{{session_id}}"))
                 assertEquals(listOf("deepseek-chat", "qwen3:8b"), models)
                 val headers = received.get(5, TimeUnit.SECONDS)
                 assertEquals("GET /v1/models HTTP/1.1", headers.first())
+                assertTrue(headers.any { it.equals("X-Api-Key: test-key", ignoreCase = true) })
+                assertTrue(headers.any { it.startsWith("x-opencode-session: ", true) && !it.contains("{{") })
                 assertTrue(headers.any { it.equals("Authorization: Bearer test-key", ignoreCase = true) })
             }
         } finally { executor.shutdownNow() }
