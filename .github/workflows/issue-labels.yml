@@ -1,0 +1,45 @@
+name: 按议题标题补充分类标签
+
+on:
+  issues:
+    types: [opened, edited, reopened]
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: |
+            const repo = context.repo
+            const api = github.rest.issues
+
+            function missingLabel(issue) {
+              // 人工分类优先。仓库的 issues 列表也包含 PR。
+              if (issue.pull_request || issue.labels.some(l => /^(bug|enhancement)$/i.test(l.name))) return
+              if (/^\[bug\]/i.test(issue.title)) return 'bug'
+              if (/^\[feature\]/i.test(issue.title)) return 'enhancement'
+            }
+
+            async function fill(number) {
+              const target = { ...repo, issue_number: number }
+              const { data } = await api.get(target)
+              const label = missingLabel(data)
+              if (!label) return
+              await api.addLabels({ ...target, labels: [label] })
+              core.info('#' + number + ' + ' + label)
+            }
+
+            if (context.eventName === 'workflow_dispatch') {
+              // 手动补齐历史议题，包含已关闭的议题。
+              const issues = await github.paginate(api.listForRepo, { ...repo, state: 'all', per_page: 100 })
+              for (const issue of issues) {
+                if (missingLabel(issue)) await fill(issue.number)
+              }
+            } else if (context.payload.action !== 'edited' || context.payload.changes?.title) {
+              await fill(context.payload.issue.number)
+            }
