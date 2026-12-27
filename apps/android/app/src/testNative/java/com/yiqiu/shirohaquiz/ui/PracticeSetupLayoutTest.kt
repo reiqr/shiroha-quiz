@@ -30,6 +30,8 @@ import com.yiqiu.shirohaquiz.state.QuizBank
 import com.yiqiu.shirohaquiz.state.QuizRepository
 import com.yiqiu.shirohaquiz.ui.app.ShirohaAppShell
 import com.yiqiu.shirohaquiz.ui.screens.PracticeScreen
+import com.yiqiu.shirohaquiz.ui.screens.QuestionSearchScreen
+import com.yiqiu.shirohaquiz.state.SearchPracticeScope
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaQuizTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -130,6 +132,13 @@ class PracticeSetupLayoutTest {
             QuizRepository.PRACTICE_MODE_INSTANT, height = 1050, customRangeEntry = "51-100")
     }
 
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "zh-rCN-w360dp-h720dp-normal-port-mdpi")
+    @Test fun searchSelectionCanStartRecitationOnCompactScreen() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
+            QuizRepository.PRACTICE_MODE_INSTANT, width = 360, height = 720, search = true)
+    }
+
     @Test fun tabletAnalysisKeepsSummaryWithoutIllustration() {
         assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
             QuizRepository.PRACTICE_MODE_INSTANT, width = 1180, height = 780, analysis = true)
@@ -143,6 +152,31 @@ class PracticeSetupLayoutTest {
     @Test fun shortPracticeQuestionKeepsExitNearTheQuestion() {
         assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
             QuizRepository.PRACTICE_MODE_INSTANT, height = 1050, answerStem = "这是一道短题。")
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "zh-rCN-w1180dp-h780dp-normal-land-mdpi")
+    @Test fun widePracticeRevealsAnalysisOnlyAfterSubmission() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
+            QuizRepository.PRACTICE_MODE_INSTANT, width = 1180, height = 780,
+            answerStem = "平板练习题干", verifyPanes = true)
+    }
+
+    @Test fun wideBatchKeepsAnswerHiddenWhileDraftIsSelected() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
+            QuizRepository.PRACTICE_MODE_BATCH, width = 1024, height = 768,
+            answerStem = "平板练习题干", verifyPanes = true)
+    }
+
+    @Test fun wideRecitationScrollsMaterialAndAnalysisIndependently() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
+            "recite", width = 1000, height = 700, verifyPanes = true,
+            answerStem = "平板练习题干" + "\n长材料".repeat(42))
+    }
+
+    @Test fun narrowTabletWindowUsesSameSingleColumnAsPhone() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
+            QuizRepository.PRACTICE_MODE_INSTANT, width = 800, height = 1050, answerStem = "窄窗口题干")
     }
 
     @Test fun reciteNavigatorJumpsByAbsoluteNumberWithoutGrading() {
@@ -167,9 +201,11 @@ class PracticeSetupLayoutTest {
         useAppShell: Boolean = false,
         openImport: Boolean = false,
         answerStem: String? = null,
+        verifyPanes: Boolean = false,
         expectAnswerScroll: Boolean = false,
         verifyTabs: Boolean = false,
         analysis: Boolean = false,
+        search: Boolean = false,
         fontScale: Float = 1f,
         matching: Boolean = false,
         customRangeEntry: String? = null
@@ -215,9 +251,13 @@ class PracticeSetupLayoutTest {
             }
             if (answerStem != null) {
                 val question = Question(type = QuestionType.SINGLE, question = answerStem,
+                    analysis = "解析示例" + if (practiceMode == "recite") "\n长解析".repeat(45) else "",
                     options = listOf(Option("A", "正确"), Option("B", "错误")), answer = listOf("A"))
-                assertTrue(QuizRepository.startPracticeSession(1, setOf(QuestionType.SINGLE),
-                    sourceQuestions = listOf(question), randomize = false))
+                val questions = if (verifyPanes) listOf(question, question.copy(id = "next", question = "下一道题"),
+                    question.copy(id = "last", question = "末题")) else listOf(question)
+                assertTrue(QuizRepository.startPracticeSession(questions.size, setOf(QuestionType.SINGLE),
+                    sourceQuestions = questions, randomize = false, reciteMode = practiceMode == "recite",
+                    practiceMode = practiceMode, batchGroupSize = 2))
             }
             if (verifyTabs) {
                 val bank = QuizRepository.banks.first()
@@ -226,9 +266,17 @@ class PracticeSetupLayoutTest {
             }
             composeView.setParentCompositionContext(recomposer)
             controller.get().setContentView(composeView)
+            val selection = androidx.compose.runtime.mutableStateOf<Set<String>?>(null)
+            var requested: SearchPracticeScope? = null
             composeView.setContent {
                 ShirohaQuizTheme(darkTheme = !useAppShell) {
-                    if (analysis) com.yiqiu.shirohaquiz.ui.screens.InsightsScreen(null, {}, {}, {})
+                    if (search) androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
+                        QuestionSearchScreen({}, {}, selection.value, { selection.value = it }, { requested = it })
+                    }
+                    else if (verifyPanes) androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
+                        PracticeScreen()
+                    }
+                    else if (analysis) com.yiqiu.shirohaquiz.ui.screens.InsightsScreen(null, {}, {}, {})
                     else if (useAppShell) CompositionLocalProvider(
                         LocalDensity provides Density(LocalDensity.current.density, fontScale)
                     ) { ShirohaAppShell() }
@@ -250,6 +298,46 @@ class PracticeSetupLayoutTest {
             fun nodes(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::nodes)
             fun currentNodes() = nodes(requireNotNull(root(composeView)).semanticsOwner.rootSemanticsNode)
             repeat(5) { frame() }
+            if (search) {
+                val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(bitmap)
+                fun clickAction(label: String) {
+                    composeView.draw(canvas)
+                    val button = currentNodes().first { node ->
+                        node.config.getOrNull(SemanticsActions.OnClick) != null &&
+                            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label }
+                    }
+                    val position = button.positionInRoot
+                    assertTrue("$label $position ${button.size}", button.boundsInRoot.height >= 40 && button.size.width >= 48 &&
+                        position.y >= 0 && position.y + button.size.height <= height &&
+                        position.x >= 0 && position.x + button.size.width <= width)
+                    val now = SystemClock.uptimeMillis()
+                    for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                        val event = android.view.MotionEvent.obtain(now, now + action * 20L, action,
+                            position.x + button.size.width / 2f, position.y + button.size.height / 2f, 0)
+                        event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                        assertTrue(label, (root(composeView) as View).dispatchTouchEvent(event))
+                        event.recycle()
+                        frame()
+                    }
+                    repeat(5) { frame() }
+                }
+                val input = currentNodes().single { it.config.getOrNull(SemanticsActions.SetText) != null }
+                assertTrue(input.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("测试题")))
+                for (tick in 1..60) {
+                    frame()
+                    if (currentNodes().any { it.config.getOrNull(SemanticsProperties.Text).orEmpty().any { text -> text.text == "选择" } }) break
+                }
+                repeat(3) { frame() }
+                clickAction("选择")
+                assertEquals(emptySet<String>(), selection.value)
+                clickAction("全选")
+                clickAction("背题")
+                val scope = requireNotNull(requested)
+                assertTrue(scope.recite)
+                assertEquals(QuestionType.entries.size, scope.sources(QuizRepository.banks).size)
+                return 0 to 0f
+            }
             if (matching) {
                 fun labels(text: String) = currentNodes().filter { node ->
                     node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.contains(text) }
@@ -309,6 +397,17 @@ class PracticeSetupLayoutTest {
                 }
                 println("Root gaps px (density=$density, scale=$fontScale): $gaps")
                 gaps.forEach { (label, gap) -> assertEquals("$label / $gaps", 24f * density, gap, 2f) }
+                fun rows(label: String) = currentNodes().filter { node ->
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label }
+                }
+                assertTrue(rows("答题反馈").isEmpty())
+                assertTrue(rows("自动切题延迟").isEmpty())
+                val preference = rows("刷题偏好").first { it.config.getOrNull(SemanticsActions.OnClick) != null }
+                assertTrue(preference.config[SemanticsActions.OnClick].action!!.invoke())
+                repeat(28) { frame() }
+                for (title in listOf("答题反馈", "自动切题延迟")) {
+                    assertTrue(title, rows(title).any { it.config.getOrNull(SemanticsActions.OnClick) != null })
+                }
                 return 0 to 0f
             }
             if (useAppShell) {
@@ -413,6 +512,45 @@ class PracticeSetupLayoutTest {
             }
             val all = currentNodes().filter { it.layoutInfo.isPlaced }
             if (answerStem != null) {
+                if (verifyPanes) {
+                    fun tagged(tag: String) = currentNodes().single { it.config.getOrNull(SemanticsProperties.TestTag) == tag }
+                    fun label(prefix: String) = currentNodes().firstOrNull { node ->
+                        node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.startsWith(prefix) }
+                    }
+                    val left = tagged("practice_question_pane")
+                    val right = tagged("practice_review_pane")
+                    assertTrue(left.boundsInRoot.right < right.boundsInRoot.left)
+                    assertTrue(requireNotNull(label("下一题")).boundsInRoot.left >= right.boundsInRoot.left)
+                    if (practiceMode != "recite") {
+                        assertTrue(label("解析示例") == null && label("正确答案") == null)
+                        QuizRepository.toggleAnswer("A", false)
+                        repeat(4) { frame() }
+                        assertTrue(label("解析示例") == null && label("正确答案") == null)
+                        if (practiceMode == QuizRepository.PRACTICE_MODE_BATCH) assertTrue(QuizRepository.submitPracticeBatch())
+                        else QuizRepository.submitPracticeQuestion()
+                        repeat(6) { frame() }
+                    }
+                    val stem = requireNotNull(label("平板练习题干")).boundsInRoot
+                    val analysisBounds = requireNotNull(label("解析示例")).boundsInRoot
+                    assertTrue("题干与解析应同时可见：$stem / $analysisBounds",
+                        stem.height > 0 && analysisBounds.height > 0 && stem.right < analysisBounds.left)
+                    if (practiceMode == "recite") {
+                        fun offset(tag: String) = tagged(tag).config[SemanticsProperties.VerticalScrollAxisRange].value()
+                        assertTrue(left.config[SemanticsActions.ScrollBy].action!!.invoke(0f, 220f))
+                        repeat(40) { frame() }
+                        assertTrue(offset("practice_question_pane") > 0f)
+                        assertEquals(0f, offset("practice_review_pane"), 1f)
+                        assertTrue(right.config[SemanticsActions.ScrollBy].action!!.invoke(0f, 150f))
+                        repeat(40) { frame() }
+                        assertTrue(offset("practice_review_pane") > 0f)
+                        QuizRepository.nextQuestion()
+                        repeat(6) { frame() }
+                        assertEquals(0f, offset("practice_question_pane"), 1f)
+                        assertEquals(0f, offset("practice_review_pane"), 1f)
+                    }
+                    return 0 to 0f
+                }
+                assertTrue(all.none { it.config.getOrNull(SemanticsProperties.TestTag) == "practice_review_pane" })
                 val viewport = all.single { it.config.getOrNull(SemanticsProperties.TestTag) == "practice_viewport" }
                 val exit = all.first { "退出练习" in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
                 val scroll = all.mapNotNull { it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) }.single()

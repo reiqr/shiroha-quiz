@@ -3,6 +3,12 @@ package com.yiqiu.shirohaquiz.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +24,8 @@ import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -27,6 +35,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,6 +59,7 @@ import com.yiqiu.shirohaquiz.state.QuestionSearchEngine
 import com.yiqiu.shirohaquiz.state.QuestionSearchMatchedField
 import com.yiqiu.shirohaquiz.state.QuestionSearchResult
 import com.yiqiu.shirohaquiz.state.QuestionSearchScope
+import com.yiqiu.shirohaquiz.state.SearchPracticeScope
 import com.yiqiu.shirohaquiz.state.QuizBank
 import com.yiqiu.shirohaquiz.state.QuizRepository
 import com.yiqiu.shirohaquiz.ui.components.ActionPillButton
@@ -67,7 +81,10 @@ private const val SCOPE_BANK_PREFIX = "bank:"
 @Composable
 fun QuestionSearchScreen(
     onBack: () -> Unit,
-    onOpenBankDetail: (String) -> Unit
+    onOpenBankDetail: (String) -> Unit,
+    selectedKeys: Set<String>?,
+    onSelectionChange: (Set<String>?) -> Unit,
+    onPractice: (SearchPracticeScope) -> Unit
 ) {
     val banks = QuizRepository.banks
     val practiceBanks = QuizRepository.currentPracticeScopeBanks()
@@ -78,20 +95,38 @@ fun QuestionSearchScreen(
     var showScopeDialog by remember { mutableStateOf(false) }
     var expandedResultKeys by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
 
-    val scope = selectedScopeKey.toSearchScope()
     val scopeLabel = selectedScopeKey.scopeLabel(banks)
-    val results = QuestionSearchEngine.search(
-        banks = if (selectedScopeKey == SCOPE_PRACTICE) practiceBanks else banks,
-        activeBankId = null,
-        query = query,
-        scope = scope
-    )
+    val searchBanks = if (selectedScopeKey == SCOPE_PRACTICE) practiceBanks else banks.toList()
+    // Invalidate actions immediately when input changes, even while the next search is running.
+    val keywords = query.trim()
+    val scope = selectedScopeKey.toSearchScope()
+    var matches by remember(searchBanks, keywords, scope) {
+        mutableStateOf<List<QuestionSearchResult>?>(null)
+    }
+    LaunchedEffect(searchBanks, keywords, scope) {
+        if (keywords.isNotEmpty()) matches = withContext(Dispatchers.Default) {
+            QuestionSearchEngine.search(searchBanks, null, keywords, scope) { ensureActive() }
+        }
+    }
+    val results = matches.orEmpty()
+    val selectable = remember(results, QuizRepository.slashedQuestions.toList()) {
+        results.filterNot { QuizRepository.isQuestionSlashed(it.bankId, it.question) }
+    }
+    val chosen = remember(selectable, selectedKeys) {
+        if (selectedKeys == null) selectable else selectable.filter { it.key in selectedKeys }
+    }
+    fun resetSelection() {
+        expandedResultKeys = emptyList()
+        onSelectionChange(null)
+    }
+    androidx.activity.compose.BackHandler(enabled = selectedKeys != null) { onSelectionChange(null) }
 
     if (showScopeDialog) {
         SearchScopeDialog(
             banks = banks,
             selectedScopeKey = selectedScopeKey,
             onSelect = { key ->
+                if (key != selectedScopeKey) resetSelection()
                 selectedScopeKey = key
                 showScopeDialog = false
             },
@@ -99,124 +134,171 @@ fun QuestionSearchScreen(
         )
     }
 
-    Column(
-        modifier = Modifier
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = ShirohaSpacing.Xl, vertical = ShirohaSpacing.Sm),
-        verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
-    ) {
-        ShirohaHeader(
-            kicker = "Search",
-            title = "题目搜索",
-            subtitle = "搜题干、选项、答案或解析。"
-        )
+    Column(Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = ShirohaSpacing.Xl, vertical = ShirohaSpacing.Sm),
+            verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
+        ) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)) {
+                    ShirohaHeader(
+                        kicker = "Search",
+                        title = "题目搜索",
+                        subtitle = "搜题干、选项、答案或解析。"
+                    )
 
-        Row(modifier = Modifier.fillMaxWidth()) {
-            ActionPillButton(
-                icon = Icons.Rounded.ArrowBack,
-                text = "返回题库管理",
-                primary = false,
-                onClick = onBack
-            )
-        }
-
-        GlassCard(contentPadding = 16.dp) {
-            Text(
-                text = "搜索范围",
-                style = MaterialTheme.typography.labelLarge,
-                color = ShirohaColors.TextSecondary,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(8.dp))
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shirohaNoRippleClickable { showScopeDialog = true },
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(ShirohaRadius.Md),
-                color = ShirohaColors.CardWhite86,
-                border = BorderStroke(1.dp, ShirohaColors.LineStrong)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = scopeLabel,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "可切换练习范围、全部题库或指定题库",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        ActionPillButton(
+                            icon = Icons.Rounded.ArrowBack,
+                            text = "返回题库管理",
+                            primary = false,
+                            onClick = onBack
                         )
                     }
-                    Icon(
-                        imageVector = Icons.Rounded.ExpandMore,
-                        contentDescription = "选择搜索范围",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth(),
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = "搜索"
-                    )
-                },
-                placeholder = { Text("搜题干、选项、答案或解析") },
-                singleLine = true
-            )
-        }
 
-        when {
-            query.isBlank() -> SearchEmptyState(
-                title = "输入关键词开始搜索",
-                desc = "可以输入题干片段、选项内容、答案或解析里的关键词。"
-            )
-
-            results.isEmpty() -> SearchEmptyState(
-                title = "没有找到相关题目",
-                desc = "可以换一个关键词，或切换到全部题库搜索。"
-            )
-
-            else -> {
-                Text(
-                    text = "共找到 ${results.size} 题",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                results.forEach { result ->
-                    val expanded = result.key in expandedResultKeys
-                    QuestionSearchResultCard(
-                        result = result,
-                        expanded = expanded,
-                        onToggleExpanded = {
-                            expandedResultKeys = if (expanded) {
-                                expandedResultKeys - result.key
-                            } else {
-                                (expandedResultKeys + result.key).distinct()
+                    GlassCard(contentPadding = 16.dp) {
+                        Text(
+                            text = "搜索范围",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ShirohaColors.TextSecondary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .shirohaNoRippleClickable { showScopeDialog = true },
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(ShirohaRadius.Md),
+                            color = ShirohaColors.CardWhite86,
+                            border = BorderStroke(1.dp, ShirohaColors.LineStrong)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = scopeLabel,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "可切换练习范围、全部题库或指定题库",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.ExpandMore,
+                                    contentDescription = "选择搜索范围",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
-                        },
-                        onOpenBankDetail = onOpenBankDetail
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = {
+                                if (it != query) resetSelection()
+                                query = it
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = "搜索"
+                                )
+                            },
+                            placeholder = { Text("搜题干、选项、答案或解析") },
+                            singleLine = true
+                        )
+                    }
+
+                    when {
+                        query.isBlank() -> SearchEmptyState(
+                            title = "输入关键词开始搜索",
+                            desc = "可以输入题干片段、选项内容、答案或解析里的关键词。"
+                        )
+
+                        matches == null -> Text("正在搜索…")
+                        results.isEmpty() -> SearchEmptyState(
+                            title = "没有找到相关题目",
+                            desc = "可以换一个关键词，或切换到全部题库搜索。"
+                        )
+
+                        else -> {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = if (selectedKeys == null) "共找到 ${results.size} 题" else "已选 ${chosen.size} 题",
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (selectedKeys != null) {
+                                    val all = chosen.size == selectable.size
+                                    TextButton(onClick = {
+                                        onSelectionChange(if (all) emptySet() else selectable.map { it.key }.toSet())
+                                    }) { Text(if (all) "清空" else "全选") }
+                                }
+                                if (selectable.isNotEmpty()) {
+                                    TextButton(onClick = { onSelectionChange(if (selectedKeys == null) emptySet() else null) }) {
+                                        Text(if (selectedKeys == null) "选择" else "取消")
+                                    }
+                                }
+                            }
+                            if (results.size > selectable.size) {
+                                Text("已斩的 ${results.size - selectable.size} 题不参与练习。", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+            items(results, key = { it.key }) { result ->
+                val expanded = result.key in expandedResultKeys
+                QuestionSearchResultCard(
+                    result = result,
+                    selected = selectedKeys?.contains(result.key),
+                    enabled = selectedKeys == null || !QuizRepository.isQuestionSlashed(result.bankId, result.question),
+                    expanded = selectedKeys == null && expanded,
+                    onToggleExpanded = {
+                        if (selectedKeys != null) {
+                            onSelectionChange(if (result.key in selectedKeys) selectedKeys - result.key else selectedKeys + result.key)
+                        } else {
+                            expandedResultKeys = if (expanded) expandedResultKeys - result.key else expandedResultKeys + result.key
+                        }
+                    },
+                    onOpenBankDetail = onOpenBankDetail
+                )
+            }
+        }
+        if (selectable.isNotEmpty()) {
+            val busy = QuizRepository.practiceQuestions.isNotEmpty()
+            Column(Modifier.padding(horizontal = ShirohaSpacing.Xl, vertical = ShirohaSpacing.Sm)) {
+                if (busy) Text("请先在练习页保存或结束当前练习。", style = MaterialTheme.typography.bodySmall)
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(ShirohaSpacing.Sm)
+                ) {
+                    ActionPillButton(
+                        icon = Icons.Rounded.Visibility, text = "背题", primary = false,
+                        enabled = !busy && chosen.isNotEmpty(), modifier = Modifier.weight(1f), fillWidthContent = true,
+                        onClick = { onPractice(SearchPracticeScope(query, chosen, recite = true)) }
+                    )
+                    ActionPillButton(
+                        icon = Icons.Rounded.PlayArrow, text = "练习 ${chosen.size} 题",
+                        enabled = !busy && chosen.isNotEmpty(), modifier = Modifier.weight(1.5f),
+                        fillWidthContent = true, textMaxLines = 2,
+                        onClick = { onPractice(SearchPracticeScope(query, chosen, recite = false)) }
                     )
                 }
             }
         }
-
-        Spacer(Modifier.height(ShirohaSpacing.Xl))
     }
 }
 
@@ -349,6 +431,8 @@ private fun SearchEmptyState(title: String, desc: String) {
 @Composable
 private fun QuestionSearchResultCard(
     result: QuestionSearchResult,
+    selected: Boolean?,
+    enabled: Boolean,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
     onOpenBankDetail: (String) -> Unit
@@ -356,7 +440,8 @@ private fun QuestionSearchResultCard(
     val question = result.question
 
     GlassCard(
-        modifier = Modifier.shirohaNoRippleClickable(onClick = onToggleExpanded),
+        modifier = if (selected == null) Modifier.shirohaNoRippleClickable(onClick = onToggleExpanded)
+            else Modifier.toggleable(selected, enabled = enabled, role = Role.Checkbox) { onToggleExpanded() },
         contentPadding = 16.dp
     ) {
         Row(
@@ -377,7 +462,9 @@ private fun QuestionSearchResultCard(
                     fontWeight = FontWeight.SemiBold
                 )
             }
-            StatusChip(if (expanded) "收起" else "展开", selected = expanded)
+            if (selected == null) StatusChip(if (expanded) "收起" else "展开", selected = expanded)
+            else if (enabled) Checkbox(checked = selected, onCheckedChange = null)
+            else StatusChip("已斩", selected = false)
         }
         Spacer(Modifier.height(10.dp))
         MathText(
@@ -427,7 +514,7 @@ private fun QuestionSearchResultCard(
         } else if (question.analysis.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
             MathText(
-                text = "解析：${question.analysis}",
+                text = "解析：${com.yiqiu.shirohaquiz.importer.model.OptionPictures.forModel(question.analysis)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
@@ -471,7 +558,7 @@ private fun FullQuestionInfo(question: Question) {
         }
     )
     if (question.analysis.isNotBlank()) {
-        SearchInfoBlock(label = "解析", text = question.analysis)
+        com.yiqiu.shirohaquiz.ui.components.OptionRichText("解析：${question.analysis}", MaterialTheme.typography.bodyMedium, MaterialTheme.colorScheme.onSurface)
     }
     if (question.category.isNotBlank()) {
         SearchInfoBlock(label = "分类", text = question.category)

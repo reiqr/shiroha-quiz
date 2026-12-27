@@ -9,6 +9,7 @@ data class SectionInfo(
 )
 
 object SectionTitleParser {
+    private val medicalSection = Regex("""^[\[(]?\s*A\s*(?:[1-4]|3\s*/\s*A?4)\s*型题\s*[\])]?$""", RegexOption.IGNORE_CASE)
     private val chineseIndex = "[一二三四五六七八九十百]+"
     private val leadingIndexRegex = Regex("""^\s*(?:第?${chineseIndex}[、.．、]?|第?\d{1,3}[、.．、]?|\(\s*${chineseIndex}\s*\)|（\s*${chineseIndex}\s*）)?\s*""")
     private val arabicNumberedRemainderRegex = Regex("""^\s*\d{1,4}\s*[.、．:：)）]\s*(.+)$""")
@@ -51,6 +52,7 @@ object SectionTitleParser {
         val simplified = leadingIndexRegex.replace(title, "")
             .replace(Regex("""[\s:：]+$"""), "")
 
+        if (medicalSection.matches(simplified)) return SectionInfo(title, QuestionType.SINGLE)
         val leadingType = QuestionTypeLabelParser.extractLeading(simplified)
         if (leadingType != null) {
             return if (leadingType.remainder.isBlank() || looksLikeTypeSectionRemainder(leadingType.remainder)) {

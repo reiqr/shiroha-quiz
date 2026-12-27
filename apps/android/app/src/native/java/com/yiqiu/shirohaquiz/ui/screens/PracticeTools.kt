@@ -54,7 +54,7 @@ internal fun StudyChoice(selected: Boolean, onClick: () -> Unit, label: @Composa
 }
 
 @Composable
-internal fun ProgressChoices(seen: Int, total: Int, analysis: () -> Unit) {
+internal fun ProgressChoices(seen: Int, total: Int, filter: Int, onFilterChange: (Int) -> Unit, analysis: () -> Unit) {
     val ratio = if (total == 0) 0f else seen.toFloat() / total
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("已练 $seen / $total · 未做 ${total - seen}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -63,21 +63,27 @@ internal fun ProgressChoices(seen: Int, total: Int, analysis: () -> Unit) {
     LinearProgressIndicator(progress = { ratio }, modifier = Modifier.fillMaxWidth(), trackColor = MaterialTheme.colorScheme.primary.copy(alpha = .12f))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf("全部", "只练未做", "只练已做").forEachIndexed { index, label ->
-            StudyChoice(Quiz.progressFilter == index, { Quiz.progressFilter = index }, { Text(label) })
+            StudyChoice(filter == index, { onFilterChange(index) }, { Text(label) })
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AskDialog(question: Question, submitted: Boolean, bank: String?, close: () -> Unit) {
-    val scope = rememberCoroutineScope()
+internal fun AskDialog(question: Question, submitted: Boolean, bank: String?, round: PracticeRoundState? = null, onClose: () -> Unit) {
+    val scope = round?.requests ?: rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
-    var input by rememberSaveable(bank, question.id) { mutableStateOf("") }
-    val sessionId = remember(bank, question.id) { java.util.UUID.randomUUID().toString() }
-    var turns by remember(bank, question.id) { mutableStateOf(emptyList<Pair<String, String>>()) }
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val entry = rememberSaveable(bank, question.id) { java.util.UUID.randomUUID().toString() }
+    val chat = remember(round, entry) { round?.ask(entry) ?: PracticeConversation(entry) }
+    val close = {
+        round?.closeChat()
+        onClose()
+    }
+    var input by if (round == null) rememberSaveable(bank, question.id) { mutableStateOf("") } else chat.input
+    val sessionId = chat.id
+    var turns by chat.turns
+    var loading by chat.loading
+    var error by chat.error
     val scroll = rememberScrollState()
     val note = Quiz.noteFor(bank, question.id) ?: StudyNote()
     val canSave = remember(bank, question.id) {
@@ -140,7 +146,7 @@ internal fun AskDialog(question: Question, submitted: Boolean, bank: String?, cl
                     val history = turns.joinToString("\n\n") { (q, a) -> "我 · $q\nAI · $a" }
                     error = null
                     loading = true
-                    scope.launch {
+                    chat.job = scope.launch {
                         try {
                             val reply = withContext(Dispatchers.IO) {
                                 ShirohaAiClient.askConcept(Quiz.aiApiBaseUrl, Quiz.aiApiKey, Quiz.aiModelName,

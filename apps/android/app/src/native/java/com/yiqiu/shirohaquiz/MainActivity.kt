@@ -1,10 +1,23 @@
 package com.yiqiu.shirohaquiz
 
 import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalContext
+import com.yiqiu.shirohaquiz.sync.webdav.WebDavAutoBackup
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.content.ComponentCallbacks2
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -61,19 +74,20 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        QuizRepository.init(applicationContext)
-        DocumentRecognitionManager.init(applicationContext)
-        com.yiqiu.shirohaquiz.sync.webdav.WebDavAutoBackup.schedule(applicationContext)
-        LauncherIconSwitcher.applyShirohaMode(applicationContext, QuizRepository.shirohaModeEnabled)
-        applyStatusBarTheme(QuizRepository.darkThemeEnabled)
+        val started = SystemClock.elapsedRealtime()
         setContent {
-            val darkTheme = if (QuizRepository.followSystem) androidx.compose.foundation.isSystemInDarkTheme() else QuizRepository.darkThemeEnabled
-            SideEffect {
-                applyStatusBarTheme(darkTheme)
-            }
-            ShirohaQuizTheme(darkTheme = darkTheme) {
-                ShirohaStartupGate {
-                    ShirohaAppShell()
+            ShirohaStartupGate(started) {
+                val dark = if (QuizRepository.followSystem) androidx.compose.foundation.isSystemInDarkTheme() else QuizRepository.darkThemeEnabled
+                SideEffect { applyStatusBarTheme(dark) }
+                ShirohaQuizTheme(darkTheme = dark) { ShirohaAppShell() }
+                LaunchedEffect(Unit) {
+                    withFrameNanos { }
+                    reportFullyDrawn()
+                    logStartup("home", started)
+                    withContext(Dispatchers.IO) {
+                        WebDavAutoBackup.schedule(applicationContext)
+                        LauncherIconSwitcher.applyShirohaMode(applicationContext, QuizRepository.shirohaModeEnabled)
+                    }
                 }
             }
         }
@@ -99,27 +113,79 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable
-private fun ShirohaStartupGate(
-    content: @Composable () -> Unit
-) {
-    var showSplash by remember {
-        mutableStateOf(QuizRepository.shirohaModeEnabled && QuizRepository.startupSplashEnabled)
-    }
-    var splashProgress by remember { mutableFloatStateOf(0f) }
+private fun logStartup(stage: String, started: Long) {
+    if (BuildConfig.DEBUG) Log.d("ShirohaStartup", "$stage +${SystemClock.elapsedRealtime() - started}ms")
+}
 
-    LaunchedEffect(Unit) {
-        if (showSplash) {
-            splashProgress = 1f
-            delay(ShirohaMotion.SplashHoldMillis.toLong())
+@Composable
+private fun ShirohaStartupGate(started: Long, content: @Composable () -> Unit) {
+    val app = LocalContext.current.applicationContext
+    var attempt by remember { mutableStateOf(0) }
+    var error by remember(attempt) { mutableStateOf<String?>(null) }
+    var ready by remember { mutableStateOf(false) }
+    var showSplash by remember(attempt) { mutableStateOf(false) }
+    var startupDark by remember { mutableStateOf<Boolean?>(null) }
+    var splashProgress by remember(attempt) { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(attempt) {
+        var stage = "题库和学习记录"
+        val ui = this
+        try {
+            withContext(Dispatchers.IO) {
+                QuizRepository.init(app) { enabled, dark ->
+                    logStartup("preferences", started)
+                    ui.launch {
+                        startupDark = dark
+                        showSplash = enabled
+                    }
+                }
+                logStartup("repository", started)
+                stage = "文档识别"
+                DocumentRecognitionManager.init(app)
+                logStartup("documents", started)
+            }
+            ready = true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Log.e("ShirohaStartup", "$stage: ${failure.javaClass.simpleName}")
             showSplash = false
+            error = "$stage 加载失败，请重试。"
         }
     }
 
+    // The artwork and data load run concurrently. Slow restores get no extra hold.
+    var holdFinished by remember(attempt) { mutableStateOf(false) }
+    LaunchedEffect(showSplash, attempt) {
+        if (showSplash) {
+            splashProgress = 1f
+            delay(ShirohaMotion.SplashHoldMillis.toLong())
+            holdFinished = true
+        }
+    }
     Box(modifier = Modifier.fillMaxSize()) {
-        content()
+        if (ready) content() else {
+            var slow by remember(attempt) { mutableStateOf(false) }
+            LaunchedEffect(attempt) {
+                delay(500)
+                slow = true
+            }
+            val dark = startupDark ?: androidx.compose.foundation.isSystemInDarkTheme()
+            Column(
+                Modifier.fillMaxSize().background(if (dark) Color(0xFF0E1627) else Color(0xFFF4F6FB)),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if ((!showSplash && slow) || error != null) {
+                    Text(error ?: "正在加载题库…", color = if (dark) Color.White else Color(0xFF3D6096))
+                    if (error != null) Button(onClick = { attempt++ }) { Text("重试") }
+                    else LinearProgressIndicator(Modifier.padding(top = 16.dp).width(160.dp))
+                }
+            }
+        }
         AnimatedVisibility(
-            visible = showSplash,
+            visible = showSplash && !(ready && holdFinished),
+            enter = EnterTransition.None,
             exit = fadeOut(animationSpec = tween(durationMillis = ShirohaMotion.SplashFadeMillis))
         ) {
             ShirohaSplashArtwork(splashProgress)

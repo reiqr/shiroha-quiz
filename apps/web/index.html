@@ -140,7 +140,8 @@
           </div>
           <div id="single-input">
           <div class="import-source-grid">
-            <label>上传文件<input id="import-file" type="file" accept=".txt,.json,.csv,.xlsx,.docx,.doc,.pdf" /></label>
+            <a href="./data/excel-pictures.xlsx" download>下载 Excel 图片题模板</a><small>支持 XLSX 或含一份 XLSX 的 ZIP 图片包。按题行和配图、选项、解析列绑定，文件名可用 pics/a.png。</small>
+            <label>上传文件<input id="import-file" type="file" accept=".txt,.json,.csv,.xlsx,.zip,.docx,.doc,.pdf" /></label>
             <div><b>支持 Word、Excel、CSV、TXT、JSON 和 PDF</b>
               <p class="muted">可直接粘贴原文。扫描件上传后，使用 OCR 提取文字。</p></div>
           </div>
@@ -234,7 +235,7 @@
           <h2>支持的题库格式</h2>
           <p><strong>Word、TXT、Excel 和普通题库 JSON</strong> 上传后点“开始识别”，核对预览再确认导入。扫描 PDF 可先用 OCR 测试提取文字，校对后再导入。</p>
           <p><strong>多题库 JSON</strong> 可勾选来源，分别新建或合并为一个题库。预览、AI 核对、补解析和保存只包含勾选的题库。</p>
-          <p><strong>完整备份 JSON/ZIP</strong> 含学习记录，请到“设置/导出 → 导入备份 JSON/ZIP”恢复。</p>
+          <p><strong>图片 ZIP</strong> 在这里上传，包内放一份 XLSX 和配图。<strong>完整备份 JSON/ZIP</strong> 含学习记录，请到“设置/导出 → 导入备份 JSON/ZIP”恢复。</p>
           <div class="help-grid">
             <div><b>单选题</b><code>1. 2 + 3 等于几？
 A. 4

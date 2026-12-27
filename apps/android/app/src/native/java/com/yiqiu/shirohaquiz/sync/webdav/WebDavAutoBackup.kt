@@ -62,8 +62,8 @@ class WebDavAutoBackupWorker(context: Context, params: WorkerParameters) : Corou
         val settings = WebDavAutoBackup.load(applicationContext)
         if (settings.intervalDays == 0) return Result.success()
         if (settings.wifiOnly && !isWifi()) return Result.retry()
+        withContext(Dispatchers.IO) { QuizRepository.init(applicationContext) }
         val manager = withContext(Dispatchers.Main.immediate) {
-            QuizRepository.init(applicationContext)
             WebDavBackupManager.getInstance(applicationContext)
         }
         try {

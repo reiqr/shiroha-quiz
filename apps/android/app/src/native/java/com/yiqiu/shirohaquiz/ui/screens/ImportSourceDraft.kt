@@ -11,6 +11,8 @@ internal class ImportSourceDraft {
     val selectedFileName = mutableStateOf("未选择文件")
     val selectedAnswerFileName = mutableStateOf("未选择答案文件")
     val useDualImport = mutableStateOf(false)
+    val pendingPictures = mutableStateOf<List<com.yiqiu.shirohaquiz.importer.model.QuestionImage>>(emptyList())
+    val pictureWarnings = mutableStateOf<List<String>>(emptyList())
     val importedImages = mutableStateOf<List<QuestionImportAssetExtractor.ExtractedImportImage>>(emptyList())
     val importedImageAssignments = mutableStateOf<Map<String, Int>>(emptyMap())
     val ocrImportActive = mutableStateOf(false)
@@ -29,6 +31,8 @@ internal class ImportSourceDraft {
                 useDualImport.value = true
             }
         }
+        pendingPictures.value = emptyList()
+        pictureWarnings.value = emptyList()
         ocrImportActive.value = true
     }
 
@@ -38,6 +42,8 @@ internal class ImportSourceDraft {
         selectedFileName.value = "未选择文件"
         selectedAnswerFileName.value = "未选择答案文件"
         useDualImport.value = false
+        pendingPictures.value = emptyList()
+        pictureWarnings.value = emptyList()
         importedImages.value = emptyList()
         importedImageAssignments.value = emptyMap()
         ocrImportActive.value = false

@@ -81,7 +81,7 @@ internal fun MatchingPanel(
                             else -> "错误 · "
                         }
                         Text(verdict + "答案 " + (correct?.label ?: "待补充"))
-                        if (q.analysis.isNotBlank()) MathText(q.analysis, style = style)
+                        if (q.analysis.isNotBlank()) com.yiqiu.shirohaquiz.ui.components.OptionRichText(q.analysis, style, LocalContentColor.current)
                     }
                 }
             }

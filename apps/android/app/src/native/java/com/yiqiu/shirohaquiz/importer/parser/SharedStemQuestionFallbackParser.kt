@@ -35,6 +35,10 @@ object SharedStemQuestionFallbackParser {
         """^\s*(?:[一二三四五六七八九十0-9]+[、.．:：]\s*)?根据(?:以下|下列|上述|给定)?(?:资料|材料|图表|统计资料|病例|案例|病历).*回答\s*(\d{1,4})\s*[~～\-—至到]\s*(\d{1,4})\s*题\s*[。.:：]?\s*$"""
     )
 
+    private val numberedCaseIntro = Regex(
+        """^[【\[（(]?\s*第?\s*(\d{1,4})\s*[~～\-—至到]\s*(\d{1,4})\s*题\s*共用(?:题干|病例|材料|案例)\s*[】\]）)]?\s*[:：]?$"""
+    )
+
     private val strictQuestionStartRegex = Regex(
         """^\s*(?:第\s*)?(\d{1,4})\s*(?:题)?\s*[.、．:：)）]\s*(.*)$"""
     )
@@ -117,14 +121,9 @@ object SharedStemQuestionFallbackParser {
 
                 val start = parseQuestionStart(current)
                 if (start != null) {
-                    if (intro.endNumber != null && start.numberValue != null && start.numberValue > intro.endNumber && children.isNotEmpty()) {
-                        break
-                    }
-                    if (intro.startNumber != null && start.numberValue != null && start.numberValue < intro.startNumber && children.isEmpty()) {
-                        output += lines.subList(groupStart, index + 1)
-                        index += 1
-                        currentStart = null
-                        currentLines = mutableListOf()
+                    // 保留范围外的首题供外层正常解析，包括下一节重新从 1 编号的情况。
+                    if (intro.startNumber != null && intro.endNumber != null &&
+                        start.numberValue != null && start.numberValue !in intro.startNumber..intro.endNumber) {
                         break
                     }
                     flushChild()
@@ -146,19 +145,14 @@ object SharedStemQuestionFallbackParser {
                 .joinToString("\n")
                 .trim()
 
-            val validChildren = children.filter { child ->
-                intro.startNumber == null || intro.endNumber == null || child.start.numberValue == null ||
-                    child.start.numberValue in intro.startNumber..intro.endNumber
-            }
-
-            val hasEnoughChildren = validChildren.size >= 2
+            val hasEnoughChildren = children.size >= 2
             val stemLooksUseful = cleanedStem.length >= 4
             if (!hasEnoughChildren || !stemLooksUseful) {
                 output += lines.subList(groupStart, index)
                 continue
             }
 
-            validChildren.forEach { child ->
+            children.forEach { child ->
                 output += buildRewrittenChildLines(cleanedStem, child)
                 output += ""
             }
@@ -172,7 +166,7 @@ object SharedStemQuestionFallbackParser {
         if (sharedLabelRegex.matches(line)) {
             return SharedIntro(explicitLabel = true)
         }
-        materialIntroRegex.find(line)?.let { match ->
+        (materialIntroRegex.find(line) ?: numberedCaseIntro.matchEntire(line))?.let { match ->
             val start = match.groupValues[1].toIntOrNull()
             val end = match.groupValues[2].toIntOrNull()
             if (start != null && end != null && end > start) {

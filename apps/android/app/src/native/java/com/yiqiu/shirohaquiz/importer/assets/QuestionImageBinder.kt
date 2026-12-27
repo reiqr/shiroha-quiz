@@ -18,9 +18,9 @@ object QuestionImageBinder {
         val attached = result.questions.map { question ->
             val markers = markersInQuestion(question)
             usedMarkers += markers
-            val options = question.options.map optionLoop@ { option ->
-                val ids = QuestionImageMarker.idsIn(option.text)
-                if (ids.isEmpty()) return@optionLoop option
+            fun inline(text: String): String {
+                val ids = QuestionImageMarker.idsIn(text)
+                if (ids.isEmpty()) return text
                 val urls = ids.mapNotNull { id ->
                     val image = markerToImage[id] ?: return@mapNotNull null
                     val file = java.io.File(image.localPath)
@@ -35,18 +35,19 @@ object QuestionImageBinder {
                     OptionPictures.encode(file.readBytes(), mime)
                 }
                 val hint = if (urls.size < ids.size) " [图片需核对]" else ""
-                option.copy(text = OptionPictures.compose(cleanText(option.text) + hint, urls))
+                return OptionPictures.compose(cleanText(text) + hint, urls)
             }
-            val body = QuestionImageMarker.idsIn(question.question) + QuestionImageMarker.idsIn(question.analysis)
-            val questionImages = markers.filter { it !in optionIds || it in body }.mapNotNull { markerToImage[it] }
-            cleanQuestionMarkers(question).copy(options = options).let { cleaned ->
+            val options = question.options.map { it.copy(text = inline(it.text)) }
+            val analysis = inline(question.analysis)
+            val questionImages = QuestionImageMarker.idsIn(question.question).distinct().mapNotNull { markerToImage[it] }
+            cleanQuestionMarkers(question).copy(options = options, analysis = analysis).let { cleaned ->
                 if (questionImages.isEmpty()) cleaned else cleaned.copy(images = mergeImages(cleaned.images, questionImages))
             }
         }.toMutableList()
 
         applyMaterialImageSharing(attached)
 
-        val boundCount = attached.sumOf { it.images.size + it.options.sumOf { option -> OptionPictures.sources(option.text).size } }
+        val boundCount = attached.sumOf { it.images.size + OptionPictures.sources(it.analysis).size + it.options.sumOf { option -> OptionPictures.sources(option.text).size } }
         val uniqueBound = (attached.flatMap { it.images } + optionIds.mapNotNull(markerToImage::get)).map { it.localPath }.distinct().size
         val unboundCount = images.count { (QuestionImageMarker.markerId(it.marker) ?: it.marker) !in usedMarkers }
         val imageWarnings = buildList {

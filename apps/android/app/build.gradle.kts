@@ -29,22 +29,22 @@ android {
         create("web") {
             dimension = "variant"
             applicationId = "com.yiqiu.shirohaquiz"
-            versionCode = 69
-            versionName = "0.8.20-alpha"
+            versionCode = 71
+            versionName = "0.8.21-alpha"
         }
         create("native") {
             dimension = "variant"
             testInstrumentationRunner = "com.yiqiu.shirohaquiz.state.QuizRepositoryCloudRestoreSafetyInstrumentation"
             applicationId = "com.reqir.shirohaquiz"
-            buildConfigField("String", "UNIFIED_VERSION", "\"2.8.23-beta\"")
-            versionCode = if (latexComparison != null) 233 else 232
+            buildConfigField("String", "UNIFIED_VERSION", "\"2.8.24-beta\"")
+            versionCode = if (latexComparison != null) 235 else 234
             buildConfigField("boolean", "MATH_RENDERING_ENABLED", (latexSource != "lite").toString())
             buildConfigField("boolean", "LATEX_COMPARISON_ENABLED", (latexComparison != null).toString())
             buildConfigField("boolean", "PRACTICE_SAMPLE_ENABLED", (providers.gradleProperty("practiceTrial").orNull == "true").toString())
             versionName = when {
-                latexComparison != null -> "0.9.29-$latexComparison-test-builtin"
-                noRatex -> "0.9.29-lite"
-                else -> "0.9.29"
+                latexComparison != null -> "0.9.30-$latexComparison-test-builtin"
+                noRatex -> "0.9.30-lite"
+                else -> "0.9.30"
             }
             if (latexComparison != null) {
                 applicationIdSuffix = ".$latexComparison.test"

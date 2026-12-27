@@ -13,7 +13,8 @@ internal object AiHeaders {
         "x-rewrite-url", "origin", "referer", "via"
     )
     private val token = Regex("[A-Za-z0-9!#$%&'*+.^_`|~-]+")
-    private val variable = Regex("""\{\{(api_key|session_id|app_version)}}""")
+    // Android ICU requires escaping the closing braces too (issue #167).
+    private val variable = Regex("""\{\{(api_key|session_id|app_version)\}\}""")
     fun session() = UUID.randomUUID().toString()
 
     fun validate(rows: List<Pair<String, String>>): Map<String, String> {

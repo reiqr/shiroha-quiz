@@ -434,7 +434,7 @@ private fun FavoriteQuestionPreview(entry: FavoriteQuestionEntry) {
         )
         if (entry.question.analysis.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
-            MathText(
+            com.yiqiu.shirohaquiz.ui.components.OptionRichText(
                 text = "解析：${entry.question.analysis}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

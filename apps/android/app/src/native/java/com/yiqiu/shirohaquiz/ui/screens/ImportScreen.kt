@@ -178,6 +178,8 @@ internal fun ImportScreen(
     val importScope = rememberCoroutineScope()
     var rawText by sourceDraft.rawText
     var answerText by sourceDraft.answerText
+    var pendingPictures by sourceDraft.pendingPictures
+    var pictureWarnings by sourceDraft.pictureWarnings
     var importedImages by sourceDraft.importedImages
     var importedImageAssignments by sourceDraft.importedImageAssignments
     var ocrImportActive by sourceDraft.ocrImportActive
@@ -288,7 +290,7 @@ internal fun ImportScreen(
         aiTaskSheetModeName = null
         aiBatchState = null
         aiStopRequested = false
-        if (clearImages) { importedImages = emptyList(); importedImageAssignments = emptyMap(); ocrImportActive = false }
+        if (clearImages) { pendingPictures = emptyList(); pictureWarnings = emptyList(); importedImages = emptyList(); importedImageAssignments = emptyMap(); ocrImportActive = false }
     }
 
     LaunchedEffect(ocrImportDraft?.id) {
@@ -314,7 +316,7 @@ internal fun ImportScreen(
     }
 
     fun applyParsedResult(result: ImportResult) {
-        val assigned = DocumentImageBinding.applyAssignments(result, importedImages, importedImageAssignments)
+        val assigned = if (ocrImportActive) DocumentImageBinding.applyAssignments(result, importedImages, importedImageAssignments) else result
         val resultWithExtraWarnings = assigned.copy(
             warnings = refreshImportWarningsForQuestions(assigned.warnings, assigned.questions)
         )
@@ -712,6 +714,8 @@ internal fun ImportScreen(
                     } else {
                         rawText = content.text
                         importedImages = content.images
+                        pendingPictures = content.pending
+                        pictureWarnings = content.warnings
                         rawTextEditorExpanded = content.text.length <= LARGE_TEXT_PREVIEW_THRESHOLD
                         statusText = if (content.images.isNotEmpty()) {
                             "已读取：$selectedFileName，含 ${content.images.size} 张图片。"
@@ -1104,7 +1108,7 @@ internal fun ImportScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "支持 docx / txt / json / xlsx / csv",
+                            text = "docx / txt / json / xlsx / csv / zip",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1383,6 +1387,39 @@ internal fun ImportScreen(
                     aiAnalyzedQuestionIds = aiAnalyzedQuestionIds,
                     aiAnalysisAppliedQuestionIds = aiAnalysisAppliedQuestionIds
                 )
+                if (pictureWarnings.isNotEmpty()) {
+                    var expanded by remember(pictureWarnings) { mutableStateOf(false) }
+                    androidx.compose.material3.TextButton(onClick = { expanded = !expanded }) {
+                        Text("图片导入提示（${pictureWarnings.size}）" + if (expanded) "收起" else "展开")
+                    }
+                    if (expanded) NoticeCard(pictureWarnings.joinToString("\n"), warning = true)
+                }
+                pendingPictures.firstOrNull()?.let { picture ->
+                    GlassCard {
+                        Text("待分配图片（${pendingPictures.size}） · " + picture.sourceName)
+                        QuestionImagesBlock(listOf(picture), maxPreviewHeight = 180.dp, showMeta = false)
+                        var number by remember(picture.id) { mutableStateOf("") }
+                        OutlinedTextField(value = number, onValueChange = { number = it },
+                            label = { Text("目标题目序号（1～${editableQuestions.size}）") }, singleLine = true)
+                        val idx = (number.toIntOrNull() ?: 0) - 1
+                        val target = editableQuestions.getOrNull(idx)
+                        if (target != null) Text("原题号 ${target.number} · " + target.question.take(45))
+                        Row {
+                            androidx.compose.material3.TextButton(enabled = target != null, onClick = {
+                                if (target != null) {
+                                    syncEditableQuestions(editableQuestions.mapIndexed { i, q ->
+                                        if (i == idx) q.copy(images = q.images + picture.copy(order = q.images.size + 1)) else q
+                                    })
+                                    pendingPictures = pendingPictures.drop(1)
+                                    reviewMode = true
+                                    reviewIndex = idx
+                                    reviewEditingIndex = idx
+                                }
+                            }) { Text("绑定并编辑归属") }
+                            androidx.compose.material3.TextButton(onClick = { pendingPictures = pendingPictures.drop(1) }) { Text("忽略") }
+                        }
+                    }
+                }
                 val matchingItems = remember(editableQuestions) { editableQuestions.filter { it.isMatching } }
                 if (matchingItems.isNotEmpty()) {
                     val groups = matchingItems.distinctBy { it.matchingGroupId }.size
@@ -3240,7 +3277,7 @@ private fun NativeImportSummary(
     val hardCount = result.warnings.count { it.level == WarningLevel.ERROR }
     val softCount = result.warnings.count { it.level == WarningLevel.WARNING }
     val answeredCount = result.questions.count { it.answer.isNotEmpty() }
-    val imageQuestionCount = result.questions.count { it.images.isNotEmpty() || it.options.any { o -> com.yiqiu.shirohaquiz.importer.model.OptionPictures.has(o.text) } }
+    val imageQuestionCount = result.questions.count { it.images.isNotEmpty() || com.yiqiu.shirohaquiz.importer.model.OptionPictures.has(it.analysis) || it.options.any { o -> com.yiqiu.shirohaquiz.importer.model.OptionPictures.has(o.text) } }
     val missingAnalysisCount = result.questions.count(::shouldApplyAiAnalysis)
     val aiReviewedIdSet = aiReviewedQuestionIds.toSet()
     val aiAnalyzedIdSet = aiAnalyzedQuestionIds.toSet()
@@ -3439,7 +3476,7 @@ private fun NativeImportPreview(
             }
             if (question.analysis.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))
-                MathText(
+                com.yiqiu.shirohaquiz.ui.components.OptionRichText(
                     text = "解析：${question.analysis}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -3968,6 +4005,7 @@ private fun ReviewQuestionEditorContent(
             )
         }
 
+        com.yiqiu.shirohaquiz.ui.components.PictureAssignments(question, onQuestionChange)
         if (question.images.isNotEmpty()) {
             GlassCard {
                 Text(
@@ -4139,24 +4177,19 @@ private fun ReviewQuestionEditorContent(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
+            com.yiqiu.shirohaquiz.ui.components.OptionEditor(analysisField = true,
                 value = question.analysis,
                 onValueChange = { value ->
                     onQuestionChange(question.copy(analysis = value))
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(160.dp),
-                minLines = 5,
-                label = { Text("解析") },
-                textStyle = MaterialTheme.typography.bodyMedium
+                label = { Text("解析") }
             )
             Spacer(Modifier.height(10.dp))
             AiAnalysisFillPanel(
                 question = question,
-                currentAnalysis = question.analysis,
+                currentAnalysis = com.yiqiu.shirohaquiz.importer.model.OptionPictures.plain(question.analysis),
                 onApplyAnalysis = { value ->
-                    onQuestionChange(question.copy(analysis = value))
+                    onQuestionChange(question.copy(analysis = com.yiqiu.shirohaquiz.importer.model.OptionPictures.compose(value, com.yiqiu.shirohaquiz.importer.model.OptionPictures.sources(question.analysis))))
                 }
             )
         }
@@ -4607,7 +4640,7 @@ private fun applyAiReviewSuggestion(question: Question, suggestion: AiReviewSugg
         )
     }
     suggestion.suggestedAnalysis?.let { suggestedAnalysis ->
-        next = next.copy(analysis = suggestedAnalysis)
+        next = next.copy(analysis = com.yiqiu.shirohaquiz.importer.model.OptionPictures.replaceWords(next.analysis, suggestedAnalysis))
     }
     return next
 }
@@ -4662,10 +4695,10 @@ private fun applyAiAnalysisSuggestion(question: Question, generatedAnalysis: Str
     return if (question.type == QuestionType.SHORT && question.answer.isEmpty() && question.options.isEmpty()) {
         question.copy(
             answer = listOf(clean),
-            analysis = clean
+            analysis = com.yiqiu.shirohaquiz.importer.model.OptionPictures.replaceWords(question.analysis, clean)
         )
     } else {
-        question.copy(analysis = clean)
+        question.copy(analysis = com.yiqiu.shirohaquiz.importer.model.OptionPictures.replaceWords(question.analysis, clean))
     }
 }
 

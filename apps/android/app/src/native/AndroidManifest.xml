@@ -3,6 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:icon="@mipmap/ic_launcher_default"
@@ -12,9 +13,10 @@
         tools:replace="android:icon,android:roundIcon,android:usesCleartextTraffic">
         <activity
             android:name="com.yiqiu.shirohaquiz.MainActivity"
+            android:theme="@style/Theme.ShirohaQuiz.NativeStarting"
             android:exported="true"
             android:launchMode="singleTask"
-            tools:replace="android:exported" />
+            tools:replace="android:exported,android:theme" />
 
         <activity-alias
             android:name="com.yiqiu.shirohaquiz.DefaultLauncher"

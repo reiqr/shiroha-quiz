@@ -28,14 +28,17 @@ data class QuestionSearchResult(
 }
 
 object QuestionSearchEngine {
+    private val whitespace = Regex("\\s+")
+
     fun search(
         banks: List<QuizBank>,
         activeBankId: String?,
         query: String,
-        scope: QuestionSearchScope
+        scope: QuestionSearchScope,
+        checkActive: () -> Unit = {}
     ): List<QuestionSearchResult> {
         val tokens = query
-            .split(Regex("\\s+"))
+            .split(whitespace)
             .map { normalizeForSearch(it) }
             .filter { it.isNotBlank() }
             .distinct()
@@ -50,6 +53,7 @@ object QuestionSearchEngine {
 
         return targetBanks.flatMap { bank ->
             bank.questions.mapIndexedNotNull { index, question ->
+                if (index % 128 == 0) checkActive()
                 val fieldTexts = mapOf(
                     QuestionSearchMatchedField.Question to question.question,
                     QuestionSearchMatchedField.Options to question.options.joinToString(" ") {
@@ -62,7 +66,7 @@ object QuestionSearchEngine {
                             append(question.blankAnswers.flatten().joinToString(" "))
                         }
                     },
-                    QuestionSearchMatchedField.Analysis to question.analysis
+                    QuestionSearchMatchedField.Analysis to com.yiqiu.shirohaquiz.importer.model.OptionPictures.plain(question.analysis)
                 )
                 val normalizedFields = fieldTexts.mapValues { (_, value) -> normalizeForSearch(value) }
                 val combinedText = normalizedFields.values.joinToString(" ")
@@ -98,6 +102,6 @@ object QuestionSearchEngine {
             .replace('）', ')')
             .replace('！', '!')
             .replace('？', '?')
-            .replace(Regex("\\s+"), " ")
+            .replace(whitespace, " ")
     }
 }

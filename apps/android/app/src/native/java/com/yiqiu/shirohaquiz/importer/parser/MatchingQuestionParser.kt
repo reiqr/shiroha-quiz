@@ -6,7 +6,7 @@ import java.util.UUID
 internal object MatchingQuestionParser {
     private val heading = Regex("""^(?:[一二三四五六七八九十]+[、.]\s*)?[\[(]?\s*(?:第?\s*\d+\s*[-~至—]\s*(\d+)\s*题\s*)?(?:共用备选答案|(?:以下各题)?共用选项|B\s*1?\s*型题|配伍选择题)\s*[]):.]?$""", RegexOption.IGNORE_CASE)
     private val choice = Regex("""(?:^|\s)([A-H])[.、)]\s*""")
-    private val child = Regex("""^(\d+)\s*[.、)]\s*(.*)$""")
+    private val child = Regex("""^(?:(\d+)\s*[.、)]|\[(\d+)])\s*(.*)$""")
     private val answer = Regex("""\[?(?:正确|参考)?答案]?\s*:?\s*([A-H])\b""", RegexOption.IGNORE_CASE)
     private val explanation = Regex("""(?:\[(?:答案解析|解析)]\s*:?|(?:答案解析|解析)\s*:)\s*""")
     private val common = Regex("""^\[?(?:共用|公共)解析]?\s*:?\s*""")
@@ -53,18 +53,20 @@ internal object MatchingQuestionParser {
                     continue
                 }
                 val m = child.matchEntire(lines[i]) ?: break
-                if (last != null && (m.groupValues[1].toIntOrNull() ?: break) > last) break
-                val body = StringBuilder(m.groupValues[2])
+                val number = m.groupValues[1].ifEmpty { m.groupValues[2] }
+                if (last != null && (number.toIntOrNull() ?: break) > last) break
+                val body = StringBuilder(m.groupValues[3])
                 var j = i + 1
                 while (j < lines.size && !child.matches(lines[j]) && !heading.matches(lines[j]) &&
                     !common.containsMatchIn(lines[j]) && choice.find(lines[j])?.range?.first != 0 &&
-                    !lines[j].endsWith("题型") && !lines[j].endsWith("选择题")) {
+                    !lines[j].endsWith("题型") && !lines[j].endsWith("选择题") &&
+                    SectionTitleParser.parse(lines[j])?.forcedType == null) {
                     body.append('\n').append(lines[j++])
                 }
                 if (j < lines.size && choice.find(lines[j])?.range?.first == 0) break
                 val parts = explanation.split(body, 2)
                 val key = answer.find(parts.first())
-                group += Question(number = m.groupValues[1], type = QuestionType.SINGLE,
+                group += Question(number = number, type = QuestionType.SINGLE,
                     question = parts.first().take(key?.range?.first ?: parts.first().length).trim(),
                     options = options, answer = listOfNotNull(key?.groupValues?.get(1)?.uppercase()),
                     analysis = parts.getOrNull(1).orEmpty().trim(), matchingGroupId = id)

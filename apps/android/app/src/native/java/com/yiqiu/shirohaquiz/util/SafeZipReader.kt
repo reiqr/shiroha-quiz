@@ -5,6 +5,10 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 
 object SafeZipReader {
+    // XlsxWriter sometimes writes this workbook relationship with a leading slash.
+    fun spreadsheetPart(name: String): String =
+        normalizeEntryName(if (name == "/xl/richData/_rels/richValueRel.xml.rels") name.drop(1) else name)
+
     fun normalizeEntryName(rawName: String): String {
         val name = rawName.trim()
         require(isSafeEntryName(name)) { "Unsafe ZIP entry name: $rawName" }

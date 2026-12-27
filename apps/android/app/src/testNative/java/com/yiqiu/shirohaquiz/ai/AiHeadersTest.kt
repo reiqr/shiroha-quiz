@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AiHeadersTest {
+    @Test fun defaultsAndAdjacentVariables() {
+        assertTrue(AiHeaders.validate(emptyList()).isEmpty())
+        val url = AiEndpointPolicy.endpoint("https://example.org/v1")
+        val request = AiHeaders.applyTo(AiEndpointPolicy.request(url, "fake"),
+            mapOf("X-Example" to "{{session_id}}{{api_key}}/{{app_version}}"), "fake", "id").build()
+        assertEquals("idfake/" + com.yiqiu.shirohaquiz.BuildConfig.VERSION_NAME, request.header("X-Example"))
+    }
+
     @Test fun expandsPerConversation() {
         val url = AiEndpointPolicy.endpoint("https://example.org/v1")
         fun request(id: String) = AiHeaders.applyTo(AiEndpointPolicy.request(url, "fake"), mapOf(

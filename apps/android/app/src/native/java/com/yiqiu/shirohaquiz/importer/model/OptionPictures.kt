@@ -13,6 +13,8 @@ object OptionPictures {
     fun compose(text: String, pictures: List<String>): String =
         (listOf(text) + pictures.distinct().map { "![选项图]($it)" }).filter { it.isNotEmpty() }.joinToString(" ")
 
+    fun replaceWords(original: String, words: String) = compose(words, sources(original))
+
     fun fromJson(text: String, option: JSONObject): String {
         val array = option.optJSONArray("images")
         var invalid = false

@@ -75,6 +75,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.random.Random
 
 private enum class WrongBookFilter(val label: String) {
     NOT_MASTERED("未掌握"),
@@ -82,10 +83,11 @@ private enum class WrongBookFilter(val label: String) {
     ALL("全部")
 }
 
-private enum class WrongBookSort(val label: String) {
+internal enum class WrongBookSort(val label: String) {
     RECENT_WRONG("最近错"),
     WRONG_COUNT("错误次数"),
-    MASTERY("掌握程度")
+    MASTERY("掌握程度"),
+    RANDOM("随机")
 }
 
 private enum class WrongBookReviewCountMode(val label: String) {
@@ -125,7 +127,8 @@ fun WrongBookScreen(
             }
         )
     }
-    var sort by remember {
+    var shuffleSeed by rememberSaveable { mutableStateOf(Random.nextLong()) }
+    var sort by rememberSaveable {
         mutableStateOf(
             if (rememberWrongBookState) {
                 WrongBookSort.entries.firstOrNull { it.name == QuizRepository.rememberedWrongBookSort }
@@ -207,10 +210,10 @@ fun WrongBookScreen(
     val availableTypes = remember(masteryFilteredEntries) {
         QuestionType.entries.filter { type -> masteryFilteredEntries.any { it.question.type == type } }
     }
-    val filteredEntries = remember(masteryFilteredEntries, selectedTypes, sort, advancedReviewSettingsEnabled) {
+    val filteredEntries = remember(masteryFilteredEntries, selectedTypes, sort, advancedReviewSettingsEnabled, shuffleSeed) {
         masteryFilteredEntries
             .filter { entry -> !advancedReviewSettingsEnabled || entry.question.type in selectedTypes }
-            .sortBy(sort)
+            .sortedForReview(sort, shuffleSeed)
     }
     val reviewCandidates = filteredEntries.filter {
         it.status != WrongStatus.MASTERED.label && !QuizRepository.isQuestionSlashed(it.bankId, it.question)
@@ -598,30 +601,21 @@ fun WrongBookScreen(
 
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    text = "排序",
+                    text = if (sort == WrongBookSort.RANDOM) "排序 · 再点随机可重新排列" else "排序",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(8.dp))
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     WrongBookSort.entries.forEach { item ->
-                        ActionPillButton(
-                            icon = Icons.Rounded.PlayArrow,
-                            text = item.label,
-                            primary = sort == item,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 44.dp),
-                            fillWidthContent = true,
-                            textMaxLines = 2,
-                            onClick = {
-                                sort = item
-                                rememberCurrentWrongBookState()
-                            }
-                        )
+                        StudyChoice(selected = sort == item, onClick = {
+                            if (item == WrongBookSort.RANDOM) shuffleSeed = Random.nextLong()
+                            sort = item
+                            rememberCurrentWrongBookState()
+                        }) { Text(item.label) }
                     }
                 }
 
@@ -1015,8 +1009,9 @@ private fun List<WrongQuestionEntry>.filterBy(filter: WrongBookFilter): List<Wro
     }
 }
 
-private fun List<WrongQuestionEntry>.sortBy(sort: WrongBookSort): List<WrongQuestionEntry> {
+internal fun List<WrongQuestionEntry>.sortedForReview(sort: WrongBookSort, shuffleSeed: Long): List<WrongQuestionEntry> {
     return when (sort) {
+        WrongBookSort.RANDOM -> shuffled(Random(shuffleSeed))
         WrongBookSort.RECENT_WRONG -> sortedByDescending { it.lastWrongAt }
         WrongBookSort.WRONG_COUNT -> sortedWith(compareByDescending<WrongQuestionEntry> { it.wrongCount }.thenByDescending { it.lastWrongAt })
         WrongBookSort.MASTERY -> sortedWith(compareBy<WrongQuestionEntry> { statusRank(it.status) }.thenByDescending { it.wrongCount })

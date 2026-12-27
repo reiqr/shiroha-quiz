@@ -21,7 +21,7 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 > [!IMPORTANT]
 > **当前版本与下载**
 >
-> - 当前源码为统一版 `v2.8.23-beta`，包含 Android 原生 `v0.9.29-native` 和 Windows Web `v0.8.20-alpha`。双端优化练习快速编辑，安卓新增 B 型题和 AI 自定义请求头。
+> - 当前源码为统一版 `v2.8.24-beta`，包含 Android 原生 `v0.9.30-native` 和 Windows Web `v0.8.21-alpha`。Android 新增宽屏双栏、搜索结果练习和错题随机复习。Web 同步版本信息。
 > - [下载最新公开版](https://github.com/reiqr/shiroha-quiz/releases/latest)。如果新版本尚在准备中，下载页会显示上一版。更新前请先备份。
 
 <br clear="right">
@@ -32,7 +32,7 @@ Shiroha Quiz 是一个轻量、开源的刷题工具，支持自导入题库、�
 
 | 你的情况 | 下载什么 | 入口 |
 | --- | --- | --- |
-| Android 手机 | 下载 Android APK，支持 Android 8.0+ 和离线 KaTeX 公式排版 | [下载原生 APK](https://github.com/reiqr/shiroha-quiz/releases/latest) |
+| Android 手机或平板 | 下载 Android APK，支持 Android 8.0+ 和离线 KaTeX 公式排版 | [下载原生 APK](https://github.com/reiqr/shiroha-quiz/releases/latest) |
 | Windows 电脑 | 下载 Web ZIP，解压后双击 `打开Shiroha Quiz.cmd` | [下载 Windows Web ZIP](https://github.com/reiqr/shiroha-quiz/releases/latest) |
 | 先体验一下 | 在线版，免安装 | [打开在线版](https://reiqr.github.io/shiroha-quiz) |
 

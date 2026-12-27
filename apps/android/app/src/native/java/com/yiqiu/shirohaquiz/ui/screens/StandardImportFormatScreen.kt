@@ -97,6 +97,10 @@ fun StandardImportFormatScreen(
     var openedDoc by remember { mutableStateOf<LocalDocSpec?>(null) }
     var exportStatus by remember { mutableStateOf<String?>(null) }
 
+    val pictureExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(XLSX_MIME)) { uri ->
+        if (uri != null) exportStatus = if (copyAssetToUri(context, "templates/excel-pictures.xlsx", uri))
+            "图片题模板已保存。" else "图片题模板保存失败。"
+    }
     val templateExporter = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(XLSX_MIME)
     ) { uri ->
@@ -206,6 +210,11 @@ fun StandardImportFormatScreen(
                 fillWidthContent = true,
                 onClick = { templateExporter.launch(TEMPLATE_FILE_NAME) }
             )
+            Spacer(Modifier.height(10.dp))
+            Text("图片按左上角匹配题行。用配图一、配图二、选项A～H、解析区分归属。ZIP 图片包内放一份 XLSX，图片列可填写相对路径，如 pics/a.png。", style = MaterialTheme.typography.bodyMedium)
+            ActionPillButton(icon = Icons.Rounded.TableChart, text = "导出 Excel 图片题模板", primary = false,
+                modifier = Modifier.fillMaxWidth(), fillWidthContent = true,
+                onClick = { pictureExporter.launch("excel-pictures.xlsx") })
             exportStatus?.let { status ->
                 Spacer(Modifier.height(10.dp))
                 NoticeCard(

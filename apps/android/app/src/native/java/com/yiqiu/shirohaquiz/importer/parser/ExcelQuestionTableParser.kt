@@ -360,6 +360,9 @@ object ExcelQuestionTableParser {
             .replace("ｇ", "g")
     }
 
+    internal fun isAnalysisColumn(raw: String) = normalizeHeader(raw) in analysisHeaders
+    internal fun isStemColumn(raw: String) = normalizeHeader(raw) in stemHeaders
+    internal fun isAnswerColumn(raw: String) = normalizeHeader(raw) in answerHeaders
     internal fun isOptionColumn(raw: String) = optionColumnKey(normalizeHeader(raw)) != null
 
     private fun optionColumnKey(normalizedHeader: String): String? {

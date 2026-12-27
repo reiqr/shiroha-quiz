@@ -1,6 +1,12 @@
 package com.yiqiu.shirohaquiz.ui.app
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.findViewTreeViewModelStoreOwner
+import com.yiqiu.shirohaquiz.state.SearchPracticeScope
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -62,9 +68,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yiqiu.shirohaquiz.document.DocumentRecognitionManager
 import com.yiqiu.shirohaquiz.state.QuizRepository
+import com.yiqiu.shirohaquiz.state.TabletNavigation
 import com.yiqiu.shirohaquiz.ui.components.DocumentTaskCapsule
 import com.yiqiu.shirohaquiz.ui.screens.AboutScreen
 import com.yiqiu.shirohaquiz.ui.screens.AiSettingsScreen
@@ -97,6 +105,15 @@ import com.yiqiu.shirohaquiz.ui.theme.ShirohaMotion
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaRadius
 
 private val ShirohaPageEaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+internal fun TabletNavigation.useSideNavigation(width: Dp, height: Dp): Boolean {
+    if (height < 480.dp) return false
+    return when (this) {
+        TabletNavigation.AUTO -> width >= 720.dp && width > height
+        TabletNavigation.SIDE -> width >= 600.dp
+        TabletNavigation.BOTTOM -> false
+    }
+}
 
 private enum class MainTab(
     val title: String,
@@ -185,8 +202,19 @@ private fun decodeRouteSnapshot(value: String): AppRouteSnapshot? {
     )
 }
 
+// Never put potentially thousands of selected question references in an Activity Bundle.
+internal class SearchRouteState : ViewModel() {
+    var practice by mutableStateOf<SearchPracticeScope?>(null)
+    var selectedKeys by mutableStateOf<Set<String>?>(null)
+}
+
 @Composable
 fun ShirohaAppShell() {
+    val view = LocalView.current
+    val search = remember(view) {
+        ViewModelProvider(checkNotNull(view.findViewTreeViewModelStoreOwner()))[SearchRouteState::class.java]
+    }
+    val searchPage = rememberSaveableStateHolder()
     val importSourceDraft = remember { ImportSourceDraft() }
     var currentTab by rememberSaveable { mutableStateOf(MainTab.Home) }
     var detailBankId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -227,6 +255,7 @@ fun ShirohaAppShell() {
     }
 
     fun navigateRoot(target: MainTab) {
+        search.practice = null
         if (target == MainTab.Practice) {
             temporaryBankId = null
             chapterBankId = null
@@ -241,6 +270,7 @@ fun ShirohaAppShell() {
     }
 
     fun practiceBank(id: String, chapters: Set<String> = emptySet()) {
+        search.practice = null
         temporaryBankId = id
         chapterBankId = id
         practiceChapterIds = chapters.toCollection(ArrayList())
@@ -251,6 +281,7 @@ fun ShirohaAppShell() {
     fun navigateBack() {
         val previous = routeBackStack.lastOrNull()?.let(::decodeRouteSnapshot)
         if (previous != null) {
+            if (previous.tab == MainTab.QuestionSearch) search.practice = null
             routeBackStack = routeBackStack.dropLast(1)
             if (previous.tab in setOf(MainTab.BankDetail, MainTab.BankReview, MainTab.BankBatchAnalysis)) {
                 detailBankId = previous.bankId
@@ -272,9 +303,7 @@ fun ShirohaAppShell() {
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useSideNavigation = QuizRepository.tabletSideNavigationEnabled &&
-            maxWidth >= 600.dp &&
-            maxHeight >= 480.dp
+        val useSideNavigation = QuizRepository.tabletNavigation.useSideNavigation(maxWidth, maxHeight)
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
@@ -396,6 +425,8 @@ fun ShirohaAppShell() {
                         )
     
                         MainTab.Practice -> PracticeScreen(
+                            searchScope = search.practice,
+                            onReturnToSearch = { navigateBack() },
                             onOpenAnalysis = { navigateRoot(MainTab.Insights); analysisPool = it },
                             onGoExam = { navigateTo(MainTab.Exam) },
                             onOpenRecords = { navigateTo(MainTab.Records) },
@@ -447,12 +478,23 @@ fun ShirohaAppShell() {
                                 navigateTo(MainTab.BankDetail, bankId = bankId)
                             }
                         )
-                        MainTab.QuestionSearch -> QuestionSearchScreen(
-                            onBack = { navigateBack() },
-                            onOpenBankDetail = { bankId ->
-                                navigateTo(MainTab.BankDetail, bankId = bankId)
-                            }
-                        )
+                        MainTab.QuestionSearch -> searchPage.SaveableStateProvider("search") {
+                            QuestionSearchScreen(
+                                onBack = { navigateBack() },
+                                onOpenBankDetail = { bankId ->
+                                    navigateTo(MainTab.BankDetail, bankId = bankId)
+                                },
+                                selectedKeys = search.selectedKeys,
+                                onSelectionChange = { search.selectedKeys = it },
+                                onPractice = { scope ->
+                                    temporaryBankId = null
+                                    chapterBankId = null
+                                    practiceChapterIds = arrayListOf()
+                                    search.practice = scope
+                                    navigateTo(MainTab.Practice)
+                                }
+                            )
+                        }
                         MainTab.BankDetail -> BankDetailScreen(
                             bankId = detailBankId,
                             onBack = { navigateBack() },
@@ -543,6 +585,7 @@ private fun ShirohaSideNavigation(
 ) {
     NavigationRail(
         modifier = Modifier
+            .testTag("root_side_bar")
             .width(88.dp)
             .fillMaxHeight(),
         containerColor = ShirohaColors.BottomBar

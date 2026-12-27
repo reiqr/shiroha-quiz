@@ -181,13 +181,15 @@ object TextImportDecoder {
     internal fun decodeXlsxWithMarkers(
         bytes: ByteArray,
         markersBySheetRow: Map<String, Map<Int, List<String>>>,
-        markerColumns: Map<String, Int> = emptyMap()
-    ): String? = readZipEntriesResult(bytes).getOrNull()?.let { decodeXlsxFromEntries(it, markersBySheetRow, markerColumns) }
+        markerColumns: Map<String, Int> = emptyMap(),
+        pictures: ((String, Int, Int, String, String) -> String)? = null
+    ): String? = readZipEntriesResult(bytes).getOrNull()?.let { decodeXlsxFromEntries(it, markersBySheetRow, markerColumns, pictures) }
 
     private fun decodeXlsxFromEntries(
         entries: List<RawZipEntry>,
         markersBySheetRow: Map<String, Map<Int, List<String>>> = emptyMap(),
-        markerColumns: Map<String, Int> = emptyMap()
+        markerColumns: Map<String, Int> = emptyMap(),
+        pictures: ((String, Int, Int, String, String) -> String)? = null
     ): String? {
         val sharedStrings = entries.firstOrNull { it.name == "xl/sharedStrings.xml" }
             ?.bytes
@@ -205,7 +207,7 @@ object TextImportDecoder {
             .mapNotNull { entry ->
                 extractSpreadsheetRows(
                     entry.bytes.toString(Charsets.UTF_8), sharedStrings,
-                    markersBySheetRow[entry.name].orEmpty(), markerColumns
+                    markersBySheetRow[entry.name].orEmpty(), markerColumns, pictures, entry.name
                 )
                     .takeIf { it.isNotBlank() }
             }
@@ -532,13 +534,16 @@ object TextImportDecoder {
         xml: String,
         sharedStrings: List<String>,
         markersByRow: Map<Int, List<String>> = emptyMap(),
-        markerColumns: Map<String, Int> = emptyMap()
+        markerColumns: Map<String, Int> = emptyMap(),
+        pictures: ((String, Int, Int, String, String) -> String)? = null,
+        sheet: String = ""
     ): String {
+        var headers = emptyMap<Int, String>()
         var optionColumns = emptySet<Int>()
         var stemColumn: Int? = null
         var headerRowNumber: Int? = null
         var seenRows = 0
-        val rows = Regex("""<(?:[A-Za-z0-9_]+:)?row\b[\s\S]*?</(?:[A-Za-z0-9_]+:)?row>""")
+        val rows = Regex("""<(?:[A-Za-z0-9_]+:)?row\b[^>]*/>|<(?:[A-Za-z0-9_]+:)?row\b[^>]*>[\s\S]*?</(?:[A-Za-z0-9_]+:)?row>""")
             .findAll(xml)
             .mapNotNull { rowMatch ->
                 seenRows += 1
@@ -549,7 +554,8 @@ object TextImportDecoder {
                     val cellXml = cellMatch.value
                     val columnIndex = extractCellColumnIndex(cellXml) ?: nextColumn
                     nextColumn = columnIndex + 1
-                    val cellText = extractSpreadsheetCellText(cellXml, sharedStrings)
+                    val original = extractSpreadsheetCellText(cellXml, sharedStrings).orEmpty()
+                    val cellText = pictures?.invoke(sheet, rowNumber, columnIndex, cellXml, original) ?: original
                     if (!cellText.isNullOrBlank()) {
                         cells[columnIndex] = cellText
                             .replace("\r\n", "\n")
@@ -557,20 +563,24 @@ object TextImportDecoder {
                             .replace("\n", "\\n")
                     }
                 }
-                if (stemColumn == null || cells.values.any { it.trim() in setOf("题干", "题目", "题目内容", "问题") }) {
-                    val candidate = cells.entries.firstOrNull { (_, text) ->
-                        text.trim().lowercase(Locale.ROOT) in setOf("题干", "题目", "题目内容", "问题", "question", "stem", "title")
-                    }?.key
-                    if (candidate != null && cells.values.any { it.trim() in setOf("答案", "正确答案", "参考答案", "题型", "类型", "解析") }) {
-                        stemColumn = candidate
-                        optionColumns = cells.filterValues { ExcelQuestionTableParser.isOptionColumn(it) }.keys
-                        headerRowNumber = rowNumber
-                    }
+                val candidate = cells.entries.firstOrNull { ExcelQuestionTableParser.isStemColumn(it.value) }?.key
+                if (candidate != null && cells.values.any { ExcelQuestionTableParser.isAnswerColumn(it) || ExcelQuestionTableParser.isOptionColumn(it) || it.trim() in setOf("题型","类型","解析") }) {
+                    stemColumn = candidate
+                    headers = cells.toMap()
+                    optionColumns = cells.filterValues { ExcelQuestionTableParser.isOptionColumn(it) || ExcelQuestionTableParser.isAnalysisColumn(it) }.keys
+                    headerRowNumber = rowNumber
                 }
                 val stem = stemColumn
                 if (stem != null && rowNumber != headerRowNumber && cells[stem]?.isNotBlank() == true && markersByRow[rowNumber]?.isNotEmpty() == true) {
                     for (marker in markersByRow.getValue(rowNumber)) {
-                        val target = markerColumns[marker]?.takeIf { it in optionColumns } ?: stem
+                        val column = markerColumns[marker]
+                        val header = headers[column].orEmpty().trim()
+                        if (column != null && column != stem && column !in optionColumns &&
+                            !Regex("""^(?:题图|配图|题干图|图片|图像|image|picture|图)[一二三四五六七八九十\d\s]*$""", RegexOption.IGNORE_CASE).matches(header)) {
+                            if (header.isNotEmpty()) continue
+                            pictures?.invoke(sheet, rowNumber, column, "", marker)
+                        }
+                        val target = column?.takeIf { it in optionColumns } ?: stem
                         cells[target] = (cells[target].orEmpty() + " " + marker).trim()
                     }
                 }
@@ -756,7 +766,7 @@ object TextImportDecoder {
                     val entry = zip.nextEntry ?: break
                     if (entry.isDirectory) continue
                     if (size >= maxEntries) break
-                    val name = SafeZipReader.normalizeEntryName(entry.name)
+                    val name = SafeZipReader.spreadsheetPart(entry.name)
                     val data = SafeZipReader.readEntryBytes(
                         zip = zip,
                         entry = entry,

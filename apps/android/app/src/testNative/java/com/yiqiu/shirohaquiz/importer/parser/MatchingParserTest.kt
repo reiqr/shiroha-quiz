@@ -6,6 +6,73 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MatchingParserTest {
+    @Test fun renumberingAfterSharedCasePreservesOrdinaryQuestions() {
+        val raw = "A3/A4型题\n（3~4题共用题干）\n病例共同背景\n3. 第一步\n4. 第二步\n1. 独立题目"
+        val rewritten = SharedStemQuestionFallbackParser.rewrite(raw).orEmpty()
+        assertEquals(2, Regex("病例共同背景").findAll(rewritten).count())
+        assertTrue(rewritten.endsWith("1. 独立题目"))
+        assertNotNull(SectionTitleParser.parse("A3/A4型题"))
+    }
+
+    @Test fun medicalHeadingsAndNumberedSharedCasesStaySeparate() {
+        val items = QuizImportParser.parseStandardText("""
+            一、A1型题
+            1. 基础问题是什么？
+            A. 甲 B. 乙
+            答案：A
+            二、A2型题
+            2. 个案问题是什么？
+            A. 甲 B. 乙
+            答案：B
+            三、A3型题
+            （第3～4题共用题干）
+            病例甲的共同背景。
+            3. 第一步如何选择？
+            A. 甲 B. 乙
+            答案：A
+            4. 下一步如何选择？
+            A. 甲 B. 乙
+            答案：B
+            四、A4型题
+            （5—6题共用病例）
+            病例乙的共同背景。
+            5. 第一步如何选择？
+            A. 甲 B. 乙
+            答案：B
+            6. 补充信息后如何选择？
+            A. 甲 B. 乙
+            答案：A
+            7. 独立问题如何选择？
+            A. 甲 B. 乙
+            答案：A
+        """.trimIndent()).questions
+        assertEquals((1..7).map { it.toString() }, items.map { it.number })
+        assertEquals(listOf("A","B","A","B","B","A","A"), items.flatMap { it.answer })
+        assertEquals(listOf("3","4"), items.filter { "病例甲" in it.question }.map { it.number })
+        assertEquals(listOf("5","6"), items.filter { "病例乙" in it.question }.map { it.number })
+        assertTrue(items.all { !it.isMatching && it.options.size == 2 })
+        assertEquals("基础问题是什么?", items.first().question)
+    }
+
+    @Test fun numberedB1SectionWithBracketedChildrenEndsBeforeOrdinaryQuestion() {
+        val items = QuizImportParser.parseStandardText("""
+            五、B1型题
+            （第8至9题共用备选答案）
+            A. 甲 B. 乙
+            【8】第一小题
+            【答案】A
+            【9】第二小题
+            【答案】B
+            六、A1型题
+            10. 独立问题如何选择？
+            A. 甲 B. 乙
+            答案：B
+        """.trimIndent()).questions
+        assertEquals(listOf("8", "9", "10"), items.map { it.number })
+        assertEquals(listOf(true, true, false), items.map { it.isMatching })
+        assertEquals(listOf("A", "B", "B"), items.flatMap { it.answer })
+    }
+
     @Test fun titlesInlineAndSeparateAnswers() {
         for (title in listOf("共用备选答案", "以下各题共用选项", "第137～139题共用备选答案", "B型题", "B1型题", "配伍选择题")) {
             val items = QuizImportParser.parseStandardText("""

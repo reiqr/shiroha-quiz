@@ -5,6 +5,9 @@ import com.yiqiu.shirohaquiz.importer.model.Option
 import com.yiqiu.shirohaquiz.importer.model.Question
 import com.yiqiu.shirohaquiz.importer.model.QuestionType
 import com.yiqiu.shirohaquiz.state.QuizRepository as quiz
+import com.yiqiu.shirohaquiz.ui.screens.WrongBookSort
+import com.yiqiu.shirohaquiz.ui.screens.sortedForReview
+import kotlin.random.Random
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -29,6 +32,46 @@ class StudyProgressTest {
         }
         quiz.setActiveBank(context, "c")
         quiz.selectBanks(listOf("a", "b"))
+    }
+
+    @Test fun randomReviewKeepsSelectedOrderAndOnlyIncludesWrongChildren() {
+        seed()
+        val bank = quiz.banks.first()
+        val questions = (1..10).map { n ->
+            bank.questions.single().copy(id = "q$n", number = "$n", matchingGroupId = "group")
+        }
+        quiz.banks[0] = bank.copy(questions = questions)
+        val wrong = questions.take(8).map {
+            WrongQuestionEntry(bank.id, bank.name, it, listOf("B"), "练习", 0)
+        }
+        val shuffled = wrong.sortedForReview(WrongBookSort.RANDOM, 17L)
+        assertEquals(shuffled, wrong.sortedForReview(WrongBookSort.RANDOM, 17L))
+        assertNotEquals(shuffled, wrong.sortedForReview(WrongBookSort.RANDOM, 25L))
+        assertEquals(wrong.toSet(), shuffled.toSet())
+        assertTrue(quiz.startWrongBookPractice(shuffled.take(4)))
+        assertEquals(shuffled.take(4).map { it.question }, quiz.practiceQuestions)
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        quiz.setRememberWrongBookStateEnabled(context, true)
+        quiz.rememberWrongBookState(context, "all", "ALL", "RANDOM", setOf(QuestionType.SINGLE), "CUSTOM", 4)
+        assertEquals("RANDOM", quiz.rememberedWrongBookSort)
+    }
+
+    @Test fun matchingChildrenShuffleOnlyInRandomPracticeAndStayWithinBank() {
+        seed()
+        val source = quiz.banks.flatMap { bank ->
+            (1..6).map { n ->
+                PracticeQuestionSource(bank.id, bank.name, bank.groupName, bank.questions.single().copy(
+                    id = "q$n", number = "$n", matchingGroupId = "shared-id"
+                ))
+            }
+        }
+        val first = source.take(6)
+        assertEquals(first, source.pickGroups(1, randomize = false, shuffleMatchingChildren = true))
+        val exam = source.pickGroups(1, randomize = true, random = Random(42))
+        assertEquals(first.map { it.question.id }, exam.map { it.question.id })
+        val group = source.pickGroups(1, randomize = true, shuffleMatchingChildren = true, random = Random(42))
+        assertEquals(exam.toSet(), group.toSet())
+        assertNotEquals(exam, group)
     }
 
     @Test fun matchingChildrenShareOptionsAndScoreIndependently() {

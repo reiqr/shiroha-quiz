@@ -8,6 +8,12 @@ import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.node.RootForTest
@@ -233,10 +239,59 @@ class ImportFlowLayoutTest {
         bitmap.recycle()
     }
 
+    @Test @Config(qualifiers = "zh-rCN-w360dp-h800dp-normal-port-xxxhdpi")
+    fun headerActionsOnPhone() = verifyHeaderActions(1440, 3200, 4f, 1f)
+
+    @Test @Config(qualifiers = "zh-rCN-w410dp-h910dp-normal-port-500dpi")
+    fun headerActionsOnLargeFontPhone() = verifyHeaderActions(1280, 2844, 3.125f, 1.3f)
+
+    private fun verifyHeaderActions(w: Int, h: Int, density: Float, scale: Float) {
+        width = w
+        height = h
+        view.setContent {
+            ShirohaQuizTheme(darkTheme = scale > 1f) {
+                CompositionLocalProvider(LocalDensity provides Density(density, scale)) { ShirohaAppShell() }
+            }
+        }
+        frames(20)
+        click("我的")
+        click("AI 设置")
+        waitFor("获取模型列表")
+        click("高级配置 · 请求头 0")
+        shot("ai-actions-$w", "添加应用标识")
+        val add = checkNotNull(find("添加应用标识", true)).boundsInRoot
+        val fetch = checkNotNull(find("获取模型列表", true)).boundsInRoot
+        check(add.top == fetch.top && add.right <= fetch.left && fetch.right <= w) { "$add / $fetch" }
+        click("添加应用标识")
+        check(find("添加应用标识") == null)
+        click("获取模型列表")
+        waitFor("搜索模型")
+    }
+
+    @Test fun invalidHeaderReportsTheActionAndCanBeCorrected() {
+        click("我的")
+        click("AI 设置")
+        click("高级配置 · 请求头 0")
+        click("添加请求头")
+        for ((button, action) in listOf("保存配置" to "保存 AI 接口配置", "测试连接" to "测试 AI 连接", "获取模型列表" to "获取模型列表")) {
+            click(button)
+            waitFor("$action 失败：请求头名称无效。")
+        }
+        click("查看错误详情")
+        waitFor("异常类型：IllegalArgumentException")
+        shot("issue167-details", "收起详情")
+        click("删除")
+        click("保存配置")
+        waitFor("AI 接口配置已保存")
+        check(find("异常类型：") == null)
+    }
+
     @Test fun promptAndModel() {
         click("我的")
         click("AI 设置")
         shot("android-settings", "获取模型列表")
+        click("保存配置")
+        waitFor("AI 接口配置已保存")
         click("获取模型列表")
         waitFor("搜索模型")
         input("long")
@@ -411,6 +466,64 @@ class ImportFlowLayoutTest {
         check(checkNotNull(find("立即交卷")).boundsInRoot.height > 0)
         Quiz.submitExam()
         check(Quiz.studyRecords.first().correct == 1)
+    }
+
+    @Test @Config(qualifiers = "zh-rCN-w360dp-h800dp-normal-port-xxxhdpi")
+    fun spreadsheetAnalysisIsHiddenUntilSubmitted() {
+        width = 1440
+        height = 3200
+        view.setContent {
+            ShirohaQuizTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalDensity provides Density(4f, 1f)) { ShirohaAppShell() }
+            }
+        }
+        frames(20)
+        val bytes = activity.assets.open("templates/excel-pictures.xlsx").use { it.readBytes() }
+        val source = checkNotNull(com.yiqiu.shirohaquiz.importer.assets.QuestionImportAssetExtractor.decode(activity, bytes, "example.xlsx"))
+        val parsed = com.yiqiu.shirohaquiz.importer.parser.QuizImportParser.parseStandardText(source.text)
+        val rows = com.yiqiu.shirohaquiz.importer.assets.QuestionImageBinder.attach(parsed, source.images).questions
+        check(rows.map { it.number } == listOf("220","221","222","223","224"))
+        val q = rows.single { it.number == "223" }
+        check(q.images.isEmpty() && q.analysis.contains("data:image/"))
+        Quiz.importBank(activity, "图片测试", listOf(q))
+        Quiz.setPracticeAutoSubmitEnabled(activity, false)
+        Quiz.setPracticeAutoNextEnabled(activity, false)
+        click("练习")
+        click("开始练习")
+        waitFor("放大选项B")
+        check(find("放大解析") == null)
+        check(find("补答 1 题") != null)
+        shot("xlsx-before", "放大选项B")
+        click("B")
+        click("提交答案")
+        check(Quiz.practiceLastResult?.correct == true)
+        waitFor("放大解析")
+        shot("xlsx-after", "放大解析")
+        click("放大解析")
+        click("关闭")
+        val backup = Quiz.exportBanksBackupJson(setOf(checkNotNull(Quiz.activeBank()).id))
+        val restored = checkNotNull(Quiz.parseImportJsonBank(backup)).questions.single()
+        check(restored.analysis == q.analysis && restored.options == q.options)
+        width = 1280
+        height = 2844
+        view.setContent {
+            ShirohaQuizTheme(darkTheme = true) {
+                CompositionLocalProvider(LocalDensity provides Density(3.125f, 1.3f)) {
+                    androidx.compose.material3.Surface {
+                        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) {
+                            var draft by remember { mutableStateOf(rows.first()) }
+                            com.yiqiu.shirohaquiz.ui.components.PictureAssignments(draft) { draft = it }
+                        }
+                    }
+                }
+            }
+        }
+        frames(20)
+        click("管理图片归属与顺序")
+        shot("xlsx-manager", "收起图片管理")
+        click("下移")
+        click("移除")
+        check(find("下移") == null)
     }
 
     @Test fun regularImportAndPractice() {

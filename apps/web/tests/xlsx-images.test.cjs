@@ -144,6 +144,27 @@ async function main() {
   assert.match(picture.options[0].text,/^!\[.*data:image\/png/);
   assert.match(picture.options[1].text,/^说明 .*data:image\/png/);
   assert.equal(picture.answer[0],'B');
+  const cellSheet = '<worksheet><sheetData><row r="1">'+
+    ['题号','题干','选项A','选项B','答案','解析','配图一','配图二'].map((v,i)=>'<c r="'+'ABCDEFGH'[i]+'1" t="inlineStr"><is><t>'+v+'</t></is></c>').join('')+
+    '</row><row r="2"/><row r="3"><c r="A3"><v>220</v></c><c r="B3"><v>看图选择</v></c>'+
+    '<c r="C3"><f>_xlfn.DISPIMG(&quot;PICTURE&quot;,1)</f><v>#VALUE!</v></c><c r="D3"><v>pics/b.png</v></c>'+
+    '<c r="E3"><v>B</v></c><c r="F3" t="e" vm="1"><v>#VALUE!</v></c><c r="G3"><v>one.png</v></c><c r="H3"><v>two.png</v></c></row>'+
+    '<row r="4"><c r="A4"><v>221</v></c><c r="B4"><v>判断题干</v></c><c r="C4"><v>甲</v></c><c r="D4"><v>乙</v></c><c r="E4"><v>A</v></c><c r="F4"><v>../bad.png</v></c><c r="G4"><v>missing.png</v></c><c r="H4"><v>dup.png</v></c></row></sheetData></worksheet>';
+  const book=makeStoredZip({...parts,'xl/worksheets/sheet1.xml':cellSheet,
+    'xl/cellimages.xml':'<etc:cellImage><xdr:cNvPr name="PICTURE"/><a:blip r:embed="rId1"/></etc:cellImage>',
+    'xl/_rels/cellimages.xml.rels':drawingRels.replaceAll('../media/','media/'),
+    'xl/metadata.xml':'<metadataType name="XLRICHVALUE"/><futureMetadata name="XLRICHVALUE"><bk><xlrd:rvb i="0"/></bk></futureMetadata><valueMetadata><bk><rc t="1" v="0"/></bk></valueMetadata>',
+    'xl/richData/rdrichvalue.xml':'<rv s="0"><v>0</v></rv>',
+    'xl/richData/rdrichvaluestructure.xml':'<s t="_localImage"><k n="_rvRel:LocalImageIdentifier"/></s>',
+    'xl/richData/richValueRel.xml':'<rel r:id="rId2"/>',
+    'xl/richData/_rels/richValueRel.xml.rels':drawingRels});
+  const pack=makeStoredZip({'quiz.xlsx':book,'pics/b.png':png,'one.png':png,'two.png':png,'x/dup.png':png,'y/dup.png':png});
+  const parsed=await context.xlsxTestApi.readTableImportFileV49({name:'figures.zip',arrayBuffer:async()=>pack.buffer.slice(pack.byteOffset,pack.byteOffset+pack.length)});
+  assert.deepEqual(Array.from(parsed.questions,q=>String(q.number)),['220','221']);
+  assert.deepEqual(Array.from(parsed.questions,q=>q.images.length),[2,0]);
+  assert.equal(parsed.questions[0].options.filter(o=>o.text.includes('data:image/')).length,2);
+  assert.ok(parsed.questions[0].analysis.includes('data:image/'));
+  for(const hint of ['F4','G4','H4','x/dup.png','y/dup.png'])assert.ok(parsed.warnings.some(w=>w.includes(hint)),parsed.warnings.join(','));
   const broken = makeStoredZip({ ...parts, 'xl/media/question.png': Buffer.from('broken image') });
   const brokenFile = { arrayBuffer: async () => broken.buffer.slice(broken.byteOffset, broken.byteOffset + broken.byteLength) };
   const brokenSheets = await context.xlsxTestApi.extractXlsxSheetsV49(brokenFile);

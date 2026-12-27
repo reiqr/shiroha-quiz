@@ -1,0 +1,7 @@
+<resources>
+    <color name="native_startup_background">#F4F6FB</color>
+    <style name="Theme.ShirohaQuiz.NativeStarting" parent="Theme.ShirohaQuiz.Starting">
+        <item name="windowSplashScreenBackground">@color/native_startup_background</item>
+        <item name="android:windowBackground">@color/native_startup_background</item>
+    </style>
+</resources>

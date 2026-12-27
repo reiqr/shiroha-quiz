@@ -24,7 +24,13 @@ import java.util.concurrent.TimeUnit
 @Config(sdk=[34], qualifiers="zh-rCN-w412dp-h873dp-normal-port-496dpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class StudyReportLayoutTest {
- @Test fun dashboardOpensAllReportSections(){
+ @Test fun dashboardOpensAllReportSections() = verifyDashboard(tablet = false)
+
+ @Test
+ @Config(qualifiers = "zh-rCN-w1024dp-h720dp-large-land-mdpi")
+ fun tabletRailOpensDashboardAndResizingRetainsCurrentPage() = verifyDashboard(tablet = true)
+
+ private fun verifyDashboard(tablet: Boolean) {
     val activity=Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
     Q.init(activity)
     Q.banks.clear()
@@ -45,18 +51,25 @@ class StudyReportLayoutTest {
        if(v is ViewGroup)for(i in 0 until v.childCount)root(v.getChildAt(i))?.let{return it}
        return null
     }
+    var width = if (tablet) 1024 else 1280
+    val height = if (tablet) 720 else 2706
     fun waitFrames(){ repeat(24){
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(16,TimeUnit.MILLISECONDS)
         androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         dispatcher.scheduler.runCurrent()
         clock.sendFrame(SystemClock.uptimeMillis()*1_000_000)
         dispatcher.scheduler.runCurrent()
-        view.measure(View.MeasureSpec.makeMeasureSpec(1280,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(2706,View.MeasureSpec.EXACTLY))
-        view.layout(0,0,1280,2706)
+        view.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY))
+        view.layout(0,0,width,height)
         root(view)?.measureAndLayoutForTest()
     } }
     fun nodes(n:SemanticsNode):List<SemanticsNode> = listOf(n)+n.children.flatMap(::nodes)
     fun all()=nodes(root(view)!!.semanticsOwner.rootSemanticsNode)
+    fun expectNavigation(side: Boolean) {
+        val tags = all().mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }
+        Assert.assertEquals(side, "root_side_bar" in tags)
+        Assert.assertEquals(!side, "root_bottom_bar" in tags)
+    }
     fun click(label:String){
         val n=all().firstOrNull{it.config.getOrNull(SemanticsActions.OnClick)!=null && it.config.getOrNull(SemanticsProperties.Text).orEmpty().any{a->a.text==label}}
         if(n==null)error("Missing "+label+" "+all().mapNotNull{it.config.getOrNull(SemanticsProperties.Text)})
@@ -68,8 +81,21 @@ class StudyReportLayoutTest {
     }
     try {
         waitFrames()
+        expectNavigation(tablet)
         click("分析")
         expect("题目分布")
+        if (tablet) {
+            width = 520
+            expect("题目分布")
+            expectNavigation(false)
+            width = 1024
+            expect("题目分布")
+            expectNavigation(true)
+            Q.setTabletNavigation(activity, TabletNavigation.BOTTOM)
+            expect("题目分布")
+            expectNavigation(false)
+            return
+        }
         click("累计学习")
         expect("学习趋势")
         click("答题效率")

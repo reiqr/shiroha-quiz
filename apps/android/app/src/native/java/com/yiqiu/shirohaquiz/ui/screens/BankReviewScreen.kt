@@ -568,6 +568,12 @@ fun BankReviewScreen(
                         Spacer(Modifier.height(8.dp))
                         NoticeCard(it, warning = true)
                     }
+                    com.yiqiu.shirohaquiz.ui.components.PictureAssignments(question) { revised ->
+                        editableQuestions[safeIndex] = revised
+                        if (revised.isMatching) editableQuestions.indices.forEach { i ->
+                            editableQuestions[i] = editableQuestions[i].withSharedFieldsFrom(revised)
+                        }
+                    }
                     if (question.images.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
                         question.images.forEachIndexed { imageIndex, image ->
@@ -750,24 +756,19 @@ fun BankReviewScreen(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
+                com.yiqiu.shirohaquiz.ui.components.OptionEditor(analysisField = true,
                     value = question.analysis,
                     onValueChange = { value ->
                         editableQuestions[safeIndex] = question.copy(analysis = value)
                     },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(160.dp),
-                    minLines = 5,
-                    label = { Text("解析") },
-                    textStyle = MaterialTheme.typography.bodyMedium
+                    label = { Text("解析") }
                 )
                 Spacer(Modifier.height(10.dp))
                 AiAnalysisFillPanel(
                     question = question,
-                    currentAnalysis = question.analysis,
+                    currentAnalysis = com.yiqiu.shirohaquiz.importer.model.OptionPictures.plain(question.analysis),
                     onApplyAnalysis = { value ->
-                        editableQuestions[safeIndex] = question.copy(analysis = value)
+                        editableQuestions[safeIndex] = question.copy(analysis = com.yiqiu.shirohaquiz.importer.model.OptionPictures.compose(value, com.yiqiu.shirohaquiz.importer.model.OptionPictures.sources(question.analysis)))
                     }
                 )
             }
@@ -853,7 +854,7 @@ private fun bankQuestionMatchesFilter(question: Question, filter: BankReviewFilt
         BankReviewFilter.ALL -> true
         BankReviewFilter.ANOMALY -> bankReviewTips(question).isNotEmpty()
         BankReviewFilter.NO_ANSWER -> question.answer.isEmpty()
-        BankReviewFilter.IMAGE -> question.images.isNotEmpty() || question.options.any { com.yiqiu.shirohaquiz.importer.model.OptionPictures.has(it.text) }
+        BankReviewFilter.IMAGE -> question.images.isNotEmpty() || com.yiqiu.shirohaquiz.importer.model.OptionPictures.has(question.analysis) || question.options.any { com.yiqiu.shirohaquiz.importer.model.OptionPictures.has(it.text) }
         BankReviewFilter.HARD_ERROR -> bankHasHardReviewError(question)
     }
 }

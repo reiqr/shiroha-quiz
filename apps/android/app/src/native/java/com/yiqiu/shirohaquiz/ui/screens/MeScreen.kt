@@ -68,6 +68,7 @@ import com.yiqiu.shirohaquiz.ai.AiHeaders
 import com.yiqiu.shirohaquiz.ai.ShirohaAiClient
 import com.yiqiu.shirohaquiz.state.QuizBank
 import com.yiqiu.shirohaquiz.state.QuizRepository
+import com.yiqiu.shirohaquiz.state.TabletNavigation
 import com.yiqiu.shirohaquiz.ui.components.ActionPillButton
 import com.yiqiu.shirohaquiz.ui.components.GlassCard
 import com.yiqiu.shirohaquiz.ui.components.IllustrationHeroCard
@@ -546,12 +547,7 @@ fun AppearancePreferenceScreen(
                 )
             }
             Spacer(Modifier.height(12.dp))
-            PreferenceSwitchRow(
-                title = "平板侧边导航",
-                desc = "宽屏设备将底部导航移至左侧。",
-                checked = QuizRepository.tabletSideNavigationEnabled,
-                onCheckedChange = { enabled -> QuizRepository.setTabletSideNavigationEnabled(context, enabled) }
-            )
+            TabletNavigationPreference()
             Spacer(Modifier.height(12.dp))
             PreferenceSwitchRow(
                 title = "手写批注",
@@ -606,6 +602,27 @@ fun AppearancePreferenceScreen(
 }
 
 
+
+@Composable
+private fun TabletNavigationPreference() {
+    val context = LocalContext.current
+    var selecting by remember { mutableStateOf(false) }
+    SelectionField("平板导航", QuizRepository.tabletNavigation.label) { selecting = true }
+    if (selecting) {
+        SelectionSheet("平板导航", onDismiss = { selecting = false }) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Sm)) {
+                Text("自动模式在宽屏横向窗口使用侧边导航。选择侧边后，竖屏也可使用。窗口过小时会临时切回底部。",
+                    style = MaterialTheme.typography.bodyMedium)
+                TabletNavigation.entries.forEach { mode ->
+                    PracticeSetupChoice(mode.label, mode == QuizRepository.tabletNavigation, Modifier.fillMaxWidth()) {
+                        selecting = false
+                        QuizRepository.setTabletNavigation(context, mode)
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun ReadingSizeChoiceRow(
@@ -860,6 +877,7 @@ fun PracticePreferenceScreen(
                 checked = QuizRepository.practiceOptionShuffleEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setPracticeOptionShuffleEnabled(context, enabled) }
             )
+            PracticeFeedbackSettings()
         }
 
         GlassCard {
@@ -990,10 +1008,30 @@ private fun AiSettingsPanel(context: Context) {
     var headerRows by remember(provider, apiBaseUrl) {
         mutableStateOf(QuizRepository.headersFor(apiBaseUrl, provider).toList())
     }
-    fun checkedHeaders() = runCatching { AiHeaders.validate(headerRows) }.onFailure {
+    var errorDetail by remember { mutableStateOf<Pair<String, String>?>(null) }
+    fun showFailure(action: String, error: Throwable) {
+        val reason = when (error) {
+            is LinkageError -> "请求头组件初始化失败，请更新应用并重新打开。"
+            is IllegalArgumentException -> error.message ?: "请检查接口地址和请求头格式。"
+            is IllegalStateException -> error.message ?: "请检查接口配置。"
+            else -> "请检查接口配置和网络后重试。"
+        }
+        val summary = if (reason.startsWith(action)) reason else "$action 失败：$reason"
         statusWarning = true
-        statusText = it.message
-    }.getOrNull()
+        statusText = summary
+        // Never include the request, header values, stack trace or response in details.
+        val cause = generateSequence(error) { it.cause }.take(5).last()
+        errorDetail = summary to "异常类型：${cause.javaClass.simpleName}\nAndroid API ${android.os.Build.VERSION.SDK_INT} · v${com.yiqiu.shirohaquiz.BuildConfig.VERSION_NAME}"
+    }
+    fun checkedHeaders(action: String) = try {
+        AiHeaders.validate(headerRows)
+    } catch (error: IllegalArgumentException) {
+        showFailure(action, error)
+        null
+    } catch (error: LinkageError) {
+        showFailure(action, error)
+        null
+    }
     var showClearAiConfigConfirm by remember { mutableStateOf(false) }
     val aiScope = rememberCoroutineScope()
     LaunchedEffect(QuizRepository.aiCredentialWarning) {
@@ -1083,33 +1121,35 @@ private fun AiSettingsPanel(context: Context) {
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        AiHeaderEditor(headerRows) { resetModels(); headerRows = it }
-        TextButton(onClick = {
-            if (modelRequest != null) {
-                resetModels()
-                statusText = "已取消获取模型列表。"
-                return@TextButton
-            }
-            val headers = checkedHeaders() ?: return@TextButton
-            val address = apiBaseUrl
-            val key = apiKey
-            val timeout = timeoutSeconds.toIntOrNull() ?: QuizRepository.aiTimeoutSeconds
-            statusText = "正在获取模型列表……"
-            statusWarning = false
-            modelRequest = aiScope.launch {
-                val result = runCatching {
-                    ShirohaAiClient.fetchModels(address, key, timeout, headers)
+        AiHeaderEditor(headerRows, change = { resetModels(); headerRows = it }) {
+            TextButton(onClick = {
+                if (modelRequest != null) {
+                    resetModels()
+                    statusText = "已取消获取模型列表。"
+                    return@TextButton
                 }
-                if (!isActive) return@launch
-                modelRequest = null
-                modelOptions = result.getOrDefault(emptyList())
-                picker = modelOptions.isNotEmpty()
-                modelSearch = ""
-                statusWarning = !picker
-                statusText = result.exceptionOrNull()?.message ?: if (picker)
-                    "已获取 ${modelOptions.size} 个模型，请选择或手动填写。" else "没有可用模型，请手动填写模型名称。"
-            }
-        }) { Text(if (modelRequest != null) "取消获取" else "获取模型列表") }
+                val headers = checkedHeaders("获取模型列表") ?: return@TextButton
+                val address = apiBaseUrl
+                val key = apiKey
+                val timeout = timeoutSeconds.toIntOrNull() ?: QuizRepository.aiTimeoutSeconds
+                statusText = "正在获取模型列表……"
+                statusWarning = false
+                modelRequest = aiScope.launch {
+                    val result = runCatching {
+                        ShirohaAiClient.fetchModels(address, key, timeout, headers)
+                    }
+                    if (!isActive) return@launch
+                    modelRequest = null
+                    modelOptions = result.getOrDefault(emptyList())
+                    picker = modelOptions.isNotEmpty()
+                    modelSearch = ""
+                    statusWarning = !picker
+                    result.onFailure { showFailure("获取模型列表", it) }
+                    if (result.isSuccess) statusText = if (picker)
+                        "已获取 ${modelOptions.size} 个模型，请选择或手动填写。" else "没有可用模型，请手动填写模型名称。"
+                }
+            }) { Text(if (modelRequest != null) "取消获取" else "获取模型列表") }
+        }
         if (modelOptions.isNotEmpty()) TextButton({ picker = true }) { Text("选择模型（${modelOptions.size}）") }
         if (picker) AlertDialog(onDismissRequest = { picker = false }, title = { Text("选择模型") },
             text = {
@@ -1135,7 +1175,7 @@ private fun AiSettingsPanel(context: Context) {
                 onClick = {
                     val saved = QuizRepository.setAiInterfaceConfig(
                         context = context,
-                        headers = checkedHeaders() ?: return@TextButton,
+                        headers = checkedHeaders("保存 AI 接口配置") ?: return@TextButton,
                         provider = provider,
                         apiBaseUrl = apiBaseUrl,
                         apiKey = apiKey,
@@ -1155,7 +1195,7 @@ private fun AiSettingsPanel(context: Context) {
                         statusWarning = true
                         return@TextButton
                     }
-                    val headers = checkedHeaders() ?: return@TextButton
+                    val headers = checkedHeaders("测试 AI 连接") ?: return@TextButton
                     val address = apiBaseUrl
                     val secret = apiKey
                     val model = modelName
@@ -1177,8 +1217,7 @@ private fun AiSettingsPanel(context: Context) {
                             statusText = message.ifBlank { "AI 接口连接成功。" }
                             statusWarning = false
                         }.onFailure { error ->
-                            statusText = "AI 接口连接失败：${error.message ?: "请检查配置"}"
-                            statusWarning = true
+                            showFailure("测试 AI 连接", error)
                         }
                         isTestingConnection = false
                     }
@@ -1200,6 +1239,14 @@ private fun AiSettingsPanel(context: Context) {
                 style = MaterialTheme.typography.bodySmall,
                 color = if (statusWarning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
             )
+            val detail = errorDetail?.takeIf { failure -> failure.first == it }?.second
+            if (statusWarning && detail != null) {
+                var expanded by remember(detail) { mutableStateOf(false) }
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "收起详情" else "查看错误详情")
+                }
+                if (expanded) Text(detail, style = MaterialTheme.typography.bodySmall)
+            }
         }
 
         Spacer(Modifier.height(16.dp))

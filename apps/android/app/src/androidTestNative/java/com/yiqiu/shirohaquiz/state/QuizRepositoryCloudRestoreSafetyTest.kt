@@ -29,6 +29,8 @@ class QuizRepositoryCloudRestoreSafetyInstrumentation : Instrumentation() {
     override fun onStart() {
         val result = Bundle()
         try {
+            // Exercise class initialization on ART before running repository tests.
+            com.yiqiu.shirohaquiz.ai.verifyHeaderInitializationOnAndroid()
             val count = QuizRepositoryCloudRestoreSafetyTest(targetContext).runAll()
             result.putString("stream", "$count cloud restore safety tests passed\n")
             finish(Activity.RESULT_OK, result)

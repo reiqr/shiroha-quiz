@@ -36,6 +36,20 @@ class ChapterAndBankAnalysisTest {
         QuizRepository.resetForTesting()
     }
 
+    @Test fun largeBankExcludesOnlyCurrentlySlashedQuestionsInThatBank() {
+        val questions = (1..10_000).map { Question(id = "q$it", type = QuestionType.SINGLE, question = "示例 $it") }
+        val quiz = QuizRepository
+        quiz.banks.add(QuizBank("one", "首库", questions))
+        quiz.slashedQuestions.addAll((1..2_000).map { SlashedQuestionEntry("one", "q$it", 1L) })
+        assertEquals(8_000, questions.count { !quiz.isQuestionSlashed("one", it) })
+        assertFalse(quiz.isQuestionSlashed("two", questions.first()))
+        quiz.slashedQuestions.removeAt(0)
+        assertFalse(quiz.isQuestionSlashed("one", questions.first()))
+        assertEquals(1_999, quiz.slashedQuestionsForBank("one").size)
+        quiz.slashedQuestions.clear()
+        assertTrue(quiz.slashedQuestionsForBank("one").isEmpty())
+    }
+
     @Test fun bankSelectionKeepsEditedSourcesAndChaptersAndPersistsTogether() {
         val quiz = QuizRepository
         val raw = """{"kind":"shiroha_quiz_selected_banks","banks":[

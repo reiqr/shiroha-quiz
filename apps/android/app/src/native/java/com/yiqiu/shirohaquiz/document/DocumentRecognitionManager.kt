@@ -70,6 +70,7 @@ object DocumentRecognitionManager {
     private var cleanupAfterImportTaskId: String? = null
     private var initialized = false
 
+    @Synchronized
     fun init(context: Context) {
         if (initialized) return
         appContext = context.applicationContext

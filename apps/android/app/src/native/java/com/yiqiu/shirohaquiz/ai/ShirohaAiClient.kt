@@ -445,7 +445,7 @@ object ShirohaAiClient {
             .put("前文", history).put("提问", query)
         require(instruction.length <= 500) { "请先将问答补充要求调整至 500 字以内。" }
         if (instruction.isNotBlank()) content.put("表达偏好", instruction)
-        if (submitted) content.put("答案", JSONArray(question.answer)).put("解析", question.analysis)
+        if (submitted) content.put("答案", JSONArray(question.answer)).put("解析", com.yiqiu.shirohaquiz.importer.model.OptionPictures.forModel(question.analysis))
         return requestChatCompletion(apiBaseUrl, apiKey, modelName, PromptTask.ASK.compose(prompt, prompts), content.toString(), timeoutSeconds, sessionId = sessionId)
     }
 
@@ -579,7 +579,7 @@ object ShirohaAiClient {
                     .put("options", options)
                     .put("answer", answers)
                     .put("blankAnswers", blankAnswers)
-                    .put("analysis", question.analysis)
+                    .put("analysis", com.yiqiu.shirohaquiz.importer.model.OptionPictures.forModel(question.analysis))
                     .put("category", question.category)
                     .put("score", question.score ?: JSONObject.NULL)
                     .put("subject", question.subject)

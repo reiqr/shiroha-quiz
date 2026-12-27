@@ -47,7 +47,7 @@ private fun Picture(source: String, title: String, large: Boolean = false) {
         } catch (_: IllegalArgumentException) { null }
     }
     if (bitmap == null) {
-        Text("选项图片无法显示，请检查格式或大小", color = MaterialTheme.colorScheme.error)
+        Text("图片无法显示，请检查格式或大小", color = MaterialTheme.colorScheme.error)
         return
     }
     Box(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(10.dp))) {
@@ -61,7 +61,7 @@ internal fun OptionPicturesBlock(text: String, label: String, header: (@Composab
     val sources = remember(text) { OptionPictures.sources(text) }
     var zoom by remember(text) { mutableIntStateOf(-1) }
     sources.forEachIndexed { i, source ->
-        val title = "选项$label 图片 " + (i + 1)
+        val title = (if (label.length == 1) "选项$label" else label) + " 图片 " + (i + 1)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (i == 0 && header != null) header()
             else Spacer(Modifier.weight(1f))
@@ -77,7 +77,7 @@ internal fun OptionPicturesBlock(text: String, label: String, header: (@Composab
     if (zoom in sources.indices) Dialog(onDismissRequest = { zoom = -1 }) {
         Surface(shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.padding(14.dp)) {
-                Picture(sources[zoom], "选项$label 大图", true)
+                Picture(sources[zoom], "$label 大图", true)
                 TextButton(onClick = { zoom = -1 }, modifier = Modifier.align(Alignment.End)) { Text("关闭") }
             }
         }
@@ -90,7 +90,7 @@ internal fun OptionRichText(text: String, style: TextStyle, color: Color, modifi
     Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
         val words = OptionPictures.plain(text)
         if (words.isNotBlank()) MathText(text = words, style = style, color = color)
-        OptionPicturesBlock(text, words.take(1))
+        OptionPicturesBlock(text, if (words.startsWith("解析") || words.isBlank()) "解析" else words.take(1))
     }
 }
 
@@ -115,7 +115,7 @@ internal fun <T> ChoiceLayout(items: List<T>, text: (T) -> String, content: @Com
 
 @Composable
 internal fun OptionEditor(value: String, onValueChange: (String) -> Unit, label: @Composable () -> Unit,
-                          modifier: Modifier = Modifier, keyboardOptions: KeyboardOptions = KeyboardOptions.Default) {
+                          modifier: Modifier = Modifier, keyboardOptions: KeyboardOptions = KeyboardOptions.Default, analysisField: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sources = remember(value) { OptionPictures.sources(value) }
@@ -158,11 +158,11 @@ internal fun OptionEditor(value: String, onValueChange: (String) -> Unit, label:
     }
     Column(modifier) {
         OutlinedTextField(value = plain, onValueChange = { onValueChange(OptionPictures.compose(it, sources)) },
-            label = label, modifier = Modifier.fillMaxWidth(), keyboardOptions = keyboardOptions)
+            label = label, minLines = if (analysisField) 4 else 1, modifier = Modifier.fillMaxWidth(), keyboardOptions = keyboardOptions)
         if (sources.isNotEmpty()) OptionPicturesBlock(value, "") { i ->
             onValueChange(OptionPictures.compose(plain, sources.filterIndexed { index, _ -> index != i }))
         }
-        TextButton(enabled = !loading, onClick = { picker.launch("image/*") }) { Text(if (loading) "正在读取…" else "添加选项图") }
+        TextButton(enabled = !loading, onClick = { picker.launch("image/*") }) { Text(if (loading) "正在读取…" else if (analysisField) "添加解析图" else "添加选项图") }
     }
 }
 

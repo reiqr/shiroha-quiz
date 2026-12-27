@@ -2,7 +2,7 @@
 
 第一次导入题库，先按手里的文件选入口。下方提供可复制的示例、Excel 模板和完整操作指南。
 
-**版本提示**　v2.8.23-beta 请使用通用模板。Excel 单元格图片、解析图和 ZIP 图片包属于 v2.8.23.1-beta 的功能预览，v2.8.23-beta 尚不支持。可用版本见 [GitHub Releases](https://github.com/reiqr/shiroha-quiz/releases/latest)，更新内容见[版本记录](../CHANGELOG.md)。
+**版本提示**　v2.8.24-beta 包含 Android v0.9.30-native 和 Web v0.8.21-alpha。Android 平板布局、搜索结果练习和刷题偏好见使用指南第十节。可用版本见 [GitHub Releases](https://github.com/reiqr/shiroha-quiz/releases/latest)，更新内容见[版本记录](../CHANGELOG.md)。
 
 ## 目录
 
@@ -49,6 +49,7 @@ Android 也可在「我的 → 标准导入格式」离线查阅四份导入手�
 ## 原生 Android
 
 - [原生开发进度](./native/原生开发进度.md)
+- [原生练习体验与启动优化计划](./native/练习体验与启动优化计划.md)
 - [LaTeX 引擎选型与对照测试](../test/android-katex/README.md)
 - [MinerU 与 WebDAV 功能实施记录](./native/MinerU与WebDAV功能实施记录.md)
 - [解析器回归测试说明](./native/解析器回归测试说明.md)

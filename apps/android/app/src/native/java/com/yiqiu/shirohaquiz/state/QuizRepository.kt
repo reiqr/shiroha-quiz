@@ -44,6 +44,10 @@ import java.util.zip.ZipOutputStream
 
 const val DEFAULT_BANK_GROUP_NAME = "未分组"
 
+internal enum class TabletNavigation(val label: String) {
+    AUTO("自动"), SIDE("侧边"), BOTTOM("底部")
+}
+
 data class QuizBank(
     val id: String,
     val name: String,
@@ -249,6 +253,7 @@ object QuizRepository {
     private const val KEY_CARD_ANIMATION_ENABLED = "card_animation_enabled"
     private const val KEY_SHIROHA_MODE_ENABLED = "shiroha_mode_enabled"
     private const val KEY_TABLET_SIDE_NAVIGATION_ENABLED = "tablet_side_navigation_enabled"
+    private const val KEY_TABLET_NAVIGATION_MODE = "tablet_navigation_mode"
     private const val KEY_PHONE_INK_ANNOTATIONS_ENABLED = "phone_ink_annotations_enabled"
     private const val KEY_QUESTION_ID_INTEGRITY_MIGRATION_VERSION = "question_id_integrity_migration_version"
     private const val QUESTION_ID_INTEGRITY_MIGRATION_VERSION = 1
@@ -275,6 +280,9 @@ object QuizRepository {
     val banks = mutableStateListOf<QuizBank>()
     val wrongBook = mutableStateListOf<WrongQuestionEntry>()
     val slashedQuestions = mutableStateListOf<SlashedQuestionEntry>()
+    private val slashedKeysByBank by androidx.compose.runtime.derivedStateOf {
+        slashedQuestions.groupBy({ it.bankId }, { it.questionKey }).mapValues { it.value.toSet() }
+    }
     val favoriteQuestions = mutableStateListOf<FavoriteQuestionEntry>()
     val studyRecords = mutableStateListOf<StudyRecord>()
 
@@ -394,6 +402,7 @@ object QuizRepository {
         followSystem = system
         palette = color
         persist()
+        appContext?.let(::saveStartupAppearance)
     }
 
     var darkThemeEnabled by mutableStateOf(false)
@@ -402,7 +411,7 @@ object QuizRepository {
         private set
     var shirohaModeEnabled by mutableStateOf(true)
         private set
-    var tabletSideNavigationEnabled by mutableStateOf(false)
+    internal var tabletNavigation by mutableStateOf(TabletNavigation.AUTO)
         private set
     var phoneInkAnnotationsEnabled by mutableStateOf(false)
         private set
@@ -475,6 +484,8 @@ object QuizRepository {
     private var practiceStartedAt by mutableStateOf<Long?>(null)
     private var practiceSessionScopeType: String? = null
     private var practiceSessionScopeName: String? = null
+    var isSearchRound = false
+        private set
     private var practiceSequentialBankId: String? = null
     private var practiceSequentialStartIndex: Int? = null
     private var sequentialTotal by mutableStateOf(0)
@@ -521,35 +532,43 @@ object QuizRepository {
     var examTypeScores by mutableStateOf(defaultExamTypeScores())
         private set
 
-    fun init(context: Context) {
+    // Keep the first frame independent of the preferences XML containing all question banks.
+    private fun saveStartupAppearance(context: Context) {
+        context.getSharedPreferences("startup_appearance", Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_SHIROHA_MODE_ENABLED, shirohaModeEnabled)
+            .putBoolean(KEY_STARTUP_SPLASH_ENABLED, startupSplashEnabled)
+            .putBoolean("followSystem", followSystem)
+            .putBoolean(KEY_DARK_THEME_ENABLED, darkThemeEnabled)
+            .apply()
+    }
+
+    // The foreground activity and scheduled backup can cold-start the same process.
+    @Synchronized
+    fun init(context: Context, onSplashPreference: (Boolean, Boolean?) -> Unit = { _, _ -> }) {
         if (initialized) return
+        val appearance = context.getSharedPreferences("startup_appearance", Context.MODE_PRIVATE)
+        // On the first upgrade, respect the user's existing opt-out before showing any artwork.
+        val early = if (appearance.contains(KEY_STARTUP_SPLASH_ENABLED)) appearance
+            else context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        onSplashPreference(
+            early.getBoolean(KEY_SHIROHA_MODE_ENABLED, true) && early.getBoolean(KEY_STARTUP_SPLASH_ENABLED, true),
+            if (early.getBoolean("followSystem", false)) null else early.getBoolean(KEY_DARK_THEME_ENABLED, false)
+        )
         recoverPendingCloudRestore(context)
-        initialized = true
         appContext = context.applicationContext
 
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val needsQuestionIdIntegrityMigration =
             prefs.getInt(KEY_QUESTION_ID_INTEGRITY_MIGRATION_VERSION, 0) < QUESTION_ID_INTEGRITY_MIGRATION_VERSION
         val banksJson = prefs.getString(KEY_BANKS, null)
-        val restoredBanks = runCatching { parseBanksJson(banksJson) }.getOrDefault(emptyList())
-        val restoredWrongBook = runCatching {
-            parseWrongBookJson(prefs.getString(KEY_WRONG_BOOK, null))
-        }.getOrDefault(emptyList())
-        val restoredSlashedQuestions = runCatching {
-            parseSlashedQuestionsJson(prefs.getString(KEY_SLASHED_QUESTIONS, null))
-        }.getOrDefault(emptyList())
-        val restoredFavoriteQuestions = runCatching {
-            parseFavoriteQuestionsJson(prefs.getString(KEY_FAVORITE_QUESTIONS, null))
-        }.getOrDefault(emptyList())
-        val restoredStudyRecords = runCatching {
-            parseStudyRecordsJson(prefs.getString(KEY_STUDY_RECORDS, null))
-        }.getOrDefault(emptyList())
-        val restoredSequentialProgress = runCatching {
-            parseSequentialProgressJson(prefs.getString(KEY_PRACTICE_SEQUENTIAL_PROGRESS, null))
-        }.getOrDefault(emptyMap())
-        val restoredReciteSequentialProgress = runCatching {
-            parseSequentialProgressJson(prefs.getString(KEY_PRACTICE_RECITE_SEQUENTIAL_PROGRESS, null))
-        }.getOrDefault(emptyMap())
+        // Never persist a migration over a collection that failed to decode.
+        val restoredBanks = parseBanksJson(banksJson)
+        val restoredWrongBook = parseWrongBookJson(prefs.getString(KEY_WRONG_BOOK, null))
+        val restoredSlashedQuestions = parseSlashedQuestionsJson(prefs.getString(KEY_SLASHED_QUESTIONS, null))
+        val restoredFavoriteQuestions = parseFavoriteQuestionsJson(prefs.getString(KEY_FAVORITE_QUESTIONS, null))
+        val restoredStudyRecords = parseStudyRecordsJson(prefs.getString(KEY_STUDY_RECORDS, null))
+        val restoredSequentialProgress = parseSequentialProgressJson(prefs.getString(KEY_PRACTICE_SEQUENTIAL_PROGRESS, null))
+        val restoredReciteSequentialProgress = parseSequentialProgressJson(prefs.getString(KEY_PRACTICE_RECITE_SEQUENTIAL_PROGRESS, null))
 
         banks.clear()
         wrongBook.clear()
@@ -684,7 +703,11 @@ object QuizRepository {
         darkThemeEnabled = prefs.getBoolean(KEY_DARK_THEME_ENABLED, false)
         cardAnimationEnabled = prefs.getBoolean(KEY_CARD_ANIMATION_ENABLED, true)
         shirohaModeEnabled = prefs.getBoolean(KEY_SHIROHA_MODE_ENABLED, true)
-        tabletSideNavigationEnabled = prefs.getBoolean(KEY_TABLET_SIDE_NAVIGATION_ENABLED, false)
+        val navigationMode = prefs.getString(KEY_TABLET_NAVIGATION_MODE, null)
+        // 旧版每次保存都会写入 false，无法区分默认值与主动关闭。只有 true 能确定曾启用。
+        tabletNavigation = TabletNavigation.entries.firstOrNull { it.name == navigationMode }
+            ?: if (prefs.getBoolean(KEY_TABLET_SIDE_NAVIGATION_ENABLED, false)) TabletNavigation.SIDE
+            else TabletNavigation.AUTO
         phoneInkAnnotationsEnabled = prefs.getBoolean(KEY_PHONE_INK_ANNOTATIONS_ENABLED, context.resources.configuration.smallestScreenWidthDp >= 600)
         questionFontSizeMode = normalizeReadingSizeMode(prefs.getString(KEY_QUESTION_FONT_SIZE_MODE, "standard"))
         optionFontSizeMode = normalizeReadingSizeMode(prefs.getString(KEY_OPTION_FONT_SIZE_MODE, "standard"))
@@ -736,6 +759,8 @@ object QuizRepository {
                 .putInt(KEY_QUESTION_ID_INTEGRITY_MIGRATION_VERSION, QUESTION_ID_INTEGRITY_MIGRATION_VERSION)
                 .apply()
         }
+        saveStartupAppearance(context)
+        initialized = true
     }
 
     fun loadChapterPracticeSample(context: Context): String? {
@@ -1426,8 +1451,10 @@ object QuizRepository {
         bank: QuizBank? = null,
         allowedTypes: Set<QuestionType> = QuestionType.values().toSet(),
         reciteMode: Boolean = practiceReciteModeEnabled,
-        chapter: ChapterPracticeScope? = null
+        chapter: ChapterPracticeScope? = null,
+        judgeAnswer: String? = null
     ): Int {
+        if (reciteMode && judgeAnswer != null) return 0
         val sourceSize = sequentialPracticeSource(bank, allowedTypes, chapter).size
         if (sourceSize <= 0 || progressFilter != 0) return 0
         val progressKey = chapter?.progressKey ?: sequentialProgressKey(bank)
@@ -1441,14 +1468,16 @@ object QuizRepository {
         customStartNumber: Int = 1,
         bank: QuizBank? = null,
         reciteMode: Boolean = practiceReciteModeEnabled,
-        chapter: ChapterPracticeScope? = null
+        chapter: ChapterPracticeScope? = null,
+        judgeAnswer: String? = null
     ): Pair<Int, Int>? {
-        val source = sequentialPracticeSource(bank, allowedTypes, chapter)
+        val filterAnswer = judgeAnswer.takeIf { reciteMode }
+        val source = sequentialPracticeSource(bank, allowedTypes, chapter, filterAnswer)
         if (source.isEmpty()) return null
         val startIndex = resolveSequentialPracticeStartIndex(
             progressKey = chapter?.progressKey ?: sequentialProgressKey(bank),
             sourceSize = source.size,
-            startMode = startMode,
+            startMode = reciteStartMode(startMode, filterAnswer),
             customStartNumber = customStartNumber,
             reciteMode = reciteMode
         )
@@ -1465,10 +1494,11 @@ object QuizRepository {
         chapter: ChapterPracticeScope? = null,
         sourceLabel: String = currentPracticeScopeLabel(),
         reciteMode: Boolean = practiceReciteModeEnabled,
-        bank: QuizBank? = null
+        bank: QuizBank? = null,
+        judgeAnswer: String? = null
     ): Boolean {
         // Match the 1-based order used by sequential practice after scope and type filtering.
-        val source = sequentialPracticeSource(bank, allowedTypes, chapter)
+        val source = sequentialPracticeSource(bank, allowedTypes, chapter, judgeAnswer.takeIf { reciteMode })
         if (range.isEmpty() || range.first < 1 || range.last > source.size) return false
         val candidates = source.subList(range.first - 1, range.last)
         return startPracticeSession(
@@ -1495,16 +1525,18 @@ object QuizRepository {
         chapter: ChapterPracticeScope? = null,
         sourceLabel: String = currentPracticeScopeLabel(),
         reciteMode: Boolean = practiceReciteModeEnabled,
-        bank: QuizBank? = null
+        bank: QuizBank? = null,
+        judgeAnswer: String? = null
     ): Boolean {
-        val source = sequentialPracticeSource(bank, allowedTypes, chapter)
+        val filterAnswer = judgeAnswer.takeIf { reciteMode }
+        val source = sequentialPracticeSource(bank, allowedTypes, chapter, filterAnswer)
         if (source.isEmpty()) return false
         val progressKey = chapter?.progressKey ?: sequentialProgressKey(bank)
         val useReciteProgress = reciteMode
         val startIndex = resolveSequentialPracticeStartIndex(
             progressKey = progressKey,
             sourceSize = source.size,
-            startMode = startMode,
+            startMode = reciteStartMode(startMode, filterAnswer),
             customStartNumber = customStartNumber,
             reciteMode = useReciteProgress
         )
@@ -1525,7 +1557,7 @@ object QuizRepository {
         )
         if (started) {
             val nextIndex = startIndex + selectedSources.size
-            practiceSequentialBankId = progressKey.takeIf { progressFilter == 0 }
+            practiceSequentialBankId = progressKey.takeIf { progressFilter == 0 && filterAnswer == null }
             practiceSequentialStartIndex = startIndex
             sequentialTotal = source.size
             practiceSequentialUsesReciteProgress = useReciteProgress
@@ -1555,14 +1587,19 @@ object QuizRepository {
         return end
     }
 
+    // Filtered recitation uses its own numbering and must not consume the full bank's bookmark.
+    private fun reciteStartMode(mode: String, judgeAnswer: String?): String =
+        if (judgeAnswer != null && mode == SEQUENTIAL_START_LAST) SEQUENTIAL_START_FIRST else mode
+
     private fun sequentialPracticeSource(
         bank: QuizBank?,
         allowedTypes: Set<QuestionType>,
-        chapter: ChapterPracticeScope? = null
+        chapter: ChapterPracticeScope? = null,
+        judgeAnswer: String? = null
     ): List<PracticeQuestionSource> {
         val selectedTypes = allowedTypes.ifEmpty { objectiveQuestionTypes() }
         val pool = if (chapter == null) activePracticePoolSources(bank) else chapterPracticeSources(chapter)
-        return filterProgress(pool).filter { it.question.type in selectedTypes }
+        return filterProgress(pool).filter { it.question.type in selectedTypes && it.question.matchesJudgeAnswer(judgeAnswer) }
     }
 
     private fun sequentialProgressKey(bank: QuizBank?): String {
@@ -1597,7 +1634,8 @@ object QuizRepository {
         sourceItems: List<PracticeQuestionSource>? = null,
         sessionScopeType: String? = null,
         sessionScopeName: String? = null,
-        reciteMode: Boolean = false
+        reciteMode: Boolean = false,
+        searchRound: Boolean = false
     ): Boolean {
         val selectedTypes = allowedTypes.ifEmpty { objectiveQuestionTypes() }
         val fallbackBank = activeBank()
@@ -1620,7 +1658,7 @@ object QuizRepository {
         val count = questionCount.coerceIn(1, filteredItems.size)
         val selectedItems = if (filteredItems.any { it.question.isMatching }) {
             val seen = if (practicePreferUnseenEnabled && randomize) banks.associate { it.id to it.practicedIds } else emptyMap()
-            filteredItems.pickGroups(count, randomize, seen)
+            filteredItems.pickGroups(count, randomize, seen, shuffleMatchingChildren = true)
         } else if (randomize) {
             val randomizedItems = if (practicePreferUnseenEnabled) {
                 val practiced = banks.associate { it.id to it.practicedIds }
@@ -1638,6 +1676,7 @@ object QuizRepository {
         practiceQuestions = selectedItems.map { it.question }
         practiceQuestionSessionKeys = buildPracticeSessionKeys(selectedItems)
         practiceSourceLabel = sourceLabel.ifBlank { currentPracticeScopeLabel() }
+        isSearchRound = searchRound
         practiceIndex = 0
         selectedAnswer = emptyList()
         practiceLastResult = null
@@ -1870,7 +1909,8 @@ object QuizRepository {
     fun updateCurrentPracticeQuestionAnalysis(analysis: String): Boolean {
         val normalizedAnalysis = normalizeJsonMultilineText(analysis).trim()
         if (normalizedAnalysis.isBlank()) return false
-        return replacePracticeAnalysis(normalizedAnalysis)
+        val previous = currentPracticeQuestion()?.analysis ?: return false
+        return replacePracticeAnalysis(com.yiqiu.shirohaquiz.importer.model.OptionPictures.replaceWords(previous, normalizedAnalysis))
     }
 
     private fun replacePracticeAnalysis(normalizedAnalysis: String): Boolean {
@@ -1936,6 +1976,31 @@ object QuizRepository {
         resetPracticeState()
     }
 
+    // The search page may no longer exist after resuming a saved round from the practice tab.
+    fun repeatSearchRound(): Boolean {
+        if (!isSearchRound) return false
+        val byId = banks.associateBy { it.id }
+        val items = practiceQuestions.mapIndexedNotNull { index, question ->
+            val key = practiceSessionKeyAt(index) ?: return@mapIndexedNotNull null
+            val bankId = practiceQuestionBankIds[key] ?: return@mapIndexedNotNull null
+            val bank = byId[bankId] ?: return@mapIndexedNotNull null
+            if (isQuestionSlashed(bank.id, question)) return@mapIndexedNotNull null
+            PracticeQuestionSource(bank.id, bank.name, bank.groupName, question)
+        }
+        val label = practiceSourceLabel
+        val mode = practiceMode
+        val recite = practiceSessionReciteMode
+        val size = practiceBatchGroupSize
+        val scopeType = practiceSessionScopeType
+        completePracticeSession()
+        return startPracticeSession(
+            questionCount = items.size, allowedTypes = items.map { it.question.type }.toSet(),
+            sourceItems = items, sourceLabel = label, randomize = false,
+            practiceMode = mode, batchGroupSize = size, reciteMode = recite,
+            sessionScopeType = scopeType, sessionScopeName = label, searchRound = true
+        )
+    }
+
     fun endPracticeSession() {
         finishPracticeSessionIfNeeded(advanceSequentialProgress = false)
         resetPracticeState()
@@ -1987,6 +2052,7 @@ object QuizRepository {
             .put("drafts", drafts).put("selection", JSONArray(selectedAnswer)).put("times", times)
             .put("index", practiceIndex).put("label", practiceSourceLabel)
             .put("scope", practiceSessionScopeType).put("scopeName", practiceSessionScopeName)
+            .put("searchRound", isSearchRound)
             .put("mode", practiceMode).put("recite", practiceSessionReciteMode)
             .put("batchSize", practiceBatchGroupSize).put("batchStart", practiceBatchGroupStartIndex)
             .put("batchSubmitted", practiceBatchSubmitted).put("visited", JSONArray(reciteVisited.keys.toList()))
@@ -2027,7 +2093,7 @@ object QuizRepository {
                 sourceItems = items, sourceLabel = round.getString("label"), randomize = false,
                 practiceMode = round.getString("mode"), batchGroupSize = round.getInt("batchSize"),
                 sessionScopeType = round.optString("scope"), sessionScopeName = round.optString("scopeName"),
-                reciteMode = round.getBoolean("recite")
+                reciteMode = round.getBoolean("recite"), searchRound = round.optBoolean("searchRound")
             )) return false
         continuedRecordId = record?.id
         practiceSequentialBankId = round.optString("progressKey").ifBlank { null }
@@ -2093,6 +2159,7 @@ object QuizRepository {
             activeBankId = bank.id
             practiceQuestions = listOf(bank.questions[index])
             practiceSourceLabel = "错题本"
+            isSearchRound = false
             practiceIndex = 0
             selectedAnswer = emptyList()
             practiceLastResult = null
@@ -2204,16 +2271,14 @@ object QuizRepository {
 
     fun slashedQuestionsForBank(bankId: String): List<Question> {
         val bank = banks.firstOrNull { it.id == bankId } ?: return emptyList()
-        val slashedKeys = slashedQuestions
-            .filter { it.bankId == bankId }
-            .map { it.questionKey }
-            .toSet()
+        val slashedKeys = slashedKeysByBank[bankId] ?: return emptyList()
         return bank.questions.filter { questionKey(it) in slashedKeys }
     }
 
     fun isQuestionSlashed(bankId: String, question: Question): Boolean {
-        val key = questionKey(question)
-        return slashedQuestions.any { it.bankId == bankId && it.questionKey == key }
+        if (slashedQuestions.isEmpty()) return false
+        val keys = slashedKeysByBank[bankId] ?: return false
+        return questionKey(question) in keys
     }
 
     fun slashCurrentPracticeQuestion(context: Context): Boolean {
@@ -2610,6 +2675,7 @@ object QuizRepository {
         appContext = context.applicationContext
         startupSplashEnabled = enabled
         persist()
+        saveStartupAppearance(context)
     }
 
     fun setDarkThemeEnabled(context: Context, enabled: Boolean) {
@@ -2617,6 +2683,7 @@ object QuizRepository {
         followSystem = false
         darkThemeEnabled = enabled
         persist()
+        saveStartupAppearance(context)
     }
 
     fun setCardAnimationEnabled(context: Context, enabled: Boolean) {
@@ -2629,13 +2696,16 @@ object QuizRepository {
         appContext = context.applicationContext
         shirohaModeEnabled = enabled
         persist()
+        saveStartupAppearance(context)
         LauncherIconSwitcher.applyShirohaMode(context, enabled)
     }
 
-    fun setTabletSideNavigationEnabled(context: Context, enabled: Boolean) {
-        appContext = context.applicationContext
-        tabletSideNavigationEnabled = enabled
-        persist()
+    internal fun setTabletNavigation(context: Context, mode: TabletNavigation) {
+        tabletNavigation = mode
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_TABLET_NAVIGATION_MODE, mode.name)
+            .remove(KEY_TABLET_SIDE_NAVIGATION_ENABLED)
+            .apply()
     }
 
     fun setPhoneInkAnnotationsEnabled(context: Context, enabled: Boolean) {
@@ -3551,6 +3621,7 @@ object QuizRepository {
 
     // These session metadata fields are not Compose state, so snapshot abort cannot restore them.
     private fun capturePracticeRestoreMetadata(): () -> Unit {
+        val search = isSearchRound
         val scopeType = practiceSessionScopeType
         val scopeName = practiceSessionScopeName
         val bankId = practiceSequentialBankId
@@ -3559,6 +3630,7 @@ object QuizRepository {
         val nextIndex = practiceSequentialNextIndexAfterComplete
         return {
             practiceSessionScopeType = scopeType
+            isSearchRound = search
             practiceSessionScopeName = scopeName
             practiceSequentialBankId = bankId
             practiceSequentialStartIndex = startIndex
@@ -5162,6 +5234,7 @@ object QuizRepository {
     }
 
     internal fun resetForTesting() {
+        tabletNavigation = TabletNavigation.AUTO
         masteryThreshold = 2
         progressFilter = 0
         banks.clear()
@@ -5249,7 +5322,7 @@ object QuizRepository {
                     recordBank?.name ?: practiceSessionScopeName ?: practiceSourceLabel.ifBlank { "未命名题库" }
                 },
                 source = recordSource,
-                title = if (practiceSessionScopeType in listOf(PRACTICE_SCOPE_GROUP, MULTI)) "${practiceSessionScopeName.orEmpty()} · 分组练习" else practiceSourceLabel.ifBlank { "练习记录" },
+                title = if (isGroupSession && !isSearchRound) "${practiceSessionScopeName.orEmpty()} · 分组练习" else practiceSourceLabel.ifBlank { "练习记录" },
                 total = orderedResults.size,
                 correct = correctCount,
                 timestamp = now,
@@ -5295,6 +5368,7 @@ object QuizRepository {
         practiceStartedAt = null
         continuedRecordId = null
         practiceSessionScopeType = null
+        isSearchRound = false
         practiceSessionScopeName = null
         practiceSequentialBankId = null
         practiceSequentialStartIndex = null
@@ -6030,6 +6104,7 @@ object QuizRepository {
     }
 
     private fun normalizeRememberedWrongBookSort(value: String?): String = when (value) {
+        "RANDOM" -> "RANDOM"
         "WRONG_COUNT" -> "WRONG_COUNT"
         "MASTERY" -> "MASTERY"
         else -> "RECENT_WRONG"
@@ -6336,7 +6411,6 @@ object QuizRepository {
             .putBoolean(KEY_DARK_THEME_ENABLED, darkThemeEnabled)
             .putBoolean(KEY_CARD_ANIMATION_ENABLED, cardAnimationEnabled)
             .putBoolean(KEY_SHIROHA_MODE_ENABLED, shirohaModeEnabled)
-            .putBoolean(KEY_TABLET_SIDE_NAVIGATION_ENABLED, tabletSideNavigationEnabled)
             .putBoolean(KEY_PHONE_INK_ANNOTATIONS_ENABLED, phoneInkAnnotationsEnabled)
             .putString(KEY_QUESTION_FONT_SIZE_MODE, questionFontSizeMode)
             .putString(KEY_OPTION_FONT_SIZE_MODE, optionFontSizeMode)

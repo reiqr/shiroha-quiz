@@ -27,7 +27,8 @@ object QuestionImportAssetExtractor {
     data class ImportedContent(
         val text: String,
         val images: List<ExtractedImportImage> = emptyList(),
-        val warnings: List<String> = emptyList()
+        val warnings: List<String> = emptyList(),
+        val pending: List<QuestionImage> = emptyList()
     )
 
     sealed class DecodeResult {
@@ -58,7 +59,16 @@ object QuestionImportAssetExtractor {
     fun decodeDetailed(context: Context, bytes: ByteArray, fileName: String): DecodeResult {
         if (bytes.isEmpty()) return DecodeResult.Success(ImportedContent(""))
         val lowerName = fileName.lowercase(Locale.ROOT)
-        return if (lowerName.endsWith(".docx") || (looksLikeDocx(bytes) && !lowerName.endsWith(".xlsx"))) {
+        return if (lowerName.endsWith(".zip")) {
+            val parts = runCatching { readZipEntries(bytes) }.getOrElse {
+                return DecodeResult.Failure("图片包解压失败，请检查路径、大小或压缩格式")
+            }
+            val book = parts.singleOrNull { it.name.endsWith(".xlsx", true) && !it.name.substringAfterLast('/').startsWith("~$") }
+                ?: return DecodeResult.Failure("图片包需要且只能有一个 XLSX 文件。题库备份请从恢复入口打开。")
+            decodeXlsxWithImagesDetailed(context, book.bytes, book.name, parts.filter {
+                it.name.substringAfterLast('.').lowercase() in setOf("png", "jpg", "jpeg", "webp")
+            })
+        } else if (lowerName.endsWith(".docx") || (looksLikeDocx(bytes) && !lowerName.endsWith(".xlsx"))) {
             decodeDocxWithImagesDetailed(context, bytes, fileName)
         } else if (lowerName.endsWith(".xlsx")) {
             decodeXlsxWithImagesDetailed(context, bytes, fileName)
@@ -67,7 +77,7 @@ object QuestionImportAssetExtractor {
         }
     }
 
-    private fun decodeXlsxWithImagesDetailed(context: Context, bytes: ByteArray, fileName: String): DecodeResult {
+    private fun decodeXlsxWithImagesDetailed(context: Context, bytes: ByteArray, fileName: String, files: List<RawZipEntry>? = null): DecodeResult {
         val textFallback = { TextImportDecoder.decodeDetailed(bytes, fileName).toImportedContentResult() }
         val entries = runCatching { readZipEntries(bytes) }.getOrElse { return textFallback() }
         val byPath = entries.associateBy { it.name }
@@ -78,7 +88,45 @@ object QuestionImportAssetExtractor {
         val warnings = mutableListOf<String>()
         val sessionDir = File(context.filesDir, "question_assets/import_${UUID.randomUUID()}").apply { mkdirs() }
 
+        val paths = entries.associateBy { it.name.trimStart('/').lowercase() }
+        fun xml(path: String) = paths[path.lowercase()]?.bytes?.toString(Charsets.UTF_8).orEmpty()
+        val relationships = mutableMapOf<String, Map<String, Pair<String, String>>>()
+        val cells = CellPictures(::xml) { part, id ->
+            val rel = relationships.getOrPut(part) {
+                parseXlsxRelationships(xml(part.substringBeforeLast('/') + "/_rels/" + part.substringAfterLast('/') + ".rels"))
+            }[id]
+            rel?.takeIf { it.first.endsWith("/image") }?.let { resolveXlsxPart(part, it.second) }
+                ?.takeIf { it.startsWith("xl/media/") }
+        }
+        val remaining = files.orEmpty().toMutableSet()
+        val byName = files.orEmpty().groupBy { it.name.substringAfterLast('/').lowercase() }
+        var total = 0L
+        fun attach(sheet: String, row: Int, column: Int?, media: RawZipEntry?, location: String) {
+            if (extracted.size >= 80 || total + (media?.bytes?.size ?: 0) > 50L * 1024 * 1024) {
+                warnings += "$location：图片超过导入限制"
+                return
+            }
+            if (media == null || !media.name.lowercase(Locale.ROOT).matches(Regex(""".*\.(png|jpe?g|webp)"""))) {
+                warnings += "$location：图片资源缺失或格式不支持"
+                return
+            }
+            val marker = QuestionImageMarker.canonical("img_${(extracted.size + 1).toString().padStart(4, '0')}")
+            val image = runCatching {
+                saveQuestionImage(sessionDir, File(media.name).name, extracted.size + 1, media.bytes)
+            }.getOrNull()
+            if (image?.width == null || image.height == null) {
+                image?.localPath?.let { File(it).delete() }
+                warnings += "$location：图片无法解码"
+                return
+            }
+            extracted += ExtractedImportImage(marker, image)
+            locations[marker] = location
+            total += media.bytes.size
+            if (column != null) markerColumns[marker] = column
+            markersBySheetRow.getOrPut(sheet) { mutableMapOf() }.getOrPut(row) { mutableListOf() }.add(marker)
+        }
         entries.filter { it.name.matches(Regex("""xl/worksheets/sheet\d+\.xml""")) }.forEach { sheet ->
+            markersBySheetRow[sheet.name] = mutableMapOf()
             val sheetXml = sheet.bytes.toString(Charsets.UTF_8)
             val sheetName = sheet.name.substringAfterLast('/')
             val sheetRelsPath = sheet.name.replaceAfterLast('/', "_rels/$sheetName.rels")
@@ -101,14 +149,19 @@ object QuestionImportAssetExtractor {
                         .find(anchor)?.groupValues?.get(1)?.toIntOrNull()?.plus(1)
                     val lastRow = Regex("""<(?:\w+:)?to>\s*[\s\S]*?<(?:\w+:)?row>(\d+)</(?:\w+:)?row>""")
                         .find(anchor)?.groupValues?.get(1)?.toIntOrNull()?.plus(1)
-                    val location = "$sheetName 第 ${row ?: "?"} 行"
+                    val column = Regex("""<(?:\w+:)?from>[\s\S]*?<(?:\w+:)?col>(\d+)</(?:\w+:)?col>""")
+                        .find(anchor)?.groupValues?.get(1)?.toIntOrNull()
+                    val location = "$sheetName 第 ${row ?: "?"} 行 ${column?.let(::spreadsheetColumn).orEmpty()}${row ?: ""}"
+                    val endColumn = Regex("""<(?:\w+:)?to>[\s\S]*?<(?:\w+:)?col>(\d+)</(?:\w+:)?col>""")
+                        .find(anchor)?.groupValues?.get(1)?.toIntOrNull()
+                    if (endColumn != null && endColumn != column) warnings += "$location：图片跨列，按左上角归属，请核对"
                     val embed = Regex("""<(?:\w+:)?blip\b[^>]*\br:embed="([^"]+)"""")
                         .find(anchor)?.groupValues?.get(1)
                     if (embed == null) {
                         warnings += "$location：图片未内嵌或使用外部链接，需人工核对"
                         return@anchorLoop
                     }
-                    if (row == null || row < 1 || (lastRow != null && lastRow > row)) {
+                    if (row == null || row < 1) {
                         warnings += "$location：图片锚点跨行或无效，需人工核对"
                         return@anchorLoop
                     }
@@ -116,48 +169,50 @@ object QuestionImportAssetExtractor {
                     val mediaPath = mediaRel?.takeIf { it.first.endsWith("/image") }
                         ?.let { resolveXlsxPart(drawingPath, it.second) }
                     val media = mediaPath?.takeIf { it.startsWith("xl/media/") }?.let(byPath::get)
-                    if (media == null || !media.name.lowercase(Locale.ROOT).matches(Regex(""".*\.(png|jpe?g|webp)"""))) {
-                        warnings += "$location：图片资源缺失或格式不支持"
-                        return@anchorLoop
-                    }
-                    val marker = QuestionImageMarker.canonical("img_${(extracted.size + 1).toString().padStart(4, '0')}")
-                    val image = runCatching {
-                        saveQuestionImage(sessionDir, File(media.name).name, extracted.size + 1, media.bytes)
-                    }.getOrNull()
-                    if (image?.width == null || image.height == null) {
-                        image?.localPath?.let { File(it).delete() }
-                        warnings += "$location：图片无法解码"
-                        return@anchorLoop
-                    }
-                    extracted += ExtractedImportImage(marker, image)
-                    locations[marker] = location
-                     Regex("""<(?:\w+:)?from>[\s\S]*?<(?:\w+:)?col>(\d+)</(?:\w+:)?col>""")
-                         .find(anchor)?.groupValues?.get(1)?.toIntOrNull()?.let { markerColumns[marker] = it }
-                    markersBySheetRow.getOrPut(sheet.name) { mutableMapOf() }
-                        .getOrPut(row) { mutableListOf() }.add(marker)
+                    val crosses = lastRow != null && lastRow > row
+                    if (crosses) warnings += "$location：图片跨行，待指定题目"
+                    attach(sheet.name, if (crosses) -1 else row, column, media, location)
                 }
             }
         }
-        if (extracted.isEmpty()) {
-            sessionDir.delete()
-            return when (val fallback = textFallback()) {
-                is DecodeResult.Success -> fallback.copy(content = fallback.content.copy(warnings = warnings))
-                is DecodeResult.Failure -> fallback
+        val text = TextImportDecoder.decodeXlsxWithMarkers(bytes, markersBySheetRow, markerColumns) { sheet, row, column, cell, raw ->
+            val location = "${sheet.substringAfterLast('/')} ${spreadsheetColumn(column)}$row"
+            when {
+                cell.isEmpty() -> { warnings += "$location：无表头图片沿用旧版题图，请核对"; raw }
+                cell.contains("DISPIMG(", true) || (cell.substringBefore('>').contains(" vm=") && cell.contains("t=\"e\"")) -> {
+                    val media = cells.resolve(cell)?.let { paths[it.lowercase()] }
+                    attach(sheet, row, column, media, location)
+                    ""
+                }
+                files != null && raw.contains('.') && raw.trim().substringAfterLast('.').lowercase() in setOf("png","jpg","jpeg","webp") -> {
+                    val ref = raw.trim().replace('\\','/')
+                    val matches = if ('/' in ref) files.filter { it.name.equals(ref,true) } else byName[ref.lowercase()].orEmpty()
+                    when {
+                        ':' in ref || ref.split('/').any { it in setOf("", ".", "..") } -> warnings += "$location：无效路径 $ref"
+                        matches.size != 1 -> warnings += "$location：图片缺失或重名 $ref"
+                        else -> {
+                            remaining.remove(matches.single())
+                            attach(sheet, row, column, matches.single(), location)
+                        }
+                    }
+                    ""
+                }
+                else -> raw
             }
-        }
-        val text = TextImportDecoder.decodeXlsxWithMarkers(bytes, markersBySheetRow, markerColumns) ?: run {
+        } ?: run {
             extracted.forEach { File(it.image.localPath).delete() }
             sessionDir.delete()
-            return textFallback()
+            return DecodeResult.Failure("未读取到有效工作表，请检查 XLSX 格式")
         }
+        remaining.forEach { warnings += "图片未匹配：${it.name}" }
         val parsedQuestions = ExcelQuestionTableParser.parse(text)
-        val attached = extracted.filter { image -> parsedQuestions.any { q -> q.question.contains(image.marker) || q.options.any { it.text.contains(image.marker) } } }
-        extracted.filterNot { it in attached }.forEach {
-            File(it.image.localPath).delete()
+        val attached = extracted.filter { image -> parsedQuestions.any { q -> q.question.contains(image.marker) || q.analysis.contains(image.marker) || q.options.any { it.text.contains(image.marker) } } }
+        val pending = extracted.filterNot { it in attached }.map {
             warnings += "${locations[it.marker]}：图片未能对应标准表格题目，需人工核对"
+            it.image.copy(sourceName = "${locations[it.marker]} · ${it.image.sourceName}")
         }
-        if (attached.isEmpty()) sessionDir.delete()
-        return DecodeResult.Success(ImportedContent(text, attached, warnings))
+        if (extracted.isEmpty()) sessionDir.delete()
+        return DecodeResult.Success(ImportedContent(text, attached, warnings, pending))
     }
 
     private fun parseXlsxRelationships(xml: String): Map<String, Pair<String, String>> =
@@ -266,8 +321,8 @@ object QuestionImportAssetExtractor {
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     if (entry.isDirectory) continue
-                    if (size >= maxEntries) break
-                    val name = SafeZipReader.normalizeEntryName(entry.name)
+                    require(size < maxEntries) { "压缩包文件超过 500 个" }
+                    val name = SafeZipReader.spreadsheetPart(entry.name)
                     val data = SafeZipReader.readEntryBytes(
                         zip = zip,
                         entry = entry,
