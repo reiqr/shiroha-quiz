@@ -273,6 +273,7 @@ AI 练习回归位于 `test/web-ai-practice/`，需要 Node、Playwright 和可�
   <a href="https://github.com/suiren0219"><img src="https://avatars.githubusercontent.com/u/244131495?s=120" width="44" height="44" alt="@suiren0219" title="@suiren0219" /></a>
   <a href="https://github.com/Anyeling0620"><img src="https://avatars.githubusercontent.com/u/154720088?s=120" width="44" height="44" alt="@Anyeling0620" title="@Anyeling0620" /></a>
   <a href="https://github.com/anupamme"><img src="https://avatars.githubusercontent.com/u/667857?s=120" width="44" height="44" alt="@anupamme" title="@anupamme" /></a>
+  <a href="https://github.com/HHL-IO"><img src="https://avatars.githubusercontent.com/u/142775966?s=120" width="44" height="44" alt="@HHL-IO" title="@HHL-IO" /></a>
 </p>
 
 <details>
@@ -285,6 +286,7 @@ AI 练习回归位于 `test/web-ai-practice/`，需要 Node、Playwright 和可�
 - [@lyoualker-sudo](https://github.com/lyoualker-sudo) —— 为原生 Android 版实现离线 KaTeX 公式排版，并补充渲染回退、无障碍与测试题库（[PR #147](https://github.com/reiqr/shiroha-quiz/pull/147)）
 - [@suiren0219](https://github.com/suiren0219) —— 实现 Web 和原生 Android 获取与选择 AI 模型列表、Web 多题库 JSON 识别与拆分导入（[PR #163](https://github.com/reiqr/shiroha-quiz/pull/163)）
 - [@Anyeling0620](https://github.com/Anyeling0620) —— 补充 Web AI 辅助整理超限提示与边界测试，实现大文本自动分段和结果合并（[PR #162](https://github.com/reiqr/shiroha-quiz/pull/162)、[PR #165](https://github.com/reiqr/shiroha-quiz/pull/165)）
+- [@HHL-IO](https://github.com/HHL-IO) —— 修复原生 Android 练习和考试中滑动切题时新题回弹、切题后页面未回顶的问题（[PR #173](https://github.com/reiqr/shiroha-quiz/pull/173)），并反馈「继续本轮」将离开时间计入练习时长的问题（[#172](https://github.com/reiqr/shiroha-quiz/issues/172)）
 
 </details>
 
