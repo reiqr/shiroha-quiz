@@ -1,15 +1,18 @@
 <p align="center">
-  <img src="https://reiqr.github.io/shiroha-quiz/readme/promo4.jpg" width="100%" alt="Shiroha Quiz">
+  <img src="https://reiqr.github.io/shiroha-quiz/readme/promo4.jpg" width="800" alt="Shiroha Quiz">
 </p>
 
-<img align="right" width="100" src="https://reiqr.github.io/shiroha-quiz/readme/illus_me_settings.webp" alt="白羽">
-
-<h3 align="center">Shiroha Quiz · 轻量、开源的个人刷题工具</h3>
-
-<p align="center">
-  用自己的学习资料建立题库，按自己的节奏练习、备考和复盘。<br>
-  支持 Android 和桌面 Web，题库与学习记录保存在本地。
-</p>
+<div align="center">
+<table role="presentation">
+<tr>
+<td width="480" align="center" valign="middle">
+<p><strong>Shiroha Quiz · 轻量、开源的个人刷题工具</strong></p>
+用自己的学习资料建立题库，按自己的节奏练习、备考和复盘。<br>支持 Android 和桌面 Web，题库与学习记录保存在本地。
+</td>
+<td align="center" valign="middle"><img width="120" src="https://reiqr.github.io/shiroha-quiz/readme/illus_me_settings.webp" alt="白羽"></td>
+</tr>
+</table>
+</div>
 
 <a name="下载与更新"></a>
 
