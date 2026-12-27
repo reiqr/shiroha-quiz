@@ -2,15 +2,11 @@
   <img src="https://reiqr.github.io/shiroha-quiz/readme/promo4.jpg" width="100%" alt="Shiroha Quiz">
 </p>
 
+<img align="right" width="92" src="https://reiqr.github.io/shiroha-quiz/readme/illus_me_settings.webp" alt="白羽">
+
 # Shiroha Quiz
 
-<img align="right" width="128" src="https://reiqr.github.io/shiroha-quiz/readme/illus_me_settings.webp" alt="白羽">
-
-Shiroha Quiz 是一款轻量、开源的刷题工具，支持 Android 和桌面 Web。
-
-你可以把历年试卷、章节习题或自己整理的错题导进来，建成个人题库。Shiroha Quiz 会自动识别题干、选项和答案。即使试卷和答案分成两个文件，也可以按题号匹配。
-
-平时按章节练习，考前从多个题库抽题组卷，考后对照解析复盘，集中重练做错的题。
+Shiroha Quiz 是一款面向日常学习和备考的轻量级开源刷题工具，提供 Android 原生版和桌面 Web 版。
 
 <a name="下载与更新"></a>
 
