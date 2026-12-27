@@ -25,7 +25,7 @@ object AiPrompts {
 - 不确定时标记为“需要人工确认”。
 - 输出必须是纯 JSON，不要 Markdown 代码块，不要额外解释。
 - 每道题都要返回核对结果。
-- 如果题目没有发现问题，status 返回 ok，issueTypes 返回 []，canApply 返回 false，needHumanReview 返回 false，不要填写 suggested 字段。
+- 如果题目没有发现问题，status 返回 ok，issueTypes 返回 []，canApply 返回 false，needHumanReview 返回 false，建议字段按下方规则返回 null 或空数组。
 - 必须原样返回输入里的 questionId。
 - JSON 顶层必须是 {"items":[...]}。
 - 每个 item 必须包含结构化建议字段：riskLevel、canApply、suggestedType、suggestedAnswer、suggestedQuestion、suggestedOptions、suggestedAnalysis。
@@ -102,7 +102,7 @@ object AiPrompts {
 结构化输出要求：
 1. type 只允许 single / multiple / judge / blank / short / matching。
 B 型题、配伍选择题每个小题输出一条 matching，保留 number，每条重复同组相同的 options（连续 A～H，2～8 项）、matchingGroupId（每组唯一字符串）和 commonAnalysis（公共解析），answer 为单个选项的数组，analysis 为小题解析。
-2. question 必须是非空题干。
+2. question 必须是非空题干。A1/A2 独立单选题按 single 输出。A3/A4 等共用题干题每小题单独输出，将作答该题时已给出的材料补在该题题干前，不把后续病例信息提前写入。共用题干与共用选项要区分。
 3. options 使用 [{"key":"A","text":"选项文本"}]，选项键仅允许 A-H，不能重复；没有选项时返回 []。
 4. 单选/多选 answer 使用选项字母数组，例如 ["A"] 或 ["A","C"]；判断题使用 ["正确"] 或 ["错误"]；无法确认时返回 []。
 5. 填空题可使用 answer 保存兼容答案；多空题优先同时返回 blankAnswers，例如 [["第一空主答案","第一空备选答案"],["第二空答案"]]。

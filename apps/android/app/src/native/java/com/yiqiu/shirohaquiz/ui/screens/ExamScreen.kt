@@ -179,15 +179,6 @@ fun ExamScreen(
     TrackTime(QuizRepository.examTime, examQuestion?.takeUnless { QuizRepository.examFinished }?.let(QuizRepository::examKey))
     val examSummary = QuizRepository.examSummary()
 
-    if (QuizRepository.examQuestions.isNotEmpty() && !QuizRepository.examFinished) {
-        LaunchedEffect(QuizRepository.examRemainingSeconds, QuizRepository.examFinished) {
-            if (!QuizRepository.examFinished && QuizRepository.examRemainingSeconds > 0) {
-                delay(1000)
-                QuizRepository.tickExam()
-            }
-        }
-    }
-
     val isActiveExamRunning = QuizRepository.examQuestions.isNotEmpty() && !QuizRepository.examFinished && examQuestion != null
     var examStatusExpanded by rememberSaveable(QuizRepository.examQuestions.size) { mutableStateOf(true) }
 

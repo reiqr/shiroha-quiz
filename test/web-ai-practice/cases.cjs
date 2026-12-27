@@ -43,11 +43,12 @@ const cases = [
       await h.page.locator('[data-send-ask]').click();
       const call = await h.waitCall(entry);
       const messages = call.body.messages;
-      assert.equal(messages.length, 3);
+      assert.equal(messages.length, 4);
       assert.equal(messages[0].role, 'system');
-      assert.deepEqual(JSON.parse(messages[1].content), { question: 'SAFE_Q1: What is 2 + 2?', options: ['4', '5'] });
-      assert.deepEqual(messages[2], { role: 'user', content: 'Explain addition' });
-      await h.page.locator('.concept-text').filter({ hasText: 'CONCEPT_REPLY' }).waitFor();
+      assert.deepEqual(messages[1], { role: 'user', content: '回答风格与补充要求：' + JSON.stringify({style:'默认',instruction:''}) });
+      assert.deepEqual(JSON.parse(messages[2].content), { question: 'SAFE_Q1: What is 2 + 2?', options: ['4', '5'] });
+      assert.deepEqual(messages[3], { role: 'user', content: 'Explain addition' });
+      await h.page.locator('.concept-reply[data-role="assistant"]').filter({ hasText: 'CONCEPT_REPLY' }).waitFor();
       await h.page.locator('[data-close-ask]').click();
       await conceptOnly(h);
       assert.equal(h.mock.calls.length, 1);

@@ -157,7 +157,6 @@ import com.yiqiu.shirohaquiz.ui.theme.ShirohaSpacing
 import com.yiqiu.shirohaquiz.ui.components.MathText
 import com.yiqiu.shirohaquiz.ui.text.LatexDisplayFormatter
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -775,7 +774,6 @@ fun PracticeScreen(
         var showBatchSubmitConfirm by rememberSaveable(practiceQuestions.size, QuizRepository.practiceBatchSubmitted, batchGroupStart) { mutableStateOf(false) }
         var batchMissingAnswerAiRunning by round.batchRunning
         var showExitPracticeConfirm by rememberSaveable(practiceQuestions.size) { mutableStateOf(false) }
-        TrackTime(QuizRepository.practiceTime, timeKey?.takeUnless { asking || editingNote || isSubmitted || isReciteMode || showPracticeAnswerSheet || showExitPracticeConfirm || QuizRepository.practiceBatchSubmitted })
         var showUnsubmittedCompleteConfirm by rememberSaveable(practiceQuestions.size) { mutableStateOf(false) }
         var isUnsubmittedReviewMode by rememberSaveable(practiceQuestions.size) { mutableStateOf(false) }
 
@@ -831,6 +829,7 @@ fun PracticeScreen(
             nextUnsubmittedIndex?.let(QuizRepository::goToPracticeQuestion)
         }
         val reviewing = showPracticeAnswerSheet || editingNote || asking || showExitPracticeConfirm ||
+            showBatchSubmitConfirm || batchMissingAnswerAiRunning ||
             showUnsubmittedCompleteConfirm || screenScrollState.isScrollInProgress || reviewScrollState.isScrollInProgress
         LaunchedEffect(reviewing) { if (reviewing) nextTimer.cancel() }
         val scheduleInstantAutoNextAfterSubmit: (String, Int, Boolean) -> Unit = { autoNextQuestionId, autoNextIndex, correct ->
@@ -860,9 +859,10 @@ fun PracticeScreen(
                 QuizRepository.practiceBatchAutoNextEnabled &&
                 autoNextIndex < batchGroupEnd
             ) {
-                autoNextScope.launch {
-                    delay(180)
-                    if (!showPracticeAnswerSheet && !editingNote && !asking &&
+                nextTimer.schedule(180) {
+                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                        !showPracticeAnswerSheet && !editingNote && !asking && !showExitPracticeConfirm &&
+                        !showBatchSubmitConfirm && !batchMissingAnswerAiRunning && !QuizRepository.practiceBatchSubmitted &&
                         QuizRepository.practiceIndex == autoNextIndex &&
                         QuizRepository.currentPracticeSessionKey() == autoNextQuestionId
                     ) {
@@ -872,6 +872,13 @@ fun PracticeScreen(
             }
         }
         val currentMissingAnswerAiState = missingAnswerAiReferences[currentSessionKey] ?: MissingAnswerAiReferenceState()
+        val waitingForReference = batchMissingAnswerAiRunning ||
+            currentMissingAnswerAiState.status == MissingAnswerAiReferenceStatus.LOADING
+        TrackTime(QuizRepository.practiceTime, timeKey?.takeUnless {
+            isSubmitted || isReciteMode || QuizRepository.practiceBatchSubmitted || waitingForReference ||
+                asking || editingNote || showPracticeAnswerSheet || showExitPracticeConfirm ||
+                showBatchSubmitConfirm || showUnsubmittedCompleteConfirm
+        })
         val currentTemporaryAiDisplayAnswer = currentMissingAnswerAiState
             .takeIf { it.status == MissingAnswerAiReferenceStatus.READY && it.referenceAnswer.isNotEmpty() }
             ?.let { state ->

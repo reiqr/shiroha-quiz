@@ -508,6 +508,8 @@ object QuizRepository {
         private set
     var examRemainingSeconds by mutableStateOf(0)
         private set
+    internal var examDeadlineMs by mutableStateOf<Long?>(null)
+        private set
     var examFinished by mutableStateOf(false)
         private set
     var examGradingMode by mutableStateOf("self")
@@ -743,7 +745,8 @@ object QuizRepository {
         favoriteQuestions.addAll(sanitizeFavoriteEntries(migratedFavoriteQuestions))
         practiceSequentialProgress.putAll(sanitizeSequentialProgress(restoredSequentialProgress, sanitizedRestoredBanks))
         practiceReciteSequentialProgress.putAll(sanitizeSequentialProgress(restoredReciteSequentialProgress, sanitizedRestoredBanks))
-        studyRecords.addAll(migratedStudyRecords)
+        val uniqueRecords = uniqueRecordIds(migratedStudyRecords)
+        studyRecords.addAll(uniqueRecords)
         savedRound = prefs.getString(KEY_SAVED_ROUND, null)?.let { JSONObject(it) }
         rememberAttempts(migratedStudyRecords)
         val questionIdIntegrityChanged = needsQuestionIdIntegrityMigration && (
@@ -753,7 +756,7 @@ object QuizRepository {
                 migratedFavoriteQuestions != restoredFavoriteQuestions ||
                 migratedStudyRecords != restoredStudyRecords
             )
-        if (sanitizedRestoredBanks != restoredBanks || questionIdIntegrityChanged) persist()
+        if (sanitizedRestoredBanks != restoredBanks || questionIdIntegrityChanged || uniqueRecords != migratedStudyRecords) persist()
         if (needsQuestionIdIntegrityMigration) {
             prefs.edit()
                 .putInt(KEY_QUESTION_ID_INTEGRITY_MIGRATION_VERSION, QUESTION_ID_INTEGRITY_MIGRATION_VERSION)
@@ -3200,6 +3203,7 @@ object QuizRepository {
         examIndex = 0
         examDurationSeconds = durationMinutes.coerceAtLeast(1) * 60
         examRemainingSeconds = examDurationSeconds
+        examDeadlineMs = android.os.SystemClock.elapsedRealtime() + examDurationSeconds * 1000L
         examFinished = false
         examAutoSubmitted = false
         examOptionShuffleSessionEnabled = examOptionShuffleEnabled
@@ -3227,6 +3231,7 @@ object QuizRepository {
         examIndex = 0
         examDurationSeconds = 0
         examRemainingSeconds = 0
+        examDeadlineMs = null
         examFinished = false
         examAutoSubmitted = false
         examOptionShuffleSessionEnabled = false
@@ -3264,6 +3269,7 @@ object QuizRepository {
     }
 
     fun toggleExamAnswer(key: String, multiple: Boolean) {
+        if (!canAnswerExam()) return
         val question = currentExamQuestion() ?: return
         val current = examAnswers[examKey(question)].orEmpty()
         val updated = if (multiple) {
@@ -3275,6 +3281,7 @@ object QuizRepository {
     }
 
     fun updateExamTextAnswer(text: String) {
+        if (!canAnswerExam()) return
         val question = currentExamQuestion() ?: return
         val cleanAnswer = if (question.type == QuestionType.SHORT) text else text.trim()
         if (cleanAnswer.isBlank()) {
@@ -3285,6 +3292,7 @@ object QuizRepository {
     }
 
     fun updateExamClozeAnswer(index: Int, key: String) {
+        if (!canAnswerExam()) return
         val question = currentExamQuestion() ?: return
         if (question.type != QuestionType.CLOZE || index !in question.clozeItems.indices) return
         if (question.clozeItems[index].options.none { it.key.equals(key, ignoreCase = true) }) return
@@ -3294,6 +3302,7 @@ object QuizRepository {
     }
 
     fun updateExamBlankAnswer(index: Int, text: String) {
+        if (!canAnswerExam()) return
         val question = currentExamQuestion() ?: return
         if (!MultiBlankSupport.hasStructuredAnswers(question)) return
         val count = question.blankAnswers.size
@@ -3309,8 +3318,10 @@ object QuizRepository {
 
     fun submitExam(autoSubmitted: Boolean = false) {
         if (examQuestions.isEmpty() || examFinished) return
+        examRemainingSeconds = remainingExamSeconds()
+        examDeadlineMs = null
         examFinished = true
-        examAutoSubmitted = autoSubmitted
+        examAutoSubmitted = autoSubmitted || examRemainingSeconds == 0
 
         val summary = examSummary()
         val now = System.currentTimeMillis()
@@ -3361,7 +3372,7 @@ object QuizRepository {
                 correct = summary.correct,
                 timestamp = now,
                 durationSeconds = usedSeconds,
-                autoSubmitted = autoSubmitted,
+                autoSubmitted = examAutoSubmitted,
                 startedAt = now - usedSeconds * 1000L,
                 earnedScore = summary.earnedScore,
                 totalScore = detailResults.sumOf { it.maxScore ?: 0.0 },
@@ -3401,14 +3412,23 @@ object QuizRepository {
         return true
     }
 
+    private fun remainingExamSeconds(): Int {
+        val deadline = examDeadlineMs ?: return 0
+        val remaining = (deadline - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        return ((remaining + 999L) / 1000L).toInt()
+    }
+
+    private fun canAnswerExam(): Boolean {
+        if (examDeadlineMs == null) return false
+        if (remainingExamSeconds() > 0) return true
+        submitExam(autoSubmitted = true)
+        return false
+    }
+
     fun tickExam() {
-        if (examFinished || examQuestions.isEmpty()) return
-        if (examRemainingSeconds > 0) {
-            examRemainingSeconds -= 1
-        }
-        if (examRemainingSeconds <= 0 && !examFinished) {
-            submitExam(autoSubmitted = true)
-        }
+        if (examDeadlineMs == null) return
+        examRemainingSeconds = remainingExamSeconds()
+        if (examRemainingSeconds == 0) submitExam(autoSubmitted = true)
     }
 
     fun isExamQuestionAnswered(question: Question): Boolean {
@@ -4680,6 +4700,14 @@ object QuizRepository {
         return fallback
     }
 
+    private fun uniqueRecordIds(records: List<StudyRecord>): List<StudyRecord> {
+        val ids = studyRecords.mapTo(mutableSetOf()) { it.id }
+        return records.map { record ->
+            if (record.id.isNotBlank() && ids.add(record.id)) record
+            else record.copy(id = UUID.randomUUID().toString().also { ids.add(it) })
+        }
+    }
+
     private fun importBackupJsonInternal(
         context: Context,
         rawText: String,
@@ -4831,13 +4859,13 @@ object QuizRepository {
                         buildList {
                             for (d in 0 until details.length()) {
                                 val detail = details.optJSONObject(d) ?: continue
-                                val nestedQuestion = detail.optJSONObject("question")?.let { runCatching { parseQuestion(it) }.getOrNull() }
+                                val nestedQuestion = (detail.optJSONObject("nativeQuestion") ?: detail.optJSONObject("question"))
+                                    ?.let { runCatching { parseQuestion(it) }.getOrNull() }
                                 val questionId = detail.optString("questionId")
-                                val repair = importedRepairByBankId[originalBankId]
+                                val repair = importedRepairByBankId[detail.optString("sourceBankId").ifBlank { originalBankId }]
                                 val resolvedQuestion = nestedQuestion?.let { reference ->
-                                    resolveRepairedQuestion(reference, repair)
-                                        ?.let { repaired -> mappedBank?.questions?.firstOrNull { it.id == repaired.id } }
-                                        ?: reference
+                                    val repaired = resolveRepairedQuestion(reference, repair)
+                                    normalizeImportedQuestionAssets(reference.copy(id = repaired?.id ?: reference.id), zipAssets, assetDir)
                                 }
                                     ?: resolveRepairedQuestionByLegacyId(questionId, repair)
                                         ?.let { repaired -> mappedBank?.questions?.firstOrNull { it.id == repaired.id } }
@@ -4873,7 +4901,7 @@ object QuizRepository {
                                         },
                                         earnedScore = if (detail.has("score") && !detail.isNull("score")) detail.optDouble("score") else null,
                                         maxScore = if (detail.has("fullScore") && !detail.isNull("fullScore")) detail.optDouble("fullScore") else null,
-                                        autoScored = true,
+                                        autoScored = detail.optBoolean("autoScored", true),
                                         elapsedMs = detail.optLong("elapsedMs").takeIf { it > 0 },
                                         sourceBankId = (idMap[detail.optString("sourceBankId")]
                                             ?: detail.optString("sourceBankId").ifBlank { mappedBankId }),
@@ -4912,7 +4940,7 @@ object QuizRepository {
                         )
                     )
                 }
-                studyRecords.addAll(0, importedRecords)
+            studyRecords.addAll(0, uniqueRecordIds(importedRecords))
                 rememberAttempts(importedRecords)
                 importedStateCount += importedRecords.size
             }
@@ -5001,10 +5029,10 @@ object QuizRepository {
                     val mappedSourceBank = mappedSourceBankId?.let { id -> addedBanks.firstOrNull { it.id == id } }
                     val originalSourceBankId = result.sourceBankId ?: record.bankId
                     val repair = originalSourceBankId?.let { importedRepairByBankId[it] }
-                    val mappedQuestion = resolveRepairedQuestion(result.question, repair)
-                        ?.let { repaired -> mappedSourceBank?.questions?.firstOrNull { it.id == repaired.id } }
-                        ?: mappedSourceBank?.questions?.firstOrNull { it.id == result.question.id }
-                        ?: normalizeImportedQuestionAssets(result.question, zipAssets, assetDir)
+                    // 历史作答只重映射标识和图片。题库可能已在交卷后修改。
+                    val repairedId = resolveRepairedQuestion(result.question, repair)?.id
+                    val snapshot = result.question.copy(id = repairedId ?: result.question.id)
+                    val mappedQuestion = normalizeImportedQuestionAssets(snapshot, zipAssets, assetDir)
                     result.copy(
                         question = mappedQuestion,
                         sourceBankId = mappedSourceBank?.id ?: mappedSourceBankId,
@@ -5013,7 +5041,7 @@ object QuizRepository {
                 }
             )
         }
-        studyRecords.addAll(0, mappedRecords)
+        studyRecords.addAll(0, uniqueRecordIds(mappedRecords))
         rememberAttempts(mappedRecords)
 
         resetPracticeState()
@@ -5326,7 +5354,9 @@ object QuizRepository {
                 total = orderedResults.size,
                 correct = correctCount,
                 timestamp = now,
-                durationSeconds = (prior?.durationSeconds ?: 0) + ((now - startedAt) / 1000L).toInt().coerceAtLeast(0),
+                // 续练时 orderedResults 已包含之前提交的题目，按毫秒合计后只取整一次。
+                durationSeconds = orderedResults.practiceDurationMs()?.let { (it / 1000L).toInt() }
+                    ?: prior?.durationSeconds,
                 autoSubmitted = false,
                 startedAt = prior?.startedAt ?: startedAt,
                 questionResults = orderedResults,
@@ -5594,7 +5624,7 @@ object QuizRepository {
                 val repair = sourceBankId?.let { repairsByBankId[it] } ?: return@resultLoop result
                 val repairedQuestion = resolveRepairedQuestion(result.question, repair) ?: return@resultLoop result
                 result.copy(
-                    question = repairedQuestion,
+                    question = result.question.copy(id = repairedQuestion.id),
                     sourceBankId = result.sourceBankId ?: repair.bank.id,
                     sourceBankName = result.sourceBankName?.takeIf { it.isNotBlank() } ?: repair.bank.name
                 )
@@ -6528,7 +6558,7 @@ object QuizRepository {
             item.put("total", record.total)
             item.put("correct", record.correct)
             item.put("timestamp", record.timestamp)
-            item.put("durationSeconds", record.durationSeconds)
+            item.put("durationSeconds", record.effectiveDurationSeconds)
             item.put("autoSubmitted", record.autoSubmitted)
             item.put("startedAt", record.startedAt)
             item.put("earnedScore", record.earnedScore)

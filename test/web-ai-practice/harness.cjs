@@ -147,7 +147,14 @@ class MockAi {
     }
     entry.arrived.resolve(call);
     await entry.released.promise;
-    const content = typeof entry.content === 'string' ? entry.content : JSON.stringify(entry.content);
+    let result = entry.content;
+    if (entry.kind === 'analysis' && result && typeof result === 'object' && !entry.raw) {
+      const block = body.messages.at(-1).content.match(/<question>([\s\S]+)<\/question>/);
+      const {questionId} = JSON.parse(block[1]);
+      assert.ok(questionId, 'Analysis request must identify its question.');
+      result = {questionId, ...result};
+    }
+    const content = typeof result === 'string' ? result : JSON.stringify(result);
     const response = entry.raw ? content : JSON.stringify(entry.status >= 400 ? { error: { message: 'Synthetic mock failure.' } } : { choices: [{ message: { role: 'assistant', content } }] });
     try { await route.fulfill({ status: entry.status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: response }); }
     catch (error) {

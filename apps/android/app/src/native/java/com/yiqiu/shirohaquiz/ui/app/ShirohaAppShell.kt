@@ -52,6 +52,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -210,6 +212,16 @@ internal class SearchRouteState : ViewModel() {
 
 @Composable
 fun ShirohaAppShell() {
+    // 页面切换不暂停考试。恢复或重建后按单调时钟校正剩余时间。
+    val deadline = QuizRepository.examDeadlineMs
+    LaunchedEffect(deadline) {
+        if (deadline == null) return@LaunchedEffect
+        while (QuizRepository.examDeadlineMs == deadline) {
+            QuizRepository.tickExam()
+            val left = deadline - android.os.SystemClock.elapsedRealtime()
+            if (left > 0) delay((left - 1) % 1000 + 1)
+        }
+    }
     val view = LocalView.current
     val search = remember(view) {
         ViewModelProvider(checkNotNull(view.findViewTreeViewModelStoreOwner()))[SearchRouteState::class.java]

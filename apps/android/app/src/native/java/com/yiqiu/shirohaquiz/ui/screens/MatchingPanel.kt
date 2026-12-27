@@ -27,6 +27,15 @@ internal fun MatchingPanel(
     val questions = if (exam) quiz.examQuestions else quiz.practiceQuestions
     val indexes = remember(questions, active, exam) { quiz.matchingIndexes(exam) }
     var expanded by remember(current.matchingGroupId) { mutableStateOf(true) }
+    // 切到另一小题后再使用新题的提交回调，避免把选择写入上一题。
+    var pending by remember(questions, exam, quiz.practiceOptionShuffleSeed) {
+        mutableStateOf<Pair<Int, String>?>(null)
+    }
+    LaunchedEffect(active, pending) {
+        val (index, key) = pending ?: return@LaunchedEffect
+        pending = null
+        if (active == index && !recite && quiz.practiceResultCorrectAt(index) == null) onActiveChoice(key)
+    }
     val style = MaterialTheme.typography.bodyLarge.copy(
         fontSize = quiz.questionFontSizeSp().sp, lineHeight = quiz.questionLineHeightSp().sp)
     fun answer(i: Int): String? {
@@ -63,11 +72,13 @@ internal fun MatchingPanel(
                             FilterChip(selected = selected == choice.key, enabled = !reveal,
                                 label = { Text(choice.label) },
                                 onClick = {
-                                    if (i == active) onActiveChoice(choice.key)
-                                    else {
+                                    if (i == active) {
+                                        pending = null
+                                        onActiveChoice(choice.key)
+                                    } else {
                                         focus(i)
                                         if (exam) quiz.toggleExamAnswer(choice.key, false)
-                                        else quiz.toggleAnswer(choice.key, false)
+                                        else pending = i to choice.key
                                     }
                                 })
                         }

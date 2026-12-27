@@ -297,7 +297,7 @@ internal fun StudyReport(entry: Int, pool: List<PracticeQuestionSource>, groups:
                 item { GlassCard {
                     Text("题型表现",style = MaterialTheme.typography.titleMedium)
                     hits.groupBy { it.result.question.type }.forEach { (type, entries) ->
-                        Values(typeLabelForRecord(type) to "${entries.size} 题","正确率" to entries.accuracy().percent(),"用时" to entries.sumOf { it.result.elapsedMs ?: 0L }.span())
+                        Values(typeLabelForRecord(type) to "${entries.size} 题","正确率" to entries.accuracy().percent(),"用时" to entries.sumOf { it.durationMs }.span())
                     }
                     train(wrong.map { it.key },"重练错题")
                     train(slow.map { it.key },"重练耗时题")

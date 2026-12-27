@@ -4,11 +4,11 @@ const path=require('node:path');
 const vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'..','app.js'),'utf8');
 const test=source.replace(/\ninit\(\);\s*\n\}\)\(\);/,
-  'globalThis.api={state,practiceScopeV8916,filteredExamItemsV113,rangeBanks,normalizeBackupPayloadV23,buildBackupPayloadV23,hydrateStudyState,scopedRecords,studySummary,progressPool,focusStudy,timedDetail,reportRows,reportHits,repeatHits,hitAccuracy,sortQuestionEntries,medianTime,bandOf,mergeQuestions,chapterRangeRows,shareBank,restoreRound,studyMarkdown,practiceProgressKeyV58916};})();');
+  'globalThis.api={roundQuestionSignature,applyNormalizedBackupV378,applyExamScore,normalizeQuestion,state,practiceScopeV8916,filteredExamItemsV113,rangeBanks,normalizeBackupPayloadV23,buildBackupPayloadV23,hydrateStudyState,scopedRecords,studySummary,progressPool,focusStudy,timedDetail,reportRows,reportHits,repeatHits,hitAccuracy,sortQuestionEntries,medianTime,bandOf,mergeQuestions,chapterRangeRows,shareBank,restoreRound,studyMarkdown,practiceProgressKeyV58916};})();');
 const filter={value:'new'};
 let clock=0;
 const context={console,window:{},document:{querySelector:s=>s==='#done-filter'?filter:null},
-  performance:{now:()=>clock},localStorage:{getItem:()=>null},crypto:require('node:crypto').webcrypto,TextDecoder,Blob,URL,btoa,setTimeout:()=>0};
+  performance:{now:()=>clock},localStorage:{getItem:()=>null},crypto:require('node:crypto').webcrypto,TextEncoder,TextDecoder,Blob,URL,btoa,setTimeout:()=>0};
 vm.runInNewContext(test,context);
 const api=context.api;
 const rows=[['a',[]],['b',[{graded:true,d:{correct:false},r:{date:'2026-02-02'}}]],['c',[{graded:true,d:{correct:true},r:{date:'2026-01-01'}}]]];
@@ -132,3 +132,60 @@ assert.notEqual(key(),practiceKey);
 recite=false;chapters.push('other');
 assert.notEqual(key(),practiceKey);
 console.log('Chapter ranges, merge, private notes and cross-bank round recovery passed');
+
+// A changed explanation is safe. Grading or content changes must invalidate saved answers.
+const signed={...saved,refs:saved.refs.map((ref,i)=>({...ref,signature:api.roundQuestionSignature(round.items[i].question)}))};
+function resumeWith(change){
+  return api.restoreRound(signed,[target,{...banks[1],questions:[{...question,...change}]}]);
+}
+assert.ok(resumeWith({analysis:'补充解析'}));
+for(const change of [{answer:['B']},{options:[...question.options].reverse()},{question:'另一题'},{type:'multiple'}]){
+  assert.equal(resumeWith(change),null);
+}
+const older={...saved,details:[{...saved.details[0],answer:['B']}]};
+assert.equal(api.restoreRound(older,[target,banks[1]]),null);
+
+// Invalid backups must never replace the original library. Explicit empty banks are valid.
+context.localStorage.setItem=()=>{};
+const overwrite=data=>api.applyNormalizedBackupV378(api.normalizeBackupPayloadV23(data,'backup.json'),'overwrite');
+for(const broken of [[{}],[{questions:[{answer:['A']}]}],[{questions:[{question:{}}]}],[{questions:[question,question]}],[target,target]]){
+  assert.throws(()=>overwrite({banks:broken}),/停止恢复/);
+  assert.equal(api.state.banks[0],restored);
+}
+assert.throws(()=>overwrite({banks:[target],records:[{details:[null]}]}),/停止恢复/);
+assert.equal(api.state.banks[0],restored);
+context.localStorage.setItem=()=>{throw new Error('quota')};
+assert.throws(()=>overwrite({banks:[{name:'空题库',questions:[]}]}),/回滚/);
+assert.equal(api.state.banks[0].id,restored.id);
+context.localStorage.setItem=()=>{};
+overwrite({banks:[{name:'空题库',questions:[]}]});
+assert.equal(api.state.banks[0].questions.length,0);
+
+const matching=[1,2].map(n=>({...question,id:'m'+n,type:'MATCHING',matchingGroupId:'g',commonAnalysis:'公共解析'}));
+const subjective={id:'s',type:'SHORT',question:'简答',answer:['参考'],options:[]};
+const pending={id:'exam',source:'考试',bankId:'a',total:1,correct:0,durationSeconds:80,earnedScore:0,totalScore:5,
+  questionResults:[{question:subjective,userAnswer:['作答'],correct:false,earnedScore:null,maxScore:5,autoScored:false,sourceBankId:'a'}]};
+const oldPractice={id:'practice',source:'练习',total:2,durationSeconds:138060,questionResults:results};
+overwrite({banks:[{...banks[0],questions:[...matching,subjective,question]},banks[1]],studyRecords:[pending,oldPractice]});
+api.hydrateStudyState();
+const [paper,old]=api.state.records;
+assert.equal(paper.wrong,0);
+assert.equal(old.duration,4);
+assert.equal(api.studySummary([old]).total,4);
+assert.equal(api.studySummary([{mode:'练习',duration:12,details:[]}]).total,12);
+assert.equal(api.studySummary([{mode:'练习',duration:500,details:[{elapsedMs:5020,chosen:[]},{elapsedMs:1010,chosen:['B']}]}]).total,1.01);
+api.applyExamScore(paper,paper.details[0],4,'自评');
+assert.equal(paper.nativeEarnedScore,4);
+assert.equal(paper.passed,null);
+paper.nativeEarnedScore=0; // 旧 Web 版本评过分但未同步原生总分的记录
+const after=api.buildBackupPayloadV23(api.state.banks,'all_data',true);
+assert.equal(after.crossPlatform.studyRecords[0].earnedScore,4);
+assert.equal(after.crossPlatform.studyRecords[0].questionResults[0].earnedScore,4);
+assert.equal(after.crossPlatform.studyRecords[1].durationSeconds,4);
+assert.equal(api.state.banks[0].questions[0].type,'single');
+for(const item of after.banks[0].questions.slice(0,2)){
+  assert.equal(item.type,'MATCHING');
+  assert.equal(item.matchingGroupId,'g');
+  assert.equal(item.commonAnalysis,'公共解析');
+}
+console.log('Resume signatures, backup validation, active time and cross-platform grading passed');

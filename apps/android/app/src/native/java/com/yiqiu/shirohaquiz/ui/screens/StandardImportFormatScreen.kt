@@ -30,6 +30,8 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +68,8 @@ private data class LocalDocSpec(
     val assetPath: String
 )
 
+private val AI_GUIDE = LocalDocSpec("AI 题库整理指南", "与原题一起发给外部 AI。", "docs/ai_guide.md")
+
 private val LOCAL_IMPORT_DOCS = listOf(
     LocalDocSpec(
         title = "标准题库格式示例",
@@ -96,6 +100,13 @@ fun StandardImportFormatScreen(
     val context = LocalContext.current
     var openedDoc by remember { mutableStateOf<LocalDocSpec?>(null) }
     var exportStatus by remember { mutableStateOf<String?>(null) }
+    var showFormats by rememberSaveable { mutableStateOf(false) }
+    var showDocs by rememberSaveable { mutableStateOf(false) }
+    var guideStatus by rememberSaveable { mutableStateOf<String?>(null) }
+    val guideExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
+        if (uri != null) guideStatus = if (copyAssetToUri(context, AI_GUIDE.assetPath, uri))
+            "指南已保存，可与原题一起发送。" else "指南保存失败，请重新选择位置。"
+    }
 
     val pictureExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(XLSX_MIME)) { uri ->
         if (uri != null) exportStatus = if (copyAssetToUri(context, "templates/excel-pictures.xlsx", uri))
@@ -138,37 +149,40 @@ fun StandardImportFormatScreen(
 
         GlassCard {
             Text(
-                text = "快速说明",
+                text = "文本与 Word 示例",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "• AI 整理题库时，首选普通题库 JSON。题干、选项和答案分字段读取，匹配更准确。备份 JSON 请用备份恢复入口。\n" +
-                    "• 手工整理文本时，每道题独立成块，保留清晰题号。\n" +
-                    "• 选择题保留 A. B. C. D. 等选项标记。\n" +
-                    "• 答案单独写成“答案：A / ABC / 正确”等形式。\n" +
-                    "• 有解析时单独写“解析：……”，没有解析可以省略。\n" +
-                    "• 扫描 PDF 请从导入页使用“在线解析 PDF”。",
+                text = "每题保留题号，选项、答案和解析分别换行。\n\n1. 2 + 3 等于几？\nA. 4\nB. 5\nC. 6\n答案：B\n\n多选写「答案：AC」，判断写「答案：正确」。原题没有解析时可省略解析行。题目和答案分开时选双文件导入，保留两边的题号。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            TextButton(onClick = { showFormats = !showFormats }) {
+                Text(if (showFormats) "收起特殊题型" else "多空填空、共用材料与共用选项")
+            }
+            if (showFormats) {
+                Text("多空填空用 ____ 标记每个空，答案按空位顺序填写。\n\n独立单选（A1/A2）按普通单选写。共用材料（A3/A4）先单独写「（3～4题共用题干）」，再写材料和各小题。递进病例建议按顺序练习。\n\n共用选项（B/B1）先写「共用备选答案」和整组选项，再逐题写题号、题干和答案。", style = MaterialTheme.typography.bodyMedium)
+            }
         }
 
         GlassCard {
-            Text(
-                text = "详细文档",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "以下 Markdown 文档保存在 App 本地，不需要访问 GitHub，也不需要联网。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(12.dp))
-            LOCAL_IMPORT_DOCS.forEachIndexed { index, spec ->
+            Text("用外部 AI 整理题库", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Text("把指南、原题和已有答案一起交给 AI。将返回的普通题库 JSON 导入，先核对几道题。含错题和学习记录的完整备份请从数据管理恢复。", style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = { openedDoc = AI_GUIDE }) { Text("查看 AI 题库整理指南") }
+            ActionPillButton(icon = Icons.Rounded.Download, text = "导出 Markdown 指南", primary = false,
+                modifier = Modifier.fillMaxWidth(), fillWidthContent = true,
+                onClick = { guideExporter.launch("AI题库整理指南.md") })
+            guideStatus?.let { NoticeCard(it, warning = it.contains("失败")) }
+        }
+
+        GlassCard {
+            TextButton(onClick = { showDocs = !showDocs }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (showDocs) "收起离线手册" else "展开格式示例、导入指南与问题排查")
+            }
+            if (showDocs) LOCAL_IMPORT_DOCS.forEachIndexed { index, spec ->
                 Text(
                     text = spec.desc,
                     style = MaterialTheme.typography.bodySmall,
@@ -191,13 +205,13 @@ fun StandardImportFormatScreen(
 
         GlassCard {
             Text(
-                text = "Excel 通用模板",
+                text = "Excel 与图片题模板",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "模板同样内置在 App 中。点击后选择手机中的保存位置即可导出，无需联网下载。",
+                text = "每行一题，章节与分类分列。含图表格请使用图片题模板。扫描版 PDF 请在导入页选择在线文档识别。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

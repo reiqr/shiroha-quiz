@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import com.yiqiu.shirohaquiz.state.studyMetrics
+import com.yiqiu.shirohaquiz.state.effectiveDurationSeconds
 import com.yiqiu.shirohaquiz.state.hasAnswer
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -221,7 +222,7 @@ private fun RecordSummaryCard(
         Spacer(Modifier.height(4.dp))
         Text("完成时间：${formatRecordTime(record.timestamp)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(4.dp))
-        Text("用时：${record.durationSeconds?.let(::formatDuration) ?: "未记录"}${if (record.autoSubmitted) " · 自动交卷" else ""}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("用时：${record.effectiveDurationSeconds?.let(::formatDuration) ?: "未记录"}${if (record.autoSubmitted) " · 自动交卷" else ""}", color = MaterialTheme.colorScheme.onSurfaceVariant)
         val stats = remember(record) { studyMetrics(listOf(record), emptySet(), null, true) }
         stats.longest?.let { item ->
             Text("平均每题 %.1f 秒 · 最长第 %d 题 %.1f 秒 ›".format(

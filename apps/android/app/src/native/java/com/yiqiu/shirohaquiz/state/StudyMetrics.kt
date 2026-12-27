@@ -6,6 +6,22 @@ internal data class StudyMetrics(val practice: Int, val exams: Int, val timeMs: 
 internal val StudyRecord.isExamRecord: Boolean
     get() = source.contains("考试") || (source in listOf("web", "web-backup", "") && title.contains("考试"))
 
+internal val StudyQuestionResult.answerTimeMs: Long?
+    get() = elapsedMs?.takeIf { it > 0 && hasAnswer() }
+
+internal fun List<StudyQuestionResult>.practiceDurationMs(): Long? {
+    if (none { (it.elapsedMs ?: 0L) > 0 }) return null
+    return sumOf { it.answerTimeMs ?: 0L }
+}
+
+// 旧版练习的场次用时包含后台停留。考试保留交卷用时，缺少逐题计时的旧记录沿用原值。
+internal val StudyRecord.effectiveDurationMs: Long?
+    get() = (if (isExamRecord) null else questionResults.practiceDurationMs())
+        ?: durationSeconds?.times(1000L)
+
+internal val StudyRecord.effectiveDurationSeconds: Int?
+    get() = effectiveDurationMs?.let { (it / 1000L).toInt() }
+
 internal fun studyMetrics(records: List<StudyRecord>, ids: Set<String>, keys: Set<Pair<String, String>>?, all: Boolean): StudyMetrics {
     val sessions = studySessions(records, ids, keys, all)
     val timed = sessions.flatMap { it.answers }.filter { it.ms != null }
@@ -21,14 +37,15 @@ internal data class Attempt(val record: StudyRecord, val position: Int, val resu
     val key = (result.sourceBankId ?: record.bankId.orEmpty()) to result.question.id
     val bankName = result.sourceBankName ?: record.bankName
     val answered = result.hasAnswer()
-    val ms = result.elapsedMs?.takeIf { answered && it > 0 }
+    val ms = result.answerTimeMs
+    val durationMs = if (record.isExamRecord) result.elapsedMs ?: 0L else ms ?: 0L
     val graded = answered && result.autoScored
 }
 
 internal class StudySession(val record: StudyRecord, val answers: List<Attempt>, val whole: Boolean) {
     val day = java.time.Instant.ofEpochMilli(record.timestamp).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-    val duration = if (whole && record.durationSeconds != null) record.durationSeconds * 1000L
-                   else answers.sumOf { it.result.elapsedMs ?: 0L }
+    val duration = (if (whole) record.effectiveDurationMs else null)
+        ?: answers.sumOf { it.durationMs }
     val scoreRate = if (whole && record.earnedScore != null && (record.totalScore ?: 0.0) > 0)
         record.earnedScore * 100 / record.totalScore!! else null
 }

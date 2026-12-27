@@ -149,6 +149,11 @@ class PracticeSetupLayoutTest {
             QuizRepository.PRACTICE_MODE_BATCH, height = 1050, matching = true)
     }
 
+    @Test fun tappingAnotherMatchingChildSubmitsOnlyThatChild() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
+            QuizRepository.PRACTICE_MODE_INSTANT, height = 1050, matching = true)
+    }
+
     @Test fun shortPracticeQuestionKeepsExitNearTheQuestion() {
         assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
             QuizRepository.PRACTICE_MODE_INSTANT, height = 1050, answerStem = "这是一道短题。")
@@ -242,6 +247,9 @@ class PracticeSetupLayoutTest {
             QuizRepository.setCardAnimationEnabled(context, false)
             QuizRepository.setPracticeBatchAutoNextEnabled(context, false)
             if (matching) {
+                QuizRepository.setPracticeAutoSubmitEnabled(context, true)
+                QuizRepository.setPracticeAutoNextEnabled(context, false)
+                QuizRepository.setPracticeOptionShuffleEnabled(context, false)
                 val items = (137..139).map { n ->
                     Question(number = "$n", type = QuestionType.SINGLE, question = "小题$n", matchingGroupId = "m",
                         options = listOf(Option("A", "甲"), Option("B", "乙")), answer = listOf("A"))
@@ -345,6 +353,20 @@ class PracticeSetupLayoutTest {
                 assertEquals(3, labels("小题1").size)
                 assertEquals(1, labels("甲").size)
                 assertEquals(1, labels("已答 0/3").size)
+                if (practiceMode == QuizRepository.PRACTICE_MODE_INSTANT) {
+                    val choices = currentNodes().filter { node ->
+                        node.config.getOrNull(SemanticsActions.OnClick) != null &&
+                            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "A" }
+                    }
+                    assertEquals(3, choices.size)
+                    assertTrue(choices[1].config[SemanticsActions.OnClick].action!!.invoke())
+                    repeat(5) { frame() }
+                    assertEquals(1, QuizRepository.practiceIndex)
+                    assertEquals(1, QuizRepository.practiceAnswerResults.size)
+                    assertEquals(true, QuizRepository.practiceResultCorrectAt(1))
+                    assertEquals(null, QuizRepository.practiceResultCorrectAt(0))
+                    return 0 to 0f
+                }
                 QuizRepository.toggleAnswer("A", false)
                 repeat(4) { frame() }
                 val button = labels("已答 1/3").single()

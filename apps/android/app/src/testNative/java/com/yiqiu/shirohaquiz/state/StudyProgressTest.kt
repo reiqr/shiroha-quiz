@@ -225,12 +225,15 @@ class StudyProgressTest {
         quiz.setPracticeOptionShuffleEnabled(context, true)
         assertTrue(quiz.startSequentialPracticeSession(2, setOf(QuestionType.SINGLE)))
         val seed = quiz.practiceOptionShuffleSeed
+        quiz.practiceTime.restore("a#same", 1750)
         quiz.toggleAnswer("B", false)
         quiz.submitPracticeQuestion()
         quiz.nextQuestion()
+        quiz.practiceTime.restore("b#same", 650)
         quiz.toggleAnswer("A", false)
         quiz.saveAndExitPractice()
         val id = quiz.studyRecords.single().id
+        assertEquals(1, quiz.studyRecords.single().durationSeconds)
         quiz.resetForTesting()
         quiz.init(context)
         assertTrue(quiz.resumeSavedRound())
@@ -239,10 +242,13 @@ class StudyProgressTest {
         assertEquals(1, quiz.practiceIndex)
         assertEquals(listOf("A"), quiz.selectedAnswer)
         assertEquals(false, quiz.practiceAnswerResults["a#same"]?.correct)
+        assertEquals(650L, quiz.practiceTime.read("b#same"))
         quiz.submitPracticeQuestion()
         quiz.completePracticeSession()
         assertEquals(id, quiz.studyRecords.single().id)
         assertEquals(2, quiz.studyRecords.single().total)
+        assertEquals(2, quiz.studyRecords.single().durationSeconds)
+        assertEquals(2400L, studyMetrics(quiz.studyRecords, emptySet(), null, true).timeMs)
         assertEquals(1, quiz.wrongBook.single().wrongCount)
         assertNull(quiz.savedRoundLabel)
     }
@@ -328,6 +334,36 @@ class StudyProgressTest {
         assertEquals(2200.0, full.meanMs!!, 0.01)
     }
 
+    @Test fun oldPracticeWallClockDoesNotOverrideAnswerTimesOrLeakIntoFilteredStats() {
+        seed()
+        assertTrue(quiz.startSequentialPracticeSession(2, setOf(QuestionType.SINGLE)))
+        quiz.toggleAnswer("A", false)
+        quiz.submitPracticeQuestion()
+        quiz.nextQuestion()
+        quiz.toggleAnswer("B", false)
+        quiz.submitPracticeQuestion()
+        quiz.completePracticeSession()
+        val legacy = quiz.studyRecords.single().copy(durationSeconds = 138060)
+        val timed = legacy.copy(questionResults = legacy.questionResults.mapIndexed { i, result ->
+            result.copy(elapsedMs = if (i == 0) 30000L else 31800L)
+        })
+        assertEquals(61, timed.effectiveDurationSeconds)
+        val full = studyMetrics(listOf(timed), emptySet(), null, true)
+        assertEquals(61800L, full.timeMs)
+        assertEquals(30900.0, full.meanMs!!, 0.01)
+        assertEquals(30000L, studyMetrics(listOf(timed), setOf("a"), null, false).timeMs)
+        val skipped = timed.copy(questionResults = listOf(
+            timed.questionResults.first(), timed.questionResults.last().copy(userAnswer = emptyList())
+        ))
+        val session = studySessions(listOf(skipped), emptySet(), null, true).single()
+        assertEquals(30000L, session.duration)
+        assertEquals(session.duration, session.answers.sumOf { it.durationMs })
+        assertEquals(0L, studyMetrics(listOf(skipped), setOf("b"), null, false).timeMs)
+        assertEquals(138060000L, studyMetrics(listOf(legacy), emptySet(), null, true).timeMs)
+        assertEquals(0L, studyMetrics(listOf(legacy), setOf("a"), null, false).timeMs)
+        assertNull(legacy.copy(durationSeconds = null).effectiveDurationSeconds)
+    }
+
     @Test fun revisitingAQuestionAccumulatesOnlyForegroundTime() {
         var clock = 0L
         val timer = QuestionTime { clock }
@@ -341,6 +377,49 @@ class StudyProgressTest {
         clock += 20
         assertEquals(120L, timer.read("a"))
         assertEquals(70L, timer.read("b"))
+    }
+
+    @Test fun mergingSameBackupKeepsIndependentRecordsAndOriginalQuestionSnapshots() {
+        seed()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        quiz.startSequentialPracticeSession(1, setOf(QuestionType.SINGLE))
+        quiz.toggleAnswer("A", false)
+        quiz.submitPracticeQuestion()
+        quiz.completePracticeSession()
+        val first = quiz.studyRecords.single()
+        val snapshot = first.questionResults.single()
+        quiz.studyRecords[0] = first.copy(durationSeconds = 138060,
+            questionResults = listOf(snapshot.copy(elapsedMs = 30900)))
+        val bank = quiz.banks[0]
+        quiz.banks[0] = bank.copy(questions = listOf(bank.questions.single().copy(question = "新版", answer = listOf("B"))))
+        val backup = quiz.exportFullBackupJson()
+        assertEquals(30, org.json.JSONObject(backup).getJSONArray("studyRecords").getJSONObject(0).getInt("durationSeconds"))
+        quiz.importBackupJson(context, backup)
+        val imported = quiz.studyRecords.first()
+        assertNotEquals(first.id, imported.id)
+        assertEquals(snapshot.question.question, imported.questionResults.single().question.question)
+        assertEquals(listOf("A"), imported.questionResults.single().question.answer)
+        quiz.previewBackupBytes(quiz.exportFullBackupJson().toByteArray())
+        quiz.deleteRecords(setOf(imported.id))
+        assertEquals(first.id, quiz.studyRecords.single().id)
+    }
+
+    @Test fun startupRepairsExistingDuplicateRecordIdsWithoutDroppingEitherAttempt() {
+        seed()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        quiz.startSequentialPracticeSession(1, setOf(QuestionType.SINGLE))
+        quiz.toggleAnswer("A", false)
+        quiz.submitPracticeQuestion()
+        quiz.completePracticeSession()
+        quiz.studyRecords.add(quiz.studyRecords.single().copy(title = "另一场"))
+        quiz.selectBanks(listOf("a"))
+        quiz.resetForTesting()
+        quiz.init(context)
+        val ids = quiz.studyRecords.map { it.id }
+        assertEquals(2, ids.distinct().size)
+        quiz.resetForTesting()
+        quiz.init(context)
+        assertEquals(ids, quiz.studyRecords.map { it.id })
     }
 
     @Test fun trialBanksAreIdempotentAndTimed() {

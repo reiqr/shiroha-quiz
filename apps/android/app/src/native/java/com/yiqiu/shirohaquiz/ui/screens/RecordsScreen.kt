@@ -44,6 +44,7 @@ import com.yiqiu.shirohaquiz.state.DEFAULT_BANK_GROUP_NAME
 import com.yiqiu.shirohaquiz.state.QuizBank
 import com.yiqiu.shirohaquiz.state.QuizRepository
 import com.yiqiu.shirohaquiz.state.isExamRecord
+import com.yiqiu.shirohaquiz.state.effectiveDurationSeconds
 import com.yiqiu.shirohaquiz.state.hasAnswer
 import com.yiqiu.shirohaquiz.state.StudyRecord
 import com.yiqiu.shirohaquiz.ui.components.ActionPillButton
@@ -556,7 +557,7 @@ private fun meaningfulRecordTitle(record: StudyRecord): String? {
 }
 
 private fun recordFooterText(record: StudyRecord): String {
-    val duration = record.durationSeconds?.let { "用时 ${formatDuration(it)}" }
+    val duration = record.effectiveDurationSeconds?.let { "用时 ${formatDuration(it)}" }
     val detail = if (record.questionResults.isNotEmpty()) "点击查看详情" else "仅保留摘要"
     return listOfNotNull(duration, detail).joinToString(" · ")
 }

@@ -38,7 +38,8 @@ internal fun PromptSettings() {
                     TextButton(onClick = { selected = task }, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.weight(1f)) {
                             Text(task.title)
-                            Text(task.template, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(PromptTemplates.text(task), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text(if (task in custom) "已自定义" else "默认", Modifier.padding(start = 8.dp))
                     }
@@ -78,8 +79,8 @@ private fun PromptEditor(task: PromptTask, close: () -> Unit) {
                 }) { Text("恢复默认") }
             }
             if (ask || task == PromptTask.SINGLE || task == PromptTask.BATCH) FlowRow {
-                TextButton({ text = "先点明考点，再解释关键依据，最后总结易错点。" }) { Text("考点分析") }
-                TextButton({ text = "逐项分析判断依据，信息不足时说明缺失条件。" }) { Text("逐项解析") }
+                TextButton({ text = "找出题干中决定解法的条件，说明适用的概念或公式，再用一个反例解释常见误区。" }) { Text("考点分析") }
+                TextButton({ text = "按原顺序逐项说明判断依据，指出容易混淆的条件。没有选项时按解题步骤或得分点说明。信息不足时列出缺少的条件。" }) { Text("逐项解析") }
             }
             OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 4, maxLines = 9,
                 label = { Text("任务说明") }, isError = text.length > PromptTemplates.LIMIT || text.isBlank(),

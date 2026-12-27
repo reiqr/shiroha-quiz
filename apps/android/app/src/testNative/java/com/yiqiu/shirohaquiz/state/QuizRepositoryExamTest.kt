@@ -10,6 +10,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [34])
 class QuizRepositoryExamTest {
 
     @After
@@ -51,9 +53,14 @@ class QuizRepositoryExamTest {
         seedBank()
         QuizRepository.startExam(questionCount = 1, durationMinutes = 1)
 
-        repeat(60) {
-            QuizRepository.tickExam()
-        }
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(37))
+        QuizRepository.tickExam()
+        assertEquals(23, QuizRepository.examRemainingSeconds)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(24))
+        QuizRepository.toggleExamAnswer("A", false)
+        QuizRepository.tickExam()
+        assertTrue(QuizRepository.examAnswers.isEmpty())
+        assertEquals(60, QuizRepository.studyRecords.single().durationSeconds)
 
         assertEquals(0, QuizRepository.examRemainingSeconds)
         assertTrue(QuizRepository.examFinished)
