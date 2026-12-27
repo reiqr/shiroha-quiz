@@ -18,7 +18,7 @@ jobs:
       - name: Include README images
         run: |
           mkdir -p apps/web/readme
-          cp assets/promo4.jpg assets/shiroha_quiz_ui_assets_v2_cutout/illus_home_welcome.webp apps/web/readme/
+          cp assets/promo4.jpg assets/shiroha_quiz_ui_assets_v2_cutout/illus_{me_settings,home_welcome}.webp apps/web/readme/
       - uses: actions/configure-pages@v4
         with:
           enablement: true
