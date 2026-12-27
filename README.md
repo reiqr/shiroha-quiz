@@ -2,13 +2,14 @@
   <img src="https://reiqr.github.io/shiroha-quiz/readme/promo4.jpg" width="100%" alt="Shiroha Quiz">
 </p>
 
-# Shiroha Quiz
+<img align="right" width="100" src="https://reiqr.github.io/shiroha-quiz/readme/illus_me_settings.webp" alt="白羽">
 
-<img align="right" width="96" src="https://reiqr.github.io/shiroha-quiz/readme/illus_me_settings.webp" alt="白羽">
+<h3 align="center">Shiroha Quiz · 轻量、开源的个人刷题工具</h3>
 
-Shiroha Quiz 是一款轻量、开源的刷题工具，支持 Android 和桌面 Web。
-
-把学习资料整理成个人题库，按自己的节奏练习、备考和复盘。数据保存在本地。
+<p align="center">
+  用自己的学习资料建立题库，按自己的节奏练习、备考和复盘。<br>
+  支持 Android 和桌面 Web，题库与学习记录保存在本地。
+</p>
 
 <a name="下载与更新"></a>
 
@@ -21,7 +22,9 @@ Shiroha Quiz 是一款轻量、开源的刷题工具，支持 Android 和桌面 
 | **在线版** | 在电脑浏览器中直接打开，免安装 | [在线使用](https://reiqr.github.io/shiroha-quiz/) |
 
 1. **导入题库**　上传文件或粘贴题目，核对预览中的题量、选项和答案后保存。
-2. **练习与考试**　在首页选择练习范围，按需选择练习、背题或模拟考试。
+
+2. **练习与考试**　在首页选择练习范围，再开始练习、背题或模拟考试。
+
 3. **复习与回顾**　从学习记录回看作答和解析，在错题本里重练，结合学习分析安排复习。
 
 > **更新、卸载或换设备前，请导出完整备份。** 在线版和 Windows 本地版的浏览器数据各自独立。
@@ -31,9 +34,11 @@ Shiroha Quiz 是一款轻量、开源的刷题工具，支持 Android 和桌面 
 <a name="导入格式与策略"></a>
 
 <details>
-<summary><strong>题库整理</strong>　导入资料、核对题目与管理章节</summary>
+<summary><strong>题库与导入</strong>　导入资料、核对题目与管理章节</summary>
 
-支持 Word、Excel、TXT、CSV 和 JSON。导入前可先按[标准题库格式示例](docs/标准题库格式示例/标准题库格式示例.md)整理几道题，试导后对照原文检查。题目与答案分开时，保留两边的题号并选择双文件导入。
+<br>
+
+可以先按[标准题库格式示例](docs/标准题库格式示例/标准题库格式示例.md)试导几道题。题目与答案分开时，保留两边的题号并选择双文件导入。
 
 | 资料 | 整理方法 | 参考 |
 | --- | --- | --- |
@@ -46,31 +51,46 @@ Shiroha Quiz 是一款轻量、开源的刷题工具，支持 Android 和桌面 
 导入后，在题库管理中编辑题目、核对答案、划分章节。需要排查漏题、图片错位或答案错配时，可查阅[导入解析说明](docs/题目导入解析方法说明/Shiroha%20Quiz%20题目导入解析方法说明.md)。
 
 </details>
+<br>
 
 <details>
 <summary><strong>练习与考试</strong>　选择范围、安排练习与模拟考试</summary>
 
-从首页选择一个或多个题库作为练习范围。单库可以按章节练习，临时只想做某一套题时，可在题库详情选择「单独练习」。
+<br>
 
-- **练习**　按顺序或随机出题，作答后查看反馈和解析。中途离开时选「保存退出」，下次点「继续本轮」。
-- **背题**　直接对照题目、参考答案和解析，浏览不计入普通作答。
-- **模拟考试**　设置题量和时长，交卷后查看成绩与逐题详情。有待评简答题时，可对照参考答案自评或使用 AI 辅助阅卷。
+在首页选择一个或多个题库，也可以在单个题库中按章节练习。
+
+- **练习**　按顺序或随机出题，作答后查看结果与解析。
+
+- **背题**　直接对照题目、答案和解析，浏览不计入作答成绩。
+
+- **模拟考试**　设置题量和时长，交卷后查看成绩，逐题回顾作答过程。
+
+中途离开练习时选「保存退出」，下次点「继续本轮」即可恢复。
 
 </details>
+<br>
 
 <details>
 <summary><strong>复习与分析</strong>　错题、收藏、笔记与学习记录</summary>
 
-在错题本中集中复习做错的题，用收藏夹保留值得回看的题目。笔记可以记录解题思路、错因和自己的理解。
+<br>
 
-学习记录按场次保留作答详情。结合学习分析中的练习覆盖情况、正确率和用时，可以找出尚未练习的内容和需要巩固的知识点。
+- **错题与收藏**　集中重练做错的题，收藏值得回看的题目。
+
+- **学习笔记**　记录错因、解题思路和复习时的新理解。
+
+- **记录与分析**　按场次回看作答，结合练习覆盖率、正确率和用时安排下一轮复习。
 
 </details>
+<br>
 
 <details>
-<summary><strong>AI 辅助</strong>　题库整理、答疑与阅卷</summary>
+<summary><strong>AI 与学习</strong>　题库整理、答疑与阅卷</summary>
 
-日常刷题无需配置 AI。需要使用时，在「AI 设置」中选择服务并配置模型。导入时可辅助整理原文、核对题目和补充解析，练习时可以提问，考试后可以辅助评阅简答题。
+<br>
+
+日常刷题无需配置 AI。需要时，在「AI 设置」中选择服务和模型，即可辅助整理题库、解释题目和评阅简答题。
 
 **使用外部 AI 整理题库**时，将 [Markdown 指南](docs/标准题库格式示例/AI题库整理指南.md) 或 [Word 指南](docs/标准题库格式示例/AI题库整理指南.docx) 与原题、已有答案一起发给 AI。将返回的普通题库 JSON 导入，先核对预览再保存。
 
@@ -79,6 +99,7 @@ Shiroha Quiz 是一款轻量、开源的刷题工具，支持 Android 和桌面 
 <details>
 <summary>本地与内网模型接入</summary>
 
+<br>
 
 - 原生版支持回环和内网 HTTP 模型，HTTP 模型未启用鉴权时可留空 API Key；公网接口仍使用 HTTPS 并填写 Key。Web 可选择 Ollama、LM Studio 或“内网本地模型”（用于内网域名）。
 - 例如填写 `http://192.168.1.10:11434/v1`（Web 也可填写完整 `/v1/chat/completions` 地址）。手机上的 `127.0.0.1` 指向手机本身；连接电脑模型请填写电脑内网 IP，允许服务监听内网，并检查防火墙。
@@ -88,9 +109,12 @@ Shiroha Quiz 是一款轻量、开源的刷题工具，支持 Android 和桌面 
 </details>
 
 </details>
+<br>
 
 <details>
 <summary><strong>备份与迁移</strong>　分享题库、恢复记录与配置 WebDAV</summary>
+
+<br>
 
 <a name="数据备份建议"></a>
 
@@ -105,9 +129,12 @@ Shiroha Quiz 是一款轻量、开源的刷题工具，支持 Android 和桌面 
 Android 可设置每天或每周自动备份，并指定网络、充电和旧备份保留条件。Windows 下载版通过本机启动器转发 WebDAV 请求，在线版由浏览器直连。
 
 </details>
+<br>
 
 <details>
-<summary><strong>平台选择</strong>　Android 与桌面 Web</summary>
+<summary><strong>平台与设备</strong>　Android 与桌面 Web</summary>
+
+<br>
 
 <a name="原生版与-web-版区别"></a>
 
@@ -127,6 +154,8 @@ Windows 版请通过启动脚本打开。PDF、公式和 OCR 的离线资源可�
 
 <details>
 <summary>仓库结构、本地运行与测试</summary>
+
+<br>
 
 ### 仓库结构
 
@@ -251,6 +280,8 @@ AI 练习回归位于 `test/web-ai-practice/`，需要 Node、Playwright 和可�
 <details>
 <summary>社区贡献与相关 PR</summary>
 
+<br>
+
 - [@jiesou](https://github.com/jiesou) —— Web 练习页单题 AI 解析/追问与 WebDAV 同步相关贡献
 - [@anupamme](https://github.com/anupamme) —— 指出 AI API Key 明文存储问题并提供最小修复思路
 - [@lyoualker-sudo](https://github.com/lyoualker-sudo) —— 为原生 Android 版实现离线 KaTeX 公式排版，并补充渲染回退、无障碍与测试题库（[PR #147](https://github.com/reiqr/shiroha-quiz/pull/147)）
@@ -267,6 +298,8 @@ AI 练习回归位于 `test/web-ai-practice/`，需要 Node、Playwright 和可�
 
 <details>
 <summary>点击展开第三方组件与许可声明</summary>
+
+<br>
 
 本项目包含以下第三方开源组件；完整清单、版权信息与许可原文见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
 
