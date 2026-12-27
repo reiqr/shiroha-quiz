@@ -1,49 +1,44 @@
-<div align="center">
-
-<img src="assets/promo4.jpg" width="800" alt="Shiroha Quiz">
-</div>
+<p align="center">
+  <img src="https://reiqr.github.io/shiroha-quiz/readme/promo4.jpg" width="100%" alt="Shiroha Quiz">
+</p>
 
 # Shiroha Quiz
 
-<img src="assets/shiroha_quiz_ui_assets_v2_cutout/illus_home_welcome.webp" width="120" align="right" alt="白羽" />
+<img align="right" width="108" src="https://reiqr.github.io/shiroha-quiz/readme/illus_home_welcome.webp" alt="白羽">
 
-开源的本地刷题工具，支持导入 Word、Excel、TXT 和 JSON 题库。
+一款开源的本地刷题工具。导入自己的题库，随时练习、背题和模拟考试。
 
-**Android**　手机上按章节练习、背题和复习错题，平板上分栏对照题目与解析。<br>
-**桌面 Web**　批量整理题目、核对答案、划分章节，也能直接练习和模拟考试。
-
-[在线体验](https://reiqr.github.io/shiroha-quiz/)　·　[下载应用](https://github.com/reiqr/shiroha-quiz/releases/latest)　·　[使用说明](#使用说明)　·　[更新记录](CHANGELOG.md)
+- **手机和平板**　按章节刷题，随机复习错题，在大屏上对照题干和解析。
+- **电脑**　批量整理题目，核对图片和答案，按原题号划分章节。
 
 <a name="下载与更新"></a>
 
 ## 快速开始
 
-| 设备 | 使用方式 | 入口 |
-| --- | --- | --- |
-| Android 手机或平板 | 安装 APK，支持 Android 8.0 及以上 | [下载原生 APK](https://github.com/reiqr/shiroha-quiz/releases/latest) |
-| Windows 电脑 | 下载 Web ZIP，解压后双击 `打开Shiroha Quiz.cmd` | [下载 Windows Web ZIP](https://github.com/reiqr/shiroha-quiz/releases/latest) |
-| 先体验一下 | 在线版，免安装 | [打开在线版](https://reiqr.github.io/shiroha-quiz) |
+| 平台 | 使用方式 | 获取 |
+| :--- | :--- | :--- |
+| **Android** | 手机或平板安装 APK，支持 Android 8.0 及以上 | [下载 APK](https://github.com/reiqr/shiroha-quiz/releases/latest) |
+| **Windows** | 解压后双击 `打开Shiroha Quiz.cmd` | [下载 ZIP](https://github.com/reiqr/shiroha-quiz/releases/latest) |
+| **桌面浏览器** | 直接在线使用，免安装 | [打开网页版](https://reiqr.github.io/shiroha-quiz/) |
 
-1. **导入题库**　上传文件或粘贴文本。题目和答案分开时选双文件导入。预览时核对题量、选项和答案，再保存。
-2. **开始练习**　在首页点「练习范围」选择题库，再进入练习或模拟考试。只想练一套题，可在题库详情点「单独练习」。
-3. **复习与续练**　在错题本复习做错的题，或用背题模式直接看答案和解析。中途离开时选「保存退出」，下次点「继续本轮」。
+### 第一次刷题
 
-[Excel 通用模板](docs/标准题库格式示例/Shiroha_Quiz_Excel题库导入通用模板.xlsx) · [图片题模板](apps/web/data/excel-pictures.xlsx) · [JSON 示例](docs/标准题库格式示例/标准题库格式示例.md#std-16) · [更多格式与示例](docs/标准题库格式示例/标准题库格式示例.md)
+1. **导入题库**　上传 Word、Excel、TXT、JSON 或粘贴文本。题目和答案分开时选双文件导入，核对预览后保存。
+2. **开始练习**　在首页选择「练习范围」。只想练一套题时，在题库详情点「单独练习」。
+3. **继续上次**　中途离开时选「保存退出」，下次点「继续本轮」即可接着做。
 
-> **更新、卸载或换设备前，请导出完整备份。** 题库和学习记录保存在本机。在线版和 Windows 本地版使用各自的浏览器存储。
+> 题库和学习记录保存在本机。**更新、卸载或换设备前，请先导出完整备份。**
 
 ## 使用说明
 
-[完整使用指南](docs/题库导入策略与使用指南/Shiroha%20Quiz%20题库导入策略与使用指南.md) · [按文件类型选择导入方式](docs/README.md#docs-user) · [WebDAV 云备份手册](docs/WebDAV云备份使用指南/Shiroha%20Quiz%20WebDAV%20云备份使用指南.md)
-
 <details>
-<summary>首次安装与导入 · Android 和 Windows 操作步骤</summary>
+<summary><strong>安装与入门</strong>　手机安装、电脑启动和首次导入</summary>
 
-Android 和 Web 使用独立版本号，安装包见[全部发布记录](https://github.com/reiqr/shiroha-quiz/releases)。在线版从主分支部署。项目仍在测试中，建议用于日常练习和模拟考试。
+在线版和 Windows 本地版使用各自的浏览器存储，切换前请先备份。项目仍在测试中，建议用于日常练习和模拟考试。
 
 ### Web 版
 
-1. 从 [Web 下载页](https://github.com/reiqr/shiroha-quiz/releases/latest) 下载 Web ZIP 并解压。
+1. 下载 Windows 版 ZIP 并解压。
 2. 双击 `打开Shiroha Quiz.cmd`，脚本会启动本地服务并打开浏览器，无需预装 Python。
 3. 在 **导入题库** 中粘贴文本或上传文件。
 4. 在 **识别预览** 中核对题型、答案和解析后导入。
@@ -52,20 +47,20 @@ Android 和 Web 使用独立版本号，安装包见[全部发布记录](https:/
 
 > 不建议直接双击 `index.html`。PDF/OCR 依赖 Web Worker 和 ES module，`file://` 下部分能力会失效，而且数据来源与启动器模式不同。
 
+Web ZIP 不捆绑完整 PDF.js、MathJax 和 Tesseract 离线扩展，可按 [离线资源下载速查](./apps/web/离线资源下载速查.txt) 补齐；联网时可使用 CDN 兜底。
+
 ### Android 原生版
 
-1. 从 [Android 下载页](https://github.com/reiqr/shiroha-quiz/releases/latest) 下载并安装 `*-native-release.apk`。
+1. 下载并安装 `*-native-release.apk`。
 2. 在 **导入** 页面选择文件或粘贴文本。
 3. 在 **核对页** 检查识别结果，必要时手动修正或使用 AI 辅助。选「新建题库」后，可在「一级分组」选择已有分组。
 4. 点首页的**练习范围**选库，再进入**练习**或**模拟考试**。单独练习有章节的题库时，可在「章节范围」勾选多个章节，也可选「全部章节」练整库。背题模式在答题方式中开启。
 5. 错题、收藏、学习记录和智能复习会保存在本机。
 
-Web ZIP 不捆绑完整 PDF.js、MathJax 和 Tesseract 离线扩展，可按 [离线资源下载速查](./apps/web/离线资源下载速查.txt) 补齐；联网时可使用 CDN 兜底。
-
 </details>
 
 <details>
-<summary>导入格式与策略 · 双文件、图片、PDF、多题库 JSON 和共用题组</summary>
+<summary><strong>题库与模板</strong>　Excel 模板、图片题、双文件与 JSON 示例</summary>
 
 <a name="导入格式与策略"></a>
 
@@ -87,7 +82,7 @@ Web ZIP 不捆绑完整 PDF.js、MathJax 和 Tesseract 离线扩展，可按 [�
 </details>
 
 <details>
-<summary>练习与复习 · 章节、搜索练习、错题乱序、平板双栏和简答题评分</summary>
+<summary><strong>练习与复习</strong>　章节练习、错题乱序、平板双栏与阅卷</summary>
 
 单个题库可以勾选多个章节，整库、单章和不同章节组合分别记录顺序练习进度。
 
@@ -107,7 +102,7 @@ Web ZIP 不捆绑完整 PDF.js、MathJax 和 Tesseract 离线扩展，可按 [�
 </details>
 
 <details>
-<summary>AI 辅助 · 整理长文档、补解析、阅卷和接入本地模型</summary>
+<summary><strong>AI 辅助</strong>　整理题库、补解析与接入本地模型</summary>
 
 ### 用 AI 整理题库
 
@@ -155,7 +150,7 @@ Web ZIP 不捆绑完整 PDF.js、MathJax 和 Tesseract 离线扩展，可按 [�
 </details>
 
 <details>
-<summary>备份与换设备 · 分享题库、恢复学习记录和配置 WebDAV</summary>
+<summary><strong>备份与迁移</strong>　分享题库、恢复记录与配置 WebDAV</summary>
 
 <a name="数据备份建议"></a>
 
@@ -172,7 +167,7 @@ Android 可设置每天或每周自动备份，并指定网络、充电和旧备
 </details>
 
 <details>
-<summary>Android 与桌面 Web 功能对照</summary>
+<summary><strong>平台对照</strong>　Android 与桌面 Web 的功能差异</summary>
 
 <a name="原生版与-web-版区别"></a>
 
@@ -261,14 +256,13 @@ Android 可设置每天或每周自动备份，并指定网络、充电和旧备
 
 </details>
 
+更多操作可查阅[完整使用指南](docs/题库导入策略与使用指南/Shiroha%20Quiz%20题库导入策略与使用指南.md)。
+
 ## 开发与反馈
 
-欢迎通过 [Issue](https://github.com/reiqr/shiroha-quiz/issues/new/choose) 提交 Bug、题库兼容问题、导入失败样例、功能建议或文档修正。
+遇到问题时，请在 [Issue](https://github.com/reiqr/shiroha-quiz/issues/new/choose) 中注明平台、版本和复现步骤。导入异常可附上脱敏后的题目样例。
 
-提交时请注明平台（原生版 / Web 版），方便定位问题。
-
-- [CONTRIBUTING.md](./CONTRIBUTING.md)
-- [CHANGELOG.md](./CHANGELOG.md)
+准备参与开发前，可先阅读[贡献指南](CONTRIBUTING.md)和[更新日志](CHANGELOG.md)。
 
 <details>
 <summary>仓库结构、本地运行与测试</summary>
@@ -382,7 +376,7 @@ AI 练习回归位于 `test/web-ai-practice/`，需要 Node、Playwright 和可�
 
 ## 贡献者
 
-感谢每一位提交代码、提供题库样例、测试和反馈问题的朋友。
+感谢每一位[代码贡献者](https://github.com/reiqr/shiroha-quiz/graphs/contributors)，也感谢提供题库样例、参与测试和反馈问题的朋友。
 
 <p>
   <a href="https://github.com/reiqr"><img src="https://avatars.githubusercontent.com/u/93467189?s=120" width="44" height="44" alt="@reiqr" title="@reiqr" /></a>
@@ -392,8 +386,6 @@ AI 练习回归位于 `test/web-ai-practice/`，需要 Node、Playwright 和可�
   <a href="https://github.com/Anyeling0620"><img src="https://avatars.githubusercontent.com/u/154720088?s=120" width="44" height="44" alt="@Anyeling0620" title="@Anyeling0620" /></a>
   <a href="https://github.com/anupamme"><img src="https://avatars.githubusercontent.com/u/667857?s=120" width="44" height="44" alt="@anupamme" title="@anupamme" /></a>
 </p>
-
-[查看全部代码贡献者](https://github.com/reiqr/shiroha-quiz/graphs/contributors)
 
 <details>
 <summary>社区贡献与相关 PR</summary>
@@ -411,8 +403,6 @@ AI 练习回归位于 `test/web-ai-practice/`，需要 Node、Playwright 和可�
 ## 许可证
 
 本项目采用 `GPL-3.0` 开源。
-
-### 第三方组件
 
 <details>
 <summary>点击展开第三方组件与许可声明</summary>
