@@ -4,12 +4,13 @@
 
 # Shiroha Quiz
 
-<img align="right" width="108" src="https://reiqr.github.io/shiroha-quiz/readme/illus_home_welcome.webp" alt="白羽">
+<img align="right" width="128" src="https://reiqr.github.io/shiroha-quiz/readme/illus_me_settings.webp" alt="白羽">
 
-一款开源的本地刷题工具。导入自己的题库，随时练习、背题和模拟考试。
+Shiroha Quiz 是一款轻量、开源的刷题工具，支持 Android 和桌面 Web。
 
-- **手机和平板**　按章节刷题，随机复习错题，在大屏上对照题干和解析。
-- **电脑**　批量整理题目，核对图片和答案，按原题号划分章节。
+你可以把历年试卷、章节习题或自己整理的错题导进来，建成个人题库。Shiroha Quiz 会自动识别题干、选项和答案。即使试卷和答案分成两个文件，也可以按题号匹配。
+
+平时按章节练习，考前从多个题库抽题组卷，考后对照解析复盘，集中重练做错的题。
 
 <a name="下载与更新"></a>
 
