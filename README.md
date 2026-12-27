@@ -3,20 +3,16 @@
 <img src="assets/promo4.jpg" width="800" alt="Shiroha Quiz">
 </div>
 
-<br>
-
 # Shiroha Quiz
 
-Shiroha Quiz 是一款开源刷题工具。把手里的 Word、Excel、TXT 或 JSON 导入成个人题库，按章节练习、背题、模拟考试，再从错题和学习记录里找出需要复习的内容。
+<img src="assets/shiroha_quiz_ui_assets_v2_cutout/illus_home_welcome.webp" width="120" align="right" alt="白羽" />
 
-- **Android 手机和平板**适合日常刷题。可以搜一组相关题目直接练习，在平板上对照题干与解析，也可以离线查看公式。
-- **桌面 Web** 适合整理题库。在电脑上核对识别结果、批量修改题目、划分章节，也能直接练习和考试。
+开源的本地刷题工具，支持导入 Word、Excel、TXT 和 JSON 题库。
 
-<img src="assets/shiroha_quiz_ui_assets_v2_cutout/illus_me_settings.webp" width="150" align="right" alt="看板娘" />
+**Android**　手机上按章节练习、背题和复习错题，平板上分栏对照题目与解析。<br>
+**桌面 Web**　批量整理题目、核对答案、划分章节，也能直接练习和模拟考试。
 
-[快速开始](#快速开始) · [使用说明](#使用说明) · [全部手册](docs/README.md#docs-user) · [更新记录](CHANGELOG.md)
-
-<br clear="right">
+[在线体验](https://reiqr.github.io/shiroha-quiz/)　·　[下载应用](https://github.com/reiqr/shiroha-quiz/releases/latest)　·　[使用说明](#使用说明)　·　[更新记录](CHANGELOG.md)
 
 <a name="下载与更新"></a>
 
