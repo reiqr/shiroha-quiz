@@ -189,6 +189,11 @@ class PracticeSetupLayoutTest {
             "recite", height = 1050, customRangeEntry = "51-100")
     }
 
+    @Test fun wholeSequenceShowsPreviousFiveOnTheAnswerSheet() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
+            QuizRepository.PRACTICE_MODE_INSTANT, height = 890, wholeSequence = true)
+    }
+
     @Test fun longPracticeQuestionKeepsExitReachableByScrolling() {
         val stem = (1..55).joinToString("\n") { "第 $it 行题干，用来验证长题滚动。" }
         assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
@@ -213,7 +218,8 @@ class PracticeSetupLayoutTest {
         search: Boolean = false,
         fontScale: Float = 1f,
         matching: Boolean = false,
-        customRangeEntry: String? = null
+        customRangeEntry: String? = null,
+        wholeSequence: Boolean = false
     ): Pair<Int, Float> {
         QuizRepository.resetForTesting()
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
@@ -229,7 +235,7 @@ class PracticeSetupLayoutTest {
                 id = "bank",
                 name = "高等数学练习题库",
                 chapters = if (chapter) listOf(BankChapter("chapter", "第二章 极限与连续")) else emptyList(),
-                questions = if (customRangeEntry != null) (1..120).map { index ->
+                questions = if (customRangeEntry != null || wholeSequence) (1..(if (wholeSequence) 546 else 120)).map { index ->
                     Question(id = "range-$index", type = QuestionType.SINGLE, question = "范围测试 $index",
                         options = listOf(Option("A", "正确"), Option("B", "错误")), answer = listOf("A"))
                 } else QuestionType.entries.map {
@@ -246,6 +252,16 @@ class PracticeSetupLayoutTest {
             QuizRepository.setShirohaModeEnabled(context, true)
             QuizRepository.setCardAnimationEnabled(context, false)
             QuizRepository.setPracticeBatchAutoNextEnabled(context, false)
+            if (wholeSequence) {
+                QuizRepository.rememberPracticeSettings(context, questionCountMode = "all", types = setOf(QuestionType.SINGLE))
+                assertTrue(QuizRepository.startSequentialPracticeSession(546, setOf(QuestionType.SINGLE), wholeRange = true))
+                repeat(5) {
+                    QuizRepository.toggleAnswer(if (it == 1) "B" else "A", false)
+                    QuizRepository.submitPracticeQuestion()
+                    QuizRepository.nextQuestion()
+                }
+                QuizRepository.saveAndExitPractice()
+            }
             if (matching) {
                 QuizRepository.setPracticeAutoSubmitEnabled(context, true)
                 QuizRepository.setPracticeAutoNextEnabled(context, false)
@@ -441,7 +457,7 @@ class PracticeSetupLayoutTest {
                 assertTrue(practiceTab.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() == true)
                 repeat(25) { frame() }
             }
-            if (customRangeEntry != null) {
+            if (customRangeEntry != null || wholeSequence) {
                 fun SemanticsNode.hasLabel(prefix: String) =
                     (config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
                         config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()).any { it.startsWith(prefix) }
@@ -449,8 +465,6 @@ class PracticeSetupLayoutTest {
                     val target = scope.first { it.hasLabel(prefix) && it.config.getOrNull(SemanticsActions.OnClick) != null }
                     assertTrue("按钮无法点击：$prefix", target.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() == true)
                 }
-                click(currentNodes(), "题量 ·")
-                repeat(8) { frame() }
                 fun dialogNodes(): List<SemanticsNode> {
                     val decor = requireNotNull(ShadowDialog.getLatestDialog()?.window?.decorView)
                     decor.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
@@ -468,6 +482,23 @@ class PracticeSetupLayoutTest {
                         nodes(owner.semanticsOwner.rootSemanticsNode)
                     }
                 }
+                if (wholeSequence) {
+                    click(currentNodes(), "继续练习")
+                    repeat(8) { frame() }
+                    assertTrue(currentNodes().any { it.hasLabel("第 6 / 546 题") })
+                    click(currentNodes(), "打开答题卡")
+                    repeat(8) { frame() }
+                    assertTrue(dialogNodes().any { it.hasLabel("已提交 5 / 546 · 正确 4 · 错误 1") })
+                    assertTrue(dialogNodes().any { it.hasLabel("第 1 题，正确") })
+                    click(dialogNodes(), "第 2 题，错误")
+                    repeat(8) { frame() }
+                    assertEquals(listOf("B"), QuizRepository.selectedAnswer)
+                    assertTrue(currentNodes().any { it.hasLabel("已提交") })
+                    return 0 to 0f
+                }
+                requireNotNull(customRangeEntry)
+                click(currentNodes(), "题量 ·")
+                repeat(8) { frame() }
                 if (dialogNodes().none { it.config.getOrNull(SemanticsActions.SetText) != null }) {
                     click(dialogNodes(), "自定义")
                     repeat(6) { frame() }

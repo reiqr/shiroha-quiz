@@ -251,7 +251,7 @@ fun PracticeScreen(
     var searchFilter by rememberSaveable(settingsScopeKey) { mutableIntStateOf(0) }
     val filter = if (searchScope == null) QuizRepository.progressFilter else searchFilter
     var randomRangeText by rememberSaveable(practiceScopeKey, settingsRoundKey, filter) { mutableStateOf<String?>(null) }
-    var sequentialStartMode by rememberSaveable(practiceScopeKey) {
+    var sequentialStartMode by rememberSaveable(practiceScopeKey, settingsRoundKey) {
         mutableStateOf(if (searchScope != null) QuizRepository.SEQUENTIAL_START_FIRST else QuizRepository.SEQUENTIAL_START_LAST)
     }
     var sequentialCustomStartNumber by rememberSaveable(practiceScopeKey) {
@@ -289,6 +289,10 @@ fun PracticeScreen(
         customCount = requestedQuestionCount,
         availableCount = selectedAvailable
     )
+    val wholeSequence = searchScope == null && !setupReciteMode && filter == 0 &&
+        selectedPracticeMode == QuizRepository.PRACTICE_MODE_INSTANT &&
+        practiceOrderMode == QuizRepository.PRACTICE_ORDER_SEQUENTIAL && selectedQuestionCountMode == "all"
+    val trailCursor = if (wholeSequence) QuizRepository.sequenceCursor(practiceScopeKey, effectiveSelectedTypes, eligible) else null
     val sequentialProgressSnapshot = QuizRepository.sequentialPracticeProgressValue(
         progressKey = practiceScopeKey,
         reciteMode = setupReciteMode
@@ -335,13 +339,14 @@ fun PracticeScreen(
             chapter = chapter
         )
     }
-    val sequentialRangeText = sequentialRangePreview?.let { (start, end) ->
+    val sequentialRangeText = if (wholeSequence) "完整答题卡 · $selectedAvailable 题。更改起点不会清除作答。" else sequentialRangePreview?.let { (start, end) ->
         val range = if (start == end) "本次范围：第 ${start} 题" else "本次范围：第 ${start} - ${end} 题"
         if (setupReciteMode) "背题进度：第 ${sequentialProgressStartNumber} 题 · $range" else range
     }
     val activeRandomRangeText = randomRangeText.takeIf { practiceOrderMode == QuizRepository.PRACTICE_ORDER_RANDOM }
     val activeRandomRange = activeRandomRangeText?.let { parsePracticeQuestionRange(it, selectedAvailable) }
     val effectiveQuestionCount = when {
+        wholeSequence -> selectedAvailable
         practiceOrderMode == QuizRepository.PRACTICE_ORDER_SEQUENTIAL ->
             sequentialRangePreview?.let { (start, end) -> end - start + 1 } ?: 0
         activeRandomRangeText != null -> activeRandomRange?.let { it.last - it.first + 1 } ?: 0
@@ -353,7 +358,7 @@ fun PracticeScreen(
         "custom" -> requestedQuestionCount
         else -> selectedQuestionCount
     }
-    val startPracticeWithSettings: () -> Unit = {
+    val startPracticeWithSettings: (Boolean) -> Unit = { restart ->
         val safeTypes = effectiveSelectedTypes
         val available = selectedAvailable
         if (searchScope != null) {
@@ -393,6 +398,8 @@ fun PracticeScreen(
             )
             if (practiceOrderMode == QuizRepository.PRACTICE_ORDER_SEQUENTIAL) {
                 QuizRepository.startSequentialPracticeSession(
+                    wholeRange = wholeSequence,
+                    restart = restart,
                     judgeAnswer = judgeAnswer,
                     questionCount = count,
                     allowedTypes = safeTypes,
@@ -423,6 +430,23 @@ fun PracticeScreen(
     }
 
     val isPracticeRunning = QuizRepository.practiceQuestions.isNotEmpty()
+    var confirmRestart by remember { mutableStateOf(false) }
+    if (confirmRestart) {
+        AlertDialog(
+            onDismissRequest = { confirmRestart = false },
+            title = { Text("重新练习？") },
+            text = { Text("将清空当前范围的答题卡并从第 1 题开始。学习记录、错题和其他题库的进度会保留。") },
+            confirmButton = { TextButton(onClick = {
+                confirmRestart = false
+                if (QuizRepository.isWholeSequence) QuizRepository.restartWholeSequence()
+                else {
+                    sequentialStartMode = QuizRepository.SEQUENTIAL_START_LAST
+                    startPracticeWithSettings(true)
+                }
+            }) { Text("重新练习") } },
+            dismissButton = { TextButton(onClick = { confirmRestart = false }) { Text("取消") } }
+        )
+    }
     if (showChapterPicker && !isPracticeRunning && chapterBank != null) {
         val chapterCounts = remember(chapterBank, slashedVersion) {
             QuizRepository.activePracticePoolSources(chapterBank).groupingBy { it.question.chapterId }.eachCount()
@@ -587,7 +611,7 @@ fun PracticeScreen(
                         confirmButton = {
                             TextButton(onClick = {
                                 confirmNew = false
-                                startPracticeWithSettings()
+                                startPracticeWithSettings(false)
                                 if (QuizRepository.practiceQuestions.isNotEmpty()) QuizRepository.discardSavedRound()
                             }) { Text("开始新练习") }
                         },
@@ -631,7 +655,8 @@ fun PracticeScreen(
                 selectedQuestionCountMode = selectedQuestionCountMode,
                 practiceOrderMode = practiceOrderMode,
                 sequentialStartMode = sequentialStartMode,
-                sequentialProgressStartNumber = sequentialProgressStartNumber,
+                sequentialProgressStartNumber = trailCursor?.plus(1) ?: sequentialProgressStartNumber,
+                onRestartSequence = if (trailCursor != null) ({ confirmRestart = true }) else null,
                 sequentialCustomStartNumber = sequentialCustomStartNumber,
                 sequentialRangeText = sequentialRangeText,
                 sequentialRangePreviewStart = sequentialRangePreview?.first,
@@ -702,7 +727,7 @@ fun PracticeScreen(
                     } else QuizRepository.setPreferredPracticeBatchSize(context, mode, customSize = count.takeIf { mode == "custom" })
                 },
                 onStartPractice = {
-                    if (QuizRepository.savedRoundLabel != null) confirmNew = true else startPracticeWithSettings()
+                    if (!wholeSequence && QuizRepository.savedRoundLabel != null) confirmNew = true else startPracticeWithSettings(false)
                 }
             )
             return@PracticeViewport
@@ -1354,13 +1379,15 @@ fun PracticeScreen(
                     scoredAnswered = QuizRepository.practiceAutoScoredAnsweredCount(),
                     correct = QuizRepository.practiceCorrectCount(),
                     onRestart = {
-                        if (QuizRepository.isSearchRound) {
+                        if (QuizRepository.isWholeSequence) {
+                            confirmRestart = true
+                        } else if (QuizRepository.isSearchRound) {
                             if (!QuizRepository.repeatSearchRound()) {
                                 android.widget.Toast.makeText(context, "本轮已无可练题目", android.widget.Toast.LENGTH_SHORT).show()
                             }
                         } else {
                             QuizRepository.completePracticeSession()
-                            startPracticeWithSettings()
+                            startPracticeWithSettings(false)
                         }
                     },
                     onOpenRecords = {
@@ -2291,6 +2318,7 @@ private fun PracticeSetupPanel(
     practiceOrderMode: String,
     sequentialStartMode: String,
     sequentialProgressStartNumber: Int,
+    onRestartSequence: (() -> Unit)?,
     sequentialCustomStartNumber: Int,
     sequentialRangeText: String?,
     sequentialRangePreviewStart: Int?,
@@ -2384,7 +2412,11 @@ private fun PracticeSetupPanel(
                         }
                         ActionPillButton(
                             icon = Icons.Rounded.PlayArrow,
-                            text = if (selectedQuestionCount > 0) "开始练习" else "暂无题目",
+                            text = when {
+                                selectedQuestionCount == 0 -> "暂无题目"
+                                onRestartSequence != null && sequentialStartMode == QuizRepository.SEQUENTIAL_START_LAST -> "继续练习"
+                                else -> "开始练习"
+                            },
                             enabled = selectedQuestionCount > 0,
                             modifier = Modifier.heightIn(min = 48.dp),
                             onClick = { if (selectedQuestionCount > 0) onStartPractice() }
@@ -2648,6 +2680,10 @@ private fun PracticeSetupPanel(
                                 enabled = max > 0
                             ) { draftMode = QuizRepository.SEQUENTIAL_START_FIRST }
                             PracticeDialogOption("自选题号", customSelected, enabled = max > 0) { draftMode = customMode }
+                            if (onRestartSequence != null) TextButton(onClick = {
+                                setupDialog = null
+                                onRestartSequence()
+                            }) { Text("重新练习", color = MaterialTheme.colorScheme.error) }
                         }
                         PracticeSetupSetting.INSTANT_OPTIONS -> InstantPracticeSwitches()
                     }
@@ -3867,7 +3903,9 @@ private fun PracticeExitConfirmDialog(
         text = {
             Text(
                 text = if (canSaveProgress) {
-                    if (reciteMode) {
+                    if (QuizRepository.isWholeSequence) {
+                        "本范围的已提交答案会保留在答题卡中。保存退出还会保留当前题的草稿。下次选择顺序、全部题量即可继续。"
+                    } else if (reciteMode) {
                         "选择「保存退出」可保留本轮题序和浏览位置。下次点「继续本轮」即可恢复。"
                     } else {
                         "选择「保存退出」可保留作答和题序。下次点「继续本轮」即可恢复。直接退出仅保留已提交的记录。"

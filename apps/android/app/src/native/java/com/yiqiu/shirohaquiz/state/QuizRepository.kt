@@ -235,6 +235,7 @@ object QuizRepository {
     private const val KEY_PRACTICE_PREFERRED_CUSTOM_COUNT = "practice_preferred_custom_count"
     private const val KEY_PRACTICE_PREFERRED_ORDER_MODE = "practice_preferred_order_mode"
     private const val KEY_SAVED_ROUND = "saved_practice_round"
+    private const val KEY_SEQUENCE_TRAILS = "sequence_trails"
     private const val KEY_PRACTICE_SEQUENTIAL_PROGRESS = "practice_sequential_progress"
     private const val KEY_PRACTICE_RECITE_SEQUENTIAL_PROGRESS = "practice_recite_sequential_progress"
     private const val KEY_PRACTICE_PREFERRED_TYPE_NAMES = "practice_preferred_type_names"
@@ -748,6 +749,11 @@ object QuizRepository {
         val uniqueRecords = uniqueRecordIds(migratedStudyRecords)
         studyRecords.addAll(uniqueRecords)
         savedRound = prefs.getString(KEY_SAVED_ROUND, null)?.let { JSONObject(it) }
+        sequenceTrails.clear()
+        prefs.getString(KEY_SEQUENCE_TRAILS, null)?.let { text ->
+            val entries = JSONObject(text)
+            for (key in entries.keys()) sequenceTrails[key] = SequenceTrail.decode(entries.getJSONObject(key))
+        }
         rememberAttempts(migratedStudyRecords)
         val questionIdIntegrityChanged = needsQuestionIdIntegrityMigration && (
             restoredBankRepairs.any { it.idChanged } ||
@@ -992,6 +998,7 @@ object QuizRepository {
             .edit().remove("batch_analysis_undo:$bankId").apply()
         val removedGroupName = normalizeBankGroupName(removingBank.groupName)
         val removingActive = activeBankId == bankId
+        sequenceTrails.entries.removeAll { bankId in it.value.bankIds }
         savedRound?.getJSONArray("refs")?.let { refs ->
             if ((0 until refs.length()).any { refs.getJSONArray(it).getString(0) == bankId }) savedRound = null
         }
@@ -1529,13 +1536,17 @@ object QuizRepository {
         sourceLabel: String = currentPracticeScopeLabel(),
         reciteMode: Boolean = practiceReciteModeEnabled,
         bank: QuizBank? = null,
-        judgeAnswer: String? = null
+        judgeAnswer: String? = null,
+        wholeRange: Boolean = false,
+        restart: Boolean = false
     ): Boolean {
         val filterAnswer = judgeAnswer.takeIf { reciteMode }
         val source = sequentialPracticeSource(bank, allowedTypes, chapter, filterAnswer)
         if (source.isEmpty()) return false
         val progressKey = chapter?.progressKey ?: sequentialProgressKey(bank)
         val useReciteProgress = reciteMode
+        val full = wholeRange && !reciteMode && practiceMode == PRACTICE_MODE_INSTANT &&
+            progressFilter == 0 && questionCount >= source.size
         val startIndex = resolveSequentialPracticeStartIndex(
             progressKey = progressKey,
             sourceSize = source.size,
@@ -1544,7 +1555,7 @@ object QuizRepository {
             reciteMode = useReciteProgress
         )
         val count = questionCount.coerceIn(1, source.size)
-        val selectedSources = source.subList(startIndex, source.sequentialEnd(startIndex, count, startMode) + 1)
+        val selectedSources = if (full) source else source.subList(startIndex, source.sequentialEnd(startIndex, count, startMode) + 1)
         if (selectedSources.isEmpty()) return false
         val started = startPracticeSession(
             questionCount = selectedSources.size,
@@ -1559,6 +1570,18 @@ object QuizRepository {
             reciteMode = reciteMode
         )
         if (started) {
+            if (full) {
+                val key = SequenceTrail.key(progressKey, allowedTypes)
+                activeTrailKey = key
+                if (restart) {
+                    sequenceTrails.remove(key)
+                    practiceSequentialProgress.remove(progressKey)
+                    persist()
+                } else {
+                    restoreSequenceTrail(key, startMode, startIndex)
+                }
+                return true
+            }
             val nextIndex = startIndex + selectedSources.size
             practiceSequentialBankId = progressKey.takeIf { progressFilter == 0 && filterAnswer == null }
             practiceSequentialStartIndex = startIndex
@@ -1676,6 +1699,9 @@ object QuizRepository {
         } else {
             filteredItems.take(count)
         }
+        if (activeTrailKey != null) finishPracticeSessionIfNeeded()
+        activeTrailKey = null
+        carriedAnswers = emptySet()
         practiceQuestions = selectedItems.map { it.question }
         practiceQuestionSessionKeys = buildPracticeSessionKeys(selectedItems)
         practiceSourceLabel = sourceLabel.ifBlank { currentPracticeScopeLabel() }
@@ -1902,6 +1928,7 @@ object QuizRepository {
 
         practiceSessionResults.remove(currentSessionKey)
         practiceAnswerResults.remove(currentSessionKey)
+        carriedAnswers = carriedAnswers - currentSessionKey
         practiceDraftAnswers.remove(currentSessionKey)
         if (practiceLastResult?.question?.id == current.id) practiceLastResult = null
         selectedAnswer = emptyList()
@@ -1979,6 +2006,24 @@ object QuizRepository {
         resetPracticeState()
     }
 
+    internal fun restartWholeSequence() {
+        val key = activeTrailKey ?: return
+        finishPracticeSessionIfNeeded(saveNow = false)
+        sequenceTrails.remove(key)
+        practiceSequentialProgress.remove(key.substringBeforeLast('|'))
+        carriedAnswers = emptySet()
+        continuedRecordId = null
+        practiceAnswerResults.clear()
+        practiceSessionResults.clear()
+        practiceDraftAnswers.clear()
+        practiceTime.reset()
+        practiceStartedAt = System.currentTimeMillis()
+        practiceOptionShuffleSeed = System.currentTimeMillis()
+        sessionShuffle = practiceOptionShuffleEnabled
+        goToPracticeQuestion(0)
+        persist()
+    }
+
     // The search page may no longer exist after resuming a saved round from the practice tab.
     fun repeatSearchRound(): Boolean {
         if (!isSearchRound) return false
@@ -2009,7 +2054,72 @@ object QuizRepository {
         resetPracticeState()
     }
 
-    // Only the most recently saved round is resumable. Submitted answers live in its study record.
+    // Fixed ranges and non-sequential sessions still use the single saved round.
+    private val sequenceTrails = mutableStateMapOf<String, SequenceTrail>()
+    private var activeTrailKey: String? = null
+    private var carriedAnswers: Set<String> = emptySet()
+    val isWholeSequence get() = activeTrailKey != null
+
+    internal fun sequenceCursor(scope: String, types: Set<QuestionType>, items: List<PracticeQuestionSource>): Int? {
+        val trail = sequenceTrails[SequenceTrail.key(scope, types)] ?: return null
+        return items.indexOfFirst { "${it.bankId}#${it.question.id}" == trail.cursor }.coerceAtLeast(0)
+    }
+
+    private fun restoreSequenceTrail(key: String, mode: String, start: Int) {
+        val trail = sequenceTrails[key]
+        if (trail == null) {
+            goToPracticeQuestion(start)
+            return
+        }
+        sessionShuffle = trail.shuffle
+        practiceOptionShuffleSeed = trail.seed
+        val savedIds = trail.records.toHashSet()
+        val results = mutableMapOf<String, StudyQuestionResult>()
+        for (record in studyRecords) {
+            if (record.id !in savedIds) continue
+            for (result in record.questionResults) {
+                val bankId = result.sourceBankId ?: record.bankId ?: continue
+                results.putIfAbsent(practiceHistoryKey(bankId, result.question.id), result)
+            }
+        }
+        practiceQuestionSessionKeys.forEachIndexed { index, id ->
+            val result = results[id] ?: return@forEachIndexed
+            val question = practiceQuestions[index]
+            if (question.sameAttemptAs(result.question)) {
+                practiceAnswerResults[id] = result.copy(question = question)
+                practiceSessionResults[id] = result.correct
+            }
+        }
+        carriedAnswers = practiceAnswerResults.keys.toSet()
+        val cursor = practiceQuestionSessionKeys.indexOf(trail.cursor)
+        val target = if (mode != SEQUENTIAL_START_LAST) start else if (cursor >= 0) cursor
+            else practiceQuestionSessionKeys.indexOfFirst { it !in carriedAnswers }.coerceAtLeast(0)
+        val draftIndex = practiceQuestionSessionKeys.indexOf(trail.draftKey)
+        if (draftIndex >= 0 && trail.draftKey !in carriedAnswers &&
+            roundSignature(listOf(practiceQuestions[draftIndex])) == trail.draftSignature) {
+            practiceDraftAnswers[trail.draftKey] = trail.draft
+            practiceTime.restore(trail.draftKey, trail.elapsed)
+        }
+        goToPracticeQuestion(target)
+    }
+
+    private fun saveSequenceTrail(key: String, recordId: String?, saveDraft: Boolean) {
+        val current = currentPracticeSessionKey() ?: return
+        val previous = sequenceTrails[key]
+        val cursor = if (current !in practiceAnswerResults) current else
+            practiceQuestionSessionKeys.firstOrNull { it !in practiceAnswerResults } ?: current
+        val draft = saveDraft && current !in practiceAnswerResults
+        val previousIds = previous?.records.orEmpty()
+        val recordIds = if (recordId == null || previousIds.lastOrNull() == recordId) previousIds else previousIds + recordId
+        sequenceTrails[key] = SequenceTrail(
+            recordIds, cursor, practiceOptionShuffleSeed, sessionShuffle, practiceQuestionBankIds.values.distinct(),
+            if (draft) current else "",
+            if (draft) roundSignature(listOf(practiceQuestions[practiceIndex])) else "",
+            if (draft) selectedAnswer.toList() else emptyList(),
+            if (draft) practiceTime.read(current) ?: 0L else 0L
+        )
+    }
+
     private var savedRound by mutableStateOf<JSONObject?>(null)
     private var continuedRecordId by mutableStateOf<String?>(null)
     var sessionShuffle by mutableStateOf(false)
@@ -2133,8 +2243,8 @@ object QuizRepository {
 
     fun saveAndExitPractice() {
         saveSequentialProgressForPracticeExit()
-        finishPracticeSessionIfNeeded(advanceSequentialProgress = false, saveNow = false)
-        if (canSaveRound()) savedRound = captureRound()
+        finishPracticeSessionIfNeeded(advanceSequentialProgress = false, saveNow = false, saveDraft = true)
+        if (!isWholeSequence && canSaveRound()) savedRound = captureRound()
         resetPracticeState()
         persist()
     }
@@ -2159,6 +2269,7 @@ object QuizRepository {
         val bank = banks.firstOrNull { it.id == entry.bankId } ?: return
         val index = bank.questions.indexOfFirst { it.id == entry.question.id }
         if (index >= 0) {
+            if (isWholeSequence) endPracticeSession()
             activeBankId = bank.id
             practiceQuestions = listOf(bank.questions[index])
             practiceSourceLabel = "错题本"
@@ -2875,6 +2986,7 @@ object QuizRepository {
     ): QuestionCheckResult? {
         if (practiceMode == PRACTICE_MODE_BATCH && !practiceBatchSubmitted) return null
         val question = currentPracticeQuestion() ?: return null
+        if (isWholeSequence && currentPracticeSessionKey() in practiceAnswerResults) return null
         val result = evaluateQuestion(
             question = question,
             userAnswer = selectedAnswer,
@@ -2911,6 +3023,8 @@ object QuizRepository {
                 )
             }
         }
+        // Checkpoint the current visit in the same preferences write as wrong-book changes.
+        if (isWholeSequence) finishPracticeSessionIfNeeded(saveNow = false)
         persist()
         return result
     }
@@ -3530,7 +3644,7 @@ object QuizRepository {
         val previous = currentBackupContent()
         val restorePracticeMetadata = capturePracticeRestoreMetadata()
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val previousPreferences = contentPreferenceKeys.associateWith { key -> prefs.getString(key, null) }
+        val previousPreferences = restorePreferenceKeys.associateWith { key -> prefs.getString(key, null) }
         val safetyDir = File(context.noBackupFilesDir, "cloud_restore_safety")
         val pending = File(safetyDir, "pending.json")
         val assetDir = File(context.filesDir, "question_assets/cloud_restore_${UUID.randomUUID()}")
@@ -3586,11 +3700,14 @@ object QuizRepository {
             // All observable content/session changes abort together if publishing fails.
             Snapshot.withMutableSnapshot {
                 publishBackupContent(replacement)
+                sequenceTrails.clear()
+                practiceSequentialProgress.clear()
+                practiceReciteSequentialProgress.clear()
+                savedRound = null
                 resetPracticeState()
                 resetExam()
                 check(pending.delete()) { "无法完成恢复事务日志" }
             }
-            discardSavedRound()
             return "已覆盖恢复 ${replacement.banks.size} 个题库、${replacement.wrong.size} 条错题、" +
                 "${replacement.favorites.size} 条收藏、${replacement.records.size} 条记录；本机设置与密钥保持不变。"
         } catch (failure: Exception) {
@@ -3618,6 +3735,10 @@ object QuizRepository {
         KEY_BANKS, KEY_ACTIVE_BANK_ID, KEY_WRONG_BOOK, KEY_SLASHED_QUESTIONS,
         KEY_FAVORITE_QUESTIONS, KEY_STUDY_RECORDS
     )
+    // Bookmarks stay local. Include them in the local rollback journal, never in a shared backup.
+    private val restorePreferenceKeys = contentPreferenceKeys + listOf(
+        KEY_SEQUENCE_TRAILS, KEY_SAVED_ROUND, KEY_PRACTICE_SEQUENTIAL_PROGRESS, KEY_PRACTICE_RECITE_SEQUENTIAL_PROGRESS
+    )
 
     private data class BackupContent(
         val banks: List<QuizBank>,
@@ -3641,6 +3762,8 @@ object QuizRepository {
 
     // These session metadata fields are not Compose state, so snapshot abort cannot restore them.
     private fun capturePracticeRestoreMetadata(): () -> Unit {
+        val trail = activeTrailKey
+        val carried = carriedAnswers
         val search = isSearchRound
         val scopeType = practiceSessionScopeType
         val scopeName = practiceSessionScopeName
@@ -3649,6 +3772,8 @@ object QuizRepository {
         val recite = practiceSequentialUsesReciteProgress
         val nextIndex = practiceSequentialNextIndexAfterComplete
         return {
+            activeTrailKey = trail
+            carriedAnswers = carried
             practiceSessionScopeType = scopeType
             isSearchRound = search
             practiceSessionScopeName = scopeName
@@ -3664,13 +3789,14 @@ object QuizRepository {
         KEY_WRONG_BOOK to wrongBookToJson(content.wrong),
         KEY_SLASHED_QUESTIONS to slashedQuestionsToJson(content.slashed),
         KEY_FAVORITE_QUESTIONS to favoriteQuestionsToJson(content.favorites),
-        KEY_STUDY_RECORDS to studyRecordsToJson(content.records)
+        KEY_STUDY_RECORDS to studyRecordsToJson(content.records),
+        KEY_SEQUENCE_TRAILS to null, KEY_SAVED_ROUND to null,
+        KEY_PRACTICE_SEQUENTIAL_PROGRESS to null, KEY_PRACTICE_RECITE_SEQUENTIAL_PROGRESS to null
     )
 
     private fun writeContentPreferences(context: Context, values: Map<String, String?>): Boolean {
         val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-        contentPreferenceKeys.forEach { key ->
-            val value = values[key]
+        values.forEach { (key, value) ->
             if (value == null) editor.remove(key) else editor.putString(key, value)
         }
         return editor.commit()
@@ -3696,15 +3822,17 @@ object QuizRepository {
         if (!pending.exists()) return
         val root = strictBackupJson(pending.readBytes(), BACKUP_TOTAL_LIMIT) as? JSONObject
             ?: error("Invalid cloud restore rollback journal")
-        check(root.length() == contentPreferenceKeys.size + 1 && contentPreferenceKeys.all(root::has)) {
+        val journalKeys = if (root.has(KEY_SEQUENCE_TRAILS)) restorePreferenceKeys else contentPreferenceKeys
+        check(root.length() == journalKeys.size + 1 && journalKeys.all(root::has)) {
             "Incomplete cloud restore rollback journal"
         }
         val assetName = root.getString("restoreAssetDirectory")
         check(assetName.matches(Regex("cloud_restore_[0-9a-fA-F-]{36}"))) { "Invalid rollback asset directory" }
-        val values = contentPreferenceKeys.associateWith { key ->
+        val values = journalKeys.associateWith { key ->
             check(root.isNull(key) || root.get(key) is String) { "Invalid rollback preference" }
             if (root.isNull(key)) null else root.getString(key)
         }
+        // Earlier versions only replaced the content keys. Leave their existing bookmarks intact.
         check(writeContentPreferences(context, values)) { "Cloud restore rollback could not be persisted" }
         val assets = File(context.filesDir, "question_assets/$assetName")
         check(!assets.exists() || assets.deleteRecursively()) { "Cloud restore assets could not be rolled back" }
@@ -5253,6 +5381,7 @@ object QuizRepository {
         practiceSequentialProgress.clear()
         practiceReciteSequentialProgress.clear()
         savedRound = null
+        sequenceTrails.clear()
         studyRecords.clear()
         resetRememberedWrongBookState()
         activeBankId = null
@@ -5272,6 +5401,7 @@ object QuizRepository {
         practiceSequentialProgress.clear()
         practiceReciteSequentialProgress.clear()
         savedRound = null
+        sequenceTrails.clear()
         studyRecords.clear()
         resetRememberedWrongBookState()
         activeBankId = null
@@ -5319,12 +5449,20 @@ object QuizRepository {
         return true
     }
 
-    private fun finishPracticeSessionIfNeeded(advanceSequentialProgress: Boolean = false, saveNow: Boolean = true) {
-        if (practiceQuestions.isEmpty() || practiceAnswerResults.isEmpty()) return
+    private fun finishPracticeSessionIfNeeded(advanceSequentialProgress: Boolean = false, saveNow: Boolean = true, saveDraft: Boolean = false) {
+        if (practiceQuestions.isEmpty()) return
+        val orderedResults = practiceQuestionSessionKeys.mapNotNull { key ->
+            if (key in carriedAnswers) null else practiceAnswerResults[key]
+        }
+        if (orderedResults.isEmpty()) {
+            activeTrailKey?.let {
+                saveSequenceTrail(it, null, saveDraft)
+                if (saveNow) persist()
+            }
+            return
+        }
         val now = System.currentTimeMillis()
         val startedAt = practiceStartedAt ?: now
-        val orderedResults = practiceQuestions.indices.mapNotNull { index -> practiceSessionKeyAt(index)?.let { practiceAnswerResults[it] } }
-        if (orderedResults.isEmpty()) return
         val correctCount = orderedResults.count { it.autoScored && it.correct }
         val involvedBankIds = practiceQuestionSessionKeys.mapNotNull { practiceQuestionBankIds[it] }.distinct()
         val isGroupSession = practiceSessionScopeType in listOf(PRACTICE_SCOPE_GROUP, MULTI)
@@ -5336,7 +5474,7 @@ object QuizRepository {
             else -> "练习"
         }
         val prior = findStudyRecord(continuedRecordId)
-        val recordId = prior?.id ?: "practice_${now}"
+        val recordId = prior?.id ?: "practice_${UUID.randomUUID()}"
         continuedRecordId = recordId
         if (prior != null) studyRecords.remove(prior)
         studyRecords.add(
@@ -5365,6 +5503,7 @@ object QuizRepository {
             )
         )
         rememberAttempts(listOf(studyRecords.first()))
+        activeTrailKey?.let { saveSequenceTrail(it, recordId, saveDraft) }
         if (advanceSequentialProgress) {
             advanceSequentialProgressAfterComplete()
         }
@@ -5379,6 +5518,8 @@ object QuizRepository {
     }
 
     private fun resetPracticeState() {
+        activeTrailKey = null
+        carriedAnswers = emptySet()
         practiceQuestions = emptyList()
         practiceSourceLabel = "当前题库"
         practiceIndex = 0
@@ -5414,7 +5555,7 @@ object QuizRepository {
             question == null -> emptyList()
             practiceMode == PRACTICE_MODE_BATCH && !practiceBatchSubmitted -> currentPracticeSessionKey()?.let { practiceDraftAnswers[it].orEmpty() }.orEmpty()
             question.isMatching -> currentPracticeSessionKey()?.let { practiceAnswerResults[it]?.userAnswer ?: practiceDraftAnswers[it] }.orEmpty()
-            question != null -> currentPracticeSessionKey()?.let { practiceAnswerResults[it]?.userAnswer.orEmpty() }.orEmpty()
+            question != null -> currentPracticeSessionKey()?.let { practiceAnswerResults[it]?.userAnswer ?: practiceDraftAnswers[it] }.orEmpty()
             else -> emptyList()
         }
         practiceLastResult = if (question != null && practiceMode == PRACTICE_MODE_BATCH && practiceBatchSubmitted) {
@@ -5473,7 +5614,8 @@ object QuizRepository {
             name = bank.name.ifBlank { "未命名题库" },
             groupName = normalizeBankGroupName(bank.groupName),
             questions = bank.questions.map { question ->
-                sanitizeQuestion(if (question.chapterId in chapterIds) question else question.copy(chapterId = ""))
+                val invalidChapter = question.chapterId.isNotEmpty() && question.chapterId !in chapterIds
+                sanitizeQuestion(if (invalidChapter) question.copy(chapterId = "") else question)
             }
         )
     }
@@ -5670,6 +5812,7 @@ object QuizRepository {
     }
 
     private fun sanitizeSlashedEntries(entries: List<SlashedQuestionEntry>, banks: List<QuizBank>): List<SlashedQuestionEntry> {
+        if (entries.isEmpty()) return emptyList()
         val validKeysByBank = banks.associate { bank -> bank.id to bank.questions.map(::questionKey).toSet() }
         return entries
             .filter { entry -> entry.questionKey.isNotBlank() && validKeysByBank[entry.bankId]?.contains(entry.questionKey) == true }
@@ -5692,6 +5835,7 @@ object QuizRepository {
     }
 
     private fun sanitizeSequentialProgress(progress: Map<String, Int>, banks: List<QuizBank>): Map<String, Int> {
+        if (progress.isEmpty()) return emptyMap()
         val bankById = banks.associateBy { it.id }
         val groups = banks.groupBy { normalizeBankGroupName(it.groupName) }
         val chapterSizes = if (progress.keys.any { it.startsWith("CHAPTER:") }) buildMap {
@@ -5768,15 +5912,18 @@ object QuizRepository {
         return if (cleanQuestion == blankSanitized.question) blankSanitized else blankSanitized.copy(question = cleanQuestion)
     }
 
+    private val objectiveKeysRegex = Regex("""^[A-H]{1,8}$""")
+    private val embeddedAnswerRegex = Regex(
+        """[（(]\s*([A-Ha-h]{1,8}|正确|错误|对|错|是|否|√|×|True|False)\s*[）)]""",
+        RegexOption.IGNORE_CASE
+    )
+
     private fun stripEmbeddedAnswerBracket(stem: String, answer: List<String>): String {
-        if (stem.isBlank() || answer.isEmpty()) return stem
+        if (answer.isEmpty() || ('(' !in stem && '（' !in stem)) return stem
         val expected = answer.flatMap(::answerToObjectiveKeys).filter { it.isNotBlank() }.sorted()
         if (expected.isEmpty()) return stem
 
-        val match = Regex(
-            """[（(]\s*([A-Ha-h]{1,8}|正确|错误|对|错|是|否|√|×|True|False)\s*[）)]""",
-            RegexOption.IGNORE_CASE
-        ).findAll(stem).toList().asReversed().firstOrNull { hit ->
+        val match = embeddedAnswerRegex.findAll(stem).lastOrNull { hit ->
             embeddedAnswerToKeys(hit.groupValues[1]) == expected
         } ?: return stem
 
@@ -5795,7 +5942,7 @@ object QuizRepository {
     private fun answerToObjectiveKeys(raw: String): List<String> {
         val value = raw.trim().uppercase()
         return when {
-            value.matches(Regex("""^[A-H]{1,8}$""")) -> value.map { it.toString() }.distinct().sorted()
+            objectiveKeysRegex.matches(value) -> value.map { it.toString() }.distinct().sorted()
             value in listOf("正确", "对", "是", "√", "TRUE", "T") -> listOf("A")
             value in listOf("错误", "错", "否", "×", "X", "FALSE", "F") -> listOf("B")
             else -> emptyList()
@@ -6386,6 +6533,9 @@ object QuizRepository {
         if (!savedId.isNullOrBlank() && findStudyRecord(savedId) == null) savedRound = null
         prefs.edit()
             .putString(KEY_SAVED_ROUND, savedRound?.toString())
+            .putString(KEY_SEQUENCE_TRAILS, JSONObject().also { obj ->
+                sequenceTrails.forEach { (key, trail) -> obj.put(key, trail.encode()) }
+            }.toString())
             .putString(KEY_BANKS, banksToJson(banks))
             .putString(KEY_ACTIVE_BANK_ID, activeBankId)
             .putString(KEY_PRACTICE_SCOPE_TYPE, practiceScopeType)

@@ -219,6 +219,122 @@ class StudyProgressTest {
         assertEquals("已掌握", quiz.wrongBook.single().status)
     }
 
+    @Test fun wholeSequenceRetainsTheFirstFiveAcrossBanksRestartAndReview() {
+        seed()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val types = setOf(QuestionType.SINGLE)
+        for (i in 0..1) {
+            val bank = quiz.banks[i]
+            quiz.banks[i] = bank.copy(questions = (1..546).map { n ->
+                bank.questions.single().copy(id = "q$n", question = "${bank.id} 题目 $n")
+            })
+        }
+        fun enter(id: String, mode: String = quiz.SEQUENTIAL_START_LAST, number: Int = 1) {
+            val bank = quiz.banks.first { it.id == id }
+            assertTrue(quiz.startSequentialPracticeSession(546, types, mode, number, bank = bank, wholeRange = true))
+        }
+        enter("a")
+        repeat(5) { i ->
+            quiz.toggleAnswer(if (i == 1) "B" else "A", false)
+            quiz.submitPracticeQuestion()
+            quiz.nextQuestion()
+        }
+        quiz.toggleAnswer("B", false)
+        quiz.saveAndExitPractice()
+        enter("b")
+        assertEquals(0, quiz.practiceAnsweredCount())
+        quiz.toggleAnswer("A", false)
+        quiz.submitPracticeQuestion()
+        quiz.endPracticeSession()
+        quiz.resetForTesting()
+        quiz.init(context)
+        enter("a")
+        assertEquals(546, quiz.practiceQuestions.size)
+        assertEquals(1, quiz.practiceDisplayNumber(0))
+        assertEquals(5, quiz.practiceIndex)
+        assertEquals(5, quiz.practiceAnsweredCount())
+        assertEquals(listOf("B"), quiz.selectedAnswer)
+        quiz.goToPracticeQuestion(1)
+        assertEquals(listOf("B"), quiz.selectedAnswer)
+        assertNull(quiz.submitPracticeQuestion())
+        assertEquals(1, quiz.wrongBook.single().wrongCount)
+        quiz.endPracticeSession()
+        enter("a", quiz.SEQUENTIAL_START_FIRST)
+        assertEquals(0, quiz.practiceIndex)
+        assertEquals(5, quiz.practiceAnsweredCount())
+        quiz.endPracticeSession()
+        enter("a", quiz.SEQUENTIAL_START_CUSTOM, 13)
+        assertEquals(12, quiz.practiceIndex)
+        assertEquals(546, quiz.practiceQuestions.size)
+        quiz.toggleAnswer("A", false)
+        quiz.submitPracticeQuestion()
+        quiz.endPracticeSession()
+        enter("a")
+        assertEquals(6, quiz.practiceAnsweredCount())
+        assertEquals(5, quiz.practiceIndex)
+        quiz.restartWholeSequence()
+        assertEquals(0, quiz.practiceAnsweredCount())
+        assertEquals(0, quiz.practiceIndex)
+        quiz.endPracticeSession()
+        enter("b")
+        assertEquals(1, quiz.practiceAnsweredCount())
+        assertEquals(7, quiz.studyRecords.sumOf { it.total })
+    }
+
+    @Test fun savedAnswersFollowIdsAndOnlyChangedContentIsInvalidated() {
+        seed()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val types = setOf(QuestionType.SINGLE)
+        val original = quiz.banks.first()
+        val rows = (1..4).map { original.questions.single().copy(id = "q$it", question = "第 $it 题") }
+        quiz.banks[0] = original.copy(questions = rows)
+        fun enter() = assertTrue(quiz.startSequentialPracticeSession(4, types, bank = quiz.banks.first(), wholeRange = true))
+        enter()
+        repeat(2) {
+            quiz.toggleAnswer("A", false)
+            quiz.submitPracticeQuestion()
+            quiz.nextQuestion()
+        }
+        quiz.resetForTesting()
+        quiz.init(context)
+        val bank = quiz.banks.first()
+        quiz.banks[0] = bank.copy(questions = listOf(rows[2], rows[1].copy(answer = listOf("B")),
+            rows[0].copy(analysis = "新解析"), rows[3]))
+        enter()
+        assertEquals("q3", quiz.currentPracticeQuestion()?.id)
+        assertEquals(1, quiz.practiceAnsweredCount())
+        assertNull(quiz.practiceResultCorrectAt(1))
+        assertEquals(true, quiz.practiceResultCorrectAt(2))
+        quiz.endPracticeSession()
+        assertEquals(2, quiz.studyRecords.single().total)
+        quiz.deleteStudyRecord(quiz.studyRecords.single().id)
+        enter()
+        assertEquals(0, quiz.practiceAnsweredCount())
+        quiz.toggleAnswer("B", false)
+        quiz.saveAndExitPractice()
+        quiz.deleteBank(context, original.id)
+        quiz.banks.add(0, original.copy(questions = rows))
+        enter()
+        assertEquals(0, quiz.practiceIndex)
+        assertTrue(quiz.selectedAnswer.isEmpty())
+        quiz.clearAllLocalData(context)
+        assertNull(quiz.sequenceCursor("BANK:a", types, emptyList()))
+    }
+
+    @Test fun oldBookmarkGivesAPositionButDoesNotInventAnswers() {
+        seed()
+        val types = setOf(QuestionType.SINGLE)
+        quiz.practiceSequentialProgress[quiz.currentPracticeScopeKey()] = 1
+        assertTrue(quiz.startSequentialPracticeSession(2, types, wholeRange = true))
+        assertEquals(2, quiz.practiceQuestions.size)
+        assertEquals(1, quiz.practiceIndex)
+        assertEquals(0, quiz.practiceAnsweredCount())
+        quiz.endPracticeSession()
+        assertTrue(quiz.startSequentialPracticeSession(1, types))
+        assertEquals(1, quiz.practiceQuestions.size)
+        assertEquals(2, quiz.practiceDisplayNumber(0))
+    }
+
     @Test fun savingAndResumingRetainsAnswersAndOneRecordAcrossRestart() {
         seed()
         val context = org.robolectric.RuntimeEnvironment.getApplication()

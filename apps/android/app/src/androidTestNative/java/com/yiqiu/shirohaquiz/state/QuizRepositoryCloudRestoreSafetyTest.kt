@@ -99,10 +99,15 @@ class QuizRepositoryCloudRestoreSafetyTest(private val context: Context) {
 
     fun testReplacementPreservesSettingsAndIndependentContentAcrossRestart() {
         seedLocal()
+        val types = setOf(QuestionType.SHORT)
+        assertTrue(QuizRepository.startSequentialPracticeSession(1, types, wholeRange = true))
+        QuizRepository.saveAndExitPractice()
+        assertEquals(0, QuizRepository.sequenceCursor("BANK:${QuizRepository.banks.single().id}", types, emptyList()))
         QuizRepository.setDarkThemeEnabled(isolated, true)
         QuizRepository.setAiInterfaceConfig(isolated, "DeepSeek", "https://example.com", "local-secret", "local-model")
         isolated.preferences.edit().putString("other_platform_secret", "unchanged").commit()
         assertTrue(QuizRepository.replaceContentFromBackupBytes(independentBackup()).startsWith("已覆盖恢复"))
+        assertFalse(isolated.preferences.contains("sequence_trails"))
         assertTrue(QuizRepository.banks.isEmpty())
         assertEquals(1, QuizRepository.wrongBook.size)
         assertEquals(1, QuizRepository.favoriteQuestions.size)
@@ -136,6 +141,9 @@ class QuizRepositoryCloudRestoreSafetyTest(private val context: Context) {
 
     fun testFailedRollbackIsRecoveredBeforeLoadingOnRestart() {
         val old = seedLocal()
+        val types = setOf(QuestionType.SHORT)
+        assertTrue(QuizRepository.startSequentialPracticeSession(1, types, wholeRange = true))
+        QuizRepository.saveAndExitPractice()
         val oldPreferences = isolated.preferences.all.toMap()
         isolated.failedCommits = 2
         assertTrue(QuizRepository.replaceContentFromBackupBytes(independentBackup()).startsWith("恢复失败"))
@@ -144,7 +152,25 @@ class QuizRepositoryCloudRestoreSafetyTest(private val context: Context) {
         QuizRepository.resetForTesting()
         QuizRepository.init(isolated)
         assertEquals(oldPreferences, isolated.preferences.all)
+        assertEquals(0, QuizRepository.sequenceCursor("BANK:${old.id}", types, emptyList()))
         assertEquals(old.id, QuizRepository.banks.single().id)
+    }
+
+    fun testLegacyJournalRestoresOriginalSixKeysWithoutDiscardingBookmarks() {
+        val old = seedLocal()
+        val directory = File(isolated.noBackupFilesDir, "cloud_restore_safety").apply { mkdirs() }
+        val pending = File(directory, "pending.json")
+        val journal = JSONObject().put("restoreAssetDirectory", "cloud_restore_${UUID.randomUUID()}")
+        for (key in listOf("banks", "active_bank_id", "wrong_book", "slashed_questions", "favorite_questions", "study_records")) {
+            journal.put(key, isolated.preferences.getString(key, null) ?: JSONObject.NULL)
+        }
+        pending.writeText(journal.toString())
+        isolated.preferences.edit().putString("banks", "[]").putString("practice_sequential_progress", "{}").commit()
+        QuizRepository.resetForTesting()
+        QuizRepository.init(isolated)
+        assertFalse(pending.exists())
+        assertEquals(old.id, QuizRepository.banks.single().id)
+        assertEquals("{}", isolated.preferences.getString("practice_sequential_progress", null))
     }
 
     fun testSafetyBackupFailureNeverStartsReplacement() {

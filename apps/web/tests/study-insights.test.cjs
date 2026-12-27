@@ -154,11 +154,15 @@ for(const broken of [[{}],[{questions:[{answer:['A']}]}],[{questions:[{question:
 }
 assert.throws(()=>overwrite({banks:[target],records:[{details:[null]}]}),/停止恢复/);
 assert.equal(api.state.banks[0],restored);
+api.state.sequenceTrails={test:{cursor:'a#q',drafts:{},records:[],bankIds:['a']}};
+assert.equal(api.buildBackupPayloadV23(api.state.banks,'all_data',true).sequenceTrails,undefined);
 context.localStorage.setItem=()=>{throw new Error('quota')};
 assert.throws(()=>overwrite({banks:[{name:'空题库',questions:[]}]}),/回滚/);
 assert.equal(api.state.banks[0].id,restored.id);
 context.localStorage.setItem=()=>{};
+assert.equal(api.state.sequenceTrails.test.cursor,'a#q');
 overwrite({banks:[{name:'空题库',questions:[]}]});
+assert.equal(api.state.sequenceTrails,undefined);
 assert.equal(api.state.banks[0].questions.length,0);
 
 const matching=[1,2].map(n=>({...question,id:'m'+n,type:'MATCHING',matchingGroupId:'g',commonAnalysis:'公共解析'}));

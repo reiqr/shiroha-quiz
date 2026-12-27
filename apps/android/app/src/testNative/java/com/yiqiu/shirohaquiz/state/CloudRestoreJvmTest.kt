@@ -14,7 +14,7 @@ import org.robolectric.annotation.Config
 class CloudRestoreJvmTest {
     @get:Rule val keystore = TestKeystoreRule()
     @Test fun isolatedCloudRestoreSafetyCases() {
-        assertEquals(14, QuizRepositoryCloudRestoreSafetyTest(RuntimeEnvironment.getApplication()).runAll())
+        assertEquals(15, QuizRepositoryCloudRestoreSafetyTest(RuntimeEnvironment.getApplication()).runAll())
     }
 
     @Test fun completeJsonLargerThanImageEntryLimitIsAccepted() {

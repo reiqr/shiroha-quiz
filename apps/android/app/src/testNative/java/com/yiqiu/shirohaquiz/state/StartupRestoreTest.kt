@@ -41,6 +41,35 @@ class StartupRestoreTest {
         assertEquals("kept", QuizRepository.banks.single().id)
     }
 
+    @Test fun restoreKeepsTextAndOptionImagesAndPreservesTheOriginalAttempt() {
+        val first = "data:image/png;base64,QUJD"
+        val second = "data:image/jpeg;base64,RA=="
+        val banks = """[{"id":"b","name":"练习","questions":[
+            {"id":"q","question":"选择（B）或（A）？","answer":["A"],"options":[
+                {"key":"A","text":"普通文字"},
+                {"key":"B","text":"![原图]($first)","images":[]},
+                {"key":"C","text":"示意图","images":[{"src":"$first"},"$second"],"dataUrl":"$first"},
+                {"key":"D","text":"其他","images":["broken"]}
+            ]}
+        ]}]"""
+        val records = """[{"id":"r","bankId":"b","questionResults":[{"question":{
+            "id":"q","question":"旧题(A)","answer":["A"],
+            "options":{"A":{"text":"原选项","dataUri":"$second"},"B":"文字"}
+        },"userAnswer":["A"]}]}]"""
+        prefs.edit().putString("banks", banks).putString("study_records", records).commit()
+        QuizRepository.init(app)
+
+        val current = QuizRepository.banks.single().questions.single()
+        assertEquals("选择（B）或？", current.question)
+        assertEquals(listOf(
+            "普通文字", "![原图]($first)", "示意图 ![选项图]($first) ![选项图]($second)",
+            "其他 [选项图片无效，请重新添加]"
+        ), current.options.map { it.text })
+        val snapshot = QuizRepository.studyRecords.single().questionResults.single().question
+        assertEquals("旧题", snapshot.question)
+        assertEquals("原选项 ![选项图]($second)", snapshot.options.single { it.key == "A" }.text)
+    }
+
     @Test fun upgradeRespectsOptOutThenReadsAppearanceBeforeOpeningBanks() {
         prefs.edit().putBoolean("startup_splash_enabled", false)
             .putBoolean("dark_theme_enabled", true).commit()
