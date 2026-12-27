@@ -43,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -183,9 +184,8 @@ fun ExamScreen(
 
     val isActiveExamRunning = QuizRepository.examQuestions.isNotEmpty() && !QuizRepository.examFinished && examQuestion != null
     var examStatusExpanded by rememberSaveable(QuizRepository.examQuestions.size) { mutableStateOf(true) }
-    val examScrollState = rememberScrollState()
-    LaunchedEffect(QuizRepository.examIndex, examQuestion?.id) {
-        if (isActiveExamRunning) examScrollState.scrollTo(0)
+    val examScrollState = key(QuizRepository.examIndex, examQuestion?.id) {
+        rememberScrollState()
     }
 
     Column(

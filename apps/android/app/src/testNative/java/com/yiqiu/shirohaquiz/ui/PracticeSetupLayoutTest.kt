@@ -2,6 +2,7 @@ package com.yiqiu.shirohaquiz.ui
 
 import android.os.Looper
 import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
@@ -12,6 +13,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import com.yiqiu.shirohaquiz.state.WrongQuestionEntry
 import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.node.RootForTest
@@ -26,9 +29,11 @@ import com.yiqiu.shirohaquiz.importer.model.Question
 import com.yiqiu.shirohaquiz.importer.model.QuestionType
 import com.yiqiu.shirohaquiz.state.BankChapter
 import com.yiqiu.shirohaquiz.state.ChapterPracticeScope
+import com.yiqiu.shirohaquiz.state.PracticeQuestionSource
 import com.yiqiu.shirohaquiz.state.QuizBank
 import com.yiqiu.shirohaquiz.state.QuizRepository
 import com.yiqiu.shirohaquiz.ui.app.ShirohaAppShell
+import com.yiqiu.shirohaquiz.ui.screens.ExamScreen
 import com.yiqiu.shirohaquiz.ui.screens.PracticeScreen
 import com.yiqiu.shirohaquiz.ui.screens.QuestionSearchScreen
 import com.yiqiu.shirohaquiz.state.SearchPracticeScope
@@ -200,6 +205,18 @@ class PracticeSetupLayoutTest {
             QuizRepository.PRACTICE_MODE_INSTANT, height = 732, answerStem = stem, expectAnswerScroll = true)
     }
 
+    private enum class ScrollScreen { PRACTICE, EXAM }
+
+    @Test fun practiceRestoresSameQuestionAndResetsAfterSwipe() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
+            QuizRepository.PRACTICE_MODE_INSTANT, scrollScreen = ScrollScreen.PRACTICE)
+    }
+
+    @Test fun examRestoresSameQuestionAndResetsAfterSwipe() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
+            QuizRepository.PRACTICE_MODE_INSTANT, scrollScreen = ScrollScreen.EXAM)
+    }
+
     @OptIn(ExperimentalComposeUiApi::class)
     private fun assertChapterSetupFits(
         chapter: Boolean,
@@ -219,7 +236,8 @@ class PracticeSetupLayoutTest {
         fontScale: Float = 1f,
         matching: Boolean = false,
         customRangeEntry: String? = null,
-        wholeSequence: Boolean = false
+        wholeSequence: Boolean = false,
+        scrollScreen: ScrollScreen? = null
     ): Pair<Int, Float> {
         QuizRepository.resetForTesting()
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
@@ -273,6 +291,22 @@ class PracticeSetupLayoutTest {
                 assertTrue(QuizRepository.startPracticeSession(1, setOf(QuestionType.SINGLE),
                     sourceQuestions = items, practiceMode = practiceMode, batchGroupSize = 1))
             }
+            val showQuestion = mutableStateOf(true)
+            if (scrollScreen != null) {
+                QuizRepository.setSwipeNavigationEnabled(context, true)
+                QuizRepository.setPracticeNextRequiresResult(context, false)
+                QuizRepository.setPhoneInkAnnotationsEnabled(context, false)
+                val items = listOf(64, 39).map { lines ->
+                    Question(id = "long-$lines", type = QuestionType.SINGLE, question = "长题干 $lines\n".repeat(lines),
+                        options = listOf(Option("A", "正确"), Option("B", "错误")), answer = listOf("A"))
+                }
+                if (scrollScreen == ScrollScreen.EXAM) {
+                    assertTrue(QuizRepository.repeatExam(items.map { PracticeQuestionSource("bank", "题库", "组", it) }, 30))
+                } else {
+                    assertTrue(QuizRepository.startPracticeSession(items.size, setOf(QuestionType.SINGLE),
+                        sourceQuestions = items, randomize = false, practiceMode = practiceMode))
+                }
+            }
             if (answerStem != null) {
                 val question = Question(type = QuestionType.SINGLE, question = answerStem,
                     analysis = "解析示例" + if (practiceMode == "recite") "\n长解析".repeat(45) else "",
@@ -294,7 +328,12 @@ class PracticeSetupLayoutTest {
             var requested: SearchPracticeScope? = null
             composeView.setContent {
                 ShirohaQuizTheme(darkTheme = !useAppShell) {
-                    if (search) androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
+                    if (scrollScreen != null) {
+                        val holder = rememberSaveableStateHolder()
+                        if (showQuestion.value) holder.SaveableStateProvider("round") {
+                            if (scrollScreen == ScrollScreen.EXAM) ExamScreen({}, {}, {}) else PracticeScreen()
+                        }
+                    } else if (search) androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
                         QuestionSearchScreen({}, {}, selection.value, { selection.value = it }, { requested = it })
                     }
                     else if (verifyPanes) androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
@@ -322,6 +361,48 @@ class PracticeSetupLayoutTest {
             fun nodes(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::nodes)
             fun currentNodes() = nodes(requireNotNull(root(composeView)).semanticsOwner.rootSemanticsNode)
             repeat(5) { frame() }
+            if (scrollScreen != null) {
+                // 两题都要能滚动，避免短题因内容不足自动归零而掩盖回归。
+                fun page() = currentNodes().first {
+                    (it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.maxValue?.invoke() ?: 0f) > 240f
+                }
+                fun offset() = page().config[SemanticsProperties.VerticalScrollAxisRange].value()
+                fun index() = if (scrollScreen == ScrollScreen.EXAM) QuizRepository.examIndex else QuizRepository.practiceIndex
+                assertTrue(page().config[SemanticsActions.ScrollBy].action!!.invoke(0f, 240f))
+                repeat(35) { frame() }
+                val saved = offset()
+                assertTrue(saved > 0f)
+                showQuestion.value = false
+                repeat(6) { frame() }
+                showQuestion.value = true
+                repeat(10) { frame() }
+                assertEquals(saved, offset(), 1f)
+
+                fun swipeLeft(distance: Float) {
+                    val down = SystemClock.uptimeMillis()
+                    for (step in 0..9) {
+                        val action = when (step) {
+                            0 -> MotionEvent.ACTION_DOWN
+                            9 -> MotionEvent.ACTION_UP
+                            else -> MotionEvent.ACTION_MOVE
+                        }
+                        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                            320f - distance * minOf(step, 8) / 8f, 420f, 0)
+                        event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                        (root(composeView) as View).dispatchTouchEvent(event)
+                        event.recycle()
+                        frame()
+                    }
+                    repeat(2) { frame() }
+                }
+                swipeLeft(43f)
+                assertEquals(0, index())
+                assertEquals(saved, offset(), 1f)
+                swipeLeft(230f)
+                assertEquals(1, index())
+                assertEquals(0f, offset(), 1f)
+                return 0 to 0f
+            }
             if (search) {
                 val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
                 val canvas = android.graphics.Canvas(bitmap)

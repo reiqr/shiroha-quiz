@@ -79,6 +79,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -500,8 +501,10 @@ fun PracticeScreen(
         else -> "正确率 $compactProgressText，点击展开练习统计"
     }
 
-    val screenScrollState = rememberScrollState()
-    val reviewScrollState = rememberScrollState()
+    // 同题重建时保留阅读位置，换题或开始新一轮时重新从顶部显示。
+    val (screenScrollState, reviewScrollState) = key(
+        QuizRepository.practiceOptionShuffleSeed, QuizRepository.currentPracticeSessionKey()
+    ) { rememberScrollState() to rememberScrollState() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val nextTimer = remember { PracticeNextTimer(autoNextScope) }
     DisposableEffect(lifecycle, QuizRepository.practiceOptionShuffleSeed, QuizRepository.practiceIndex, isPracticeRunning) {
@@ -741,10 +744,6 @@ fun PracticeScreen(
         }
 
         val currentSessionKey = QuizRepository.currentPracticeSessionKey().orEmpty()
-        LaunchedEffect(currentSessionKey, QuizRepository.practiceOptionShuffleSeed) {
-            screenScrollState.scrollTo(0)
-            if (wide) reviewScrollState.scrollTo(0)
-        }
         val savedResult = QuizRepository.practiceAnswerResults[currentSessionKey]
         val effectiveResult = result ?: savedResult?.let { saved ->
             QuestionCheckResult(
