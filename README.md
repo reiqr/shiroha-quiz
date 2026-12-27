@@ -1,8 +1,8 @@
-<h3 align="center"><img align="right" hspace="8%" width="92" src="https://reiqr.github.io/shiroha-quiz/readme/illus_me_settings.webp" alt="白羽">Shiroha Quiz · 轻量、开源的个人刷题工具</h3>
+<h3 align="center"><img align="right" hspace="16" width="92" src="https://reiqr.github.io/shiroha-quiz/readme/illus_me_settings.webp" alt="白羽">&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&thinsp;Shiroha Quiz · 轻量、开源的个人刷题工具</h3>
 
 <p align="center">
-  把手头的学习资料整理成个人题库，按自己的节奏练习、备考和复盘。<br>
-  支持 Android 原生版和桌面 Web 版，题库与学习记录保存在本地。<br clear="right">
+  &emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;把手头的学习资料整理成个人题库，按自己的节奏练习、备考和复盘。<br>
+  &emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;支持 Android 原生版和桌面 Web 版，题库与学习记录保存在本地。<br clear="right">
 </p>
 
 <p align="center">
