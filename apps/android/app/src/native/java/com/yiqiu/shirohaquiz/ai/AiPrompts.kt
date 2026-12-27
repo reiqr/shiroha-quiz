@@ -101,7 +101,7 @@ object AiPrompts {
 
 结构化输出要求：
 1. type 只允许 single / multiple / judge / blank / short / matching。
-B 型题、配伍选择题每个小题输出一条 matching，保留 number，每条重复同组相同的 options（连续 A～H，2～8 项）、matchingGroupId（每组唯一字符串）和 commonAnalysis（公共解析），answer 为单个选项的数组，analysis 为小题解析。
+B/B1 型题、配伍选择题自动按 matching 输出，每小题一条，保留 number。没有标题但明确为一组选项在前、多个连续小题共用时也按此处理。不要仅因独立单选题选项文字相同就分组。每条重复同组相同的 options（从 A 起连续 2～8 项）、matchingGroupId（每组唯一字符串）和已有的 commonAnalysis（公共解析），answer 为单个选项的数组，缺少答案时用空数组，analysis 为小题解析。
 2. question 必须是非空题干。A1/A2 独立单选题按 single 输出。A3/A4 等共用题干题每小题单独输出，将作答该题时已给出的材料补在该题题干前，不把后续病例信息提前写入。共用题干与共用选项要区分。
 3. options 使用 [{"key":"A","text":"选项文本"}]，选项键仅允许 A-H，不能重复；没有选项时返回 []。
 4. 单选/多选 answer 使用选项字母数组，例如 ["A"] 或 ["A","C"]；判断题使用 ["正确"] 或 ["错误"]；无法确认时返回 []。

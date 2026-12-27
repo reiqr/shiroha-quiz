@@ -2,6 +2,8 @@
 
 第一次导入题库，先按手里的文件选入口。下方提供可复制的示例、Excel 模板和完整操作指南。
 
+v2.8.26-beta 更新了配伍题示例。Android v0.9.32-native 可在导入预览中核对被拆分的 B/B1 题组。Web v0.8.23-alpha 按单选逐题练习，导出时保留分组。
+
 **用外部 AI 整理题库**　将 [Markdown 指南](./标准题库格式示例/AI题库整理指南.md) 或 [Word 指南](./标准题库格式示例/AI题库整理指南.docx) 与原题和已有答案一起发送，先试导几道题。安装包见 [GitHub Releases](https://github.com/reiqr/shiroha-quiz/releases/latest)，更新内容见[版本记录](../CHANGELOG.md)。
 
 ## 目录

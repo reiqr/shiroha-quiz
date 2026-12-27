@@ -641,16 +641,74 @@ class ImportFlowLayoutTest {
         check(batches.size == 2)
     }
 
+    @Test fun repeatedSinglesRequireExplicitConfirmationBeforeGrouping() = reviewMatching("phone")
+
+    @Test @Config(qualifiers = "zh-rCN-w900dp-h700dp-large-land-xhdpi")
+    fun matchingReviewOnTablet() = reviewMatching("tablet")
+
+    @Test @Config(qualifiers = "zh-rCN-w320dp-h640dp-normal-port-xhdpi")
+    fun matchingReviewAtLargeFont() {
+        view.setContent {
+            ShirohaQuizTheme {
+                CompositionLocalProvider(LocalDensity provides Density(2f, 1.35f)) { ShirohaAppShell() }
+            }
+        }
+        frames(20)
+        reviewMatching("large-font")
+    }
+
+    private fun reviewMatching(device: String) {
+        click("导入")
+        input("""{"name":"共用选项","questions":[
+            {"number":"1","type":"single","question":"第一题","options":["甲","乙"],"answer":["B"]},
+            {"number":"2","type":"single","question":"第二题","options":["甲","乙"],"answer":["A"]}]}""")
+        click("开始解析")
+        shot("matching-$device", "核对配伍题（1 组）")
+        click("核对配伍题（1 组）")
+        click("取消")
+        check(find("识别 B 型题") == null)
+        click("核对配伍题（1 组）")
+        val box = all().single { it.config.getOrNull(SemanticsProperties.Role) == Role.Checkbox }
+        check(box.config[SemanticsActions.OnClick].action!!.invoke())
+        frames()
+        shot("matching-dialog-$device", "确认为配伍题")
+        click("确认为配伍题")
+        waitFor("识别 B 型题 1 组")
+        click("保存新题库")
+        val saved = Quiz.activeBank()!!.questions
+        check(saved.map { it.answer } == listOf(listOf("B"), listOf("A")))
+        check(saved.all { it.isMatching } && saved.distinctBy { it.matchingGroupId }.size == 1)
+    }
+
     @Test fun singleJsonStillUsesOrdinarySave() {
         click("导入")
         input("""{"name":"单库回归","questions":[{"type":"blank","question":"英语 ____","answer":["English"]}]}""")
         click("开始解析")
         waitFor("保存新题库")
         check(find("合并为一个题库") == null)
+        check(find("核对配伍题") == null)
         click("保存新题库")
         val bank = requireNotNull(Quiz.activeBank())
         check(bank.name == "单库回归" && bank.questions.single().answer == listOf("English"))
         check(requests == 0)
+    }
+
+    @Test fun exportedGuidePreservesMatchingAndDoesNotGroupSharedMaterial() {
+        val guide = activity.assets.open("docs/ai_guide.md").bufferedReader().use { it.readText() }
+        val json = guide.substringAfter("```json").substringBefore("```").trim()
+        val rows = requireNotNull(Quiz.parseImportJsonBank(json)).questions
+        check(rows.size == 8 && rows.take(6).none { it.isMatching })
+        val matching = rows.takeLast(2)
+        check(matching.all { it.isMatching } && matching.distinctBy { it.matchingGroupId }.size == 1)
+        check(matching.map { it.answer } == listOf(listOf("C"), listOf("B")))
+        check(matching.first().options.map { it.text } == listOf("12", "24", "60"))
+        check(com.yiqiu.shirohaquiz.ui.screens.matchingCandidates(rows, emptyMap()).isEmpty())
+        val (a, b) = matching.map { it.copy(matchingGroupId = "") }
+        fun candidates(rows: List<com.yiqiu.shirohaquiz.importer.model.Question>, owners: Map<String,Int> = emptyMap()) =
+            com.yiqiu.shirohaquiz.ui.screens.matchingCandidates(rows, owners)
+        check(candidates(listOf(a, b), mapOf(a.id to 0, b.id to 1)).isEmpty())
+        check(candidates(listOf(a, b.copy(chapterId = "new"))).isEmpty())
+        check(candidates(listOf(a, b.copy(options = b.options.reversed()))).isEmpty())
     }
 
     @Test fun selectAndSave() {

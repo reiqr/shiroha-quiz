@@ -10629,7 +10629,7 @@ function setBackupPreviewV23(text){const out=$('#export-output');if(out)out.valu
 function syncHomeVersionPromptV586(){
   const build=document.querySelector('#web-build-note');
   const sourceId=APP_VERSION.match(/^V\d+/)?.[0]||APP_VERSION;
-  if(build)build.textContent='Web v0.8.22-alpha · '+sourceId+' · 统一版 v2.8.25-beta';
+  if(build)build.textContent='Web v0.8.23-alpha · '+sourceId+' · 统一版 v2.8.26-beta';
 }
 function initWebSplashV3(){
   const stage=document.querySelector('.app-splash');

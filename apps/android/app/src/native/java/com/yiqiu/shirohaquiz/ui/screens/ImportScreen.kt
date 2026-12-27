@@ -1421,6 +1421,9 @@ internal fun ImportScreen(
                     }
                 }
                 val matchingItems = remember(editableQuestions) { editableQuestions.filter { it.isMatching } }
+                if (result.strategyName == "JSON题库导入") {
+                    MatchingImportReview(editableQuestions, bankSelection, !isImportBusy) { syncEditableQuestions(it) }
+                }
                 if (matchingItems.isNotEmpty()) {
                     val groups = matchingItems.distinctBy { it.matchingGroupId }.size
                     NoticeCard("识别 B 型题 $groups 组，共 ${matchingItems.size} 道小题。练习时按单选题筛选。", warning = false)

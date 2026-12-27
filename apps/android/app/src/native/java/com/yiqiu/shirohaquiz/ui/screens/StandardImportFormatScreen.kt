@@ -170,7 +170,7 @@ fun StandardImportFormatScreen(
         GlassCard {
             Text("用外部 AI 整理题库", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
-            Text("把指南、原题和已有答案一起交给 AI。将返回的普通题库 JSON 导入，先核对几道题。含错题和学习记录的完整备份请从数据管理恢复。", style = MaterialTheme.typography.bodyMedium)
+            Text("把指南、原题和已有答案一起交给 AI，默认保留配伍分组。导入返回的 JSON 后先核对几道题。若旧题库已拆为单选，可在预览中核对相同选项的题组。完整备份请从数据管理恢复。", style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = { openedDoc = AI_GUIDE }) { Text("查看 AI 题库整理指南") }
             ActionPillButton(icon = Icons.Rounded.Download, text = "导出 Markdown 指南", primary = false,
                 modifier = Modifier.fillMaxWidth(), fillWidthContent = true,

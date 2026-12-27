@@ -20,7 +20,8 @@ object QuizImportParser {
     }
 
     private fun matchingResult(normalized: String, answers: String?): ImportResult? {
-        if ("共用" !in normalized && "型题" !in normalized && "配伍选择题" !in normalized) return null
+        if ("共用" !in normalized && "型题" !in normalized && "配伍选择题" !in normalized &&
+            !MatchingQuestionParser.startsWithOptions(normalized)) return null
         val (area, section) = AnswerSectionParser.splitSections(normalized)
         val questions = MatchingQuestionParser.parse(area) ?: return null
         val merged = (answers ?: section)?.takeIf { it.isNotBlank() }?.let {

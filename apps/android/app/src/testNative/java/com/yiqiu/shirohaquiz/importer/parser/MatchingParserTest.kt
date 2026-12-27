@@ -6,6 +6,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MatchingParserTest {
+    @Test fun leadingOptionsWithoutTitleWorkWithInlineAndSeparateAnswers() {
+        val options = "A. 甲\nB. 乙\nC. 丙\n"
+        val single = QuizImportParser.parseStandardText(options + "101. 第一小题\n答案：C\n102. 第二小题\n答案：B")
+        val dual = QuizImportParser.parseDualText(options + "101. 第一小题\n102. 第二小题", "101.C\n102.B")
+        for (result in listOf(single, dual)) {
+            assertEquals(listOf("101", "102"), result.questions.map { it.number })
+            assertEquals(listOf("C", "B"), result.questions.flatMap { it.answer })
+            assertTrue(result.questions.all { it.isMatching && it.options.size == 3 })
+            assertEquals(1, result.questions.distinctBy { it.matchingGroupId }.size)
+        }
+    }
+
+    @Test fun noGroupingForAmbiguousOrOrdinaryQuestions() {
+        assertNull(MatchingQuestionParser.parse("A.甲 B.乙\n1.仅一题"))
+        assertNull(MatchingQuestionParser.parse("A.甲 C.丙\n1.甲\n2.乙"))
+        assertNull(MatchingQuestionParser.parse("A.甲 B.乙\n1.甲\n3.乙"))
+        val ordinary = QuizImportParser.parseStandardText("1.问题一\nA.甲 B.乙\n答案:A\n2.问题二\nA.甲 B.乙\n答案:B")
+        assertEquals(2, ordinary.questions.size)
+        assertTrue(ordinary.questions.none { it.isMatching })
+    }
+
     @Test fun renumberingAfterSharedCasePreservesOrdinaryQuestions() {
         val raw = "A3/A4型题\n（3~4题共用题干）\n病例共同背景\n3. 第一步\n4. 第二步\n1. 独立题目"
         val rewritten = SharedStemQuestionFallbackParser.rewrite(raw).orEmpty()

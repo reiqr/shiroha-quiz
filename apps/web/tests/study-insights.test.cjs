@@ -189,3 +189,13 @@ for(const item of after.banks[0].questions.slice(0,2)){
   assert.equal(item.commonAnalysis,'公共解析');
 }
 console.log('Resume signatures, backup validation, active time and cross-platform grading passed');
+
+// Exercise the exact file offered by the Web download link.
+const guideText=fs.readFileSync(path.join(__dirname,'../data/ai-guide.md'),'utf8');
+const example=JSON.parse(guideText.split('```json')[1].split('```')[0]);
+overwrite({banks:[example]});
+const pair=api.state.banks[0].questions.slice(-2);
+assert.ok(pair.every(q=>q.type==='single' && q.matchingGroupId==='time-1'));
+const exported=api.buildBackupPayloadV23(api.state.banks,'all_data',true).banks[0].questions.slice(-2);
+assert.ok(exported.every(q=>q.type==='MATCHING' && q.matchingGroupId==='time-1'));
+assert.equal(exported.map(q=>q.answer[0]).join(''),'CB');

@@ -11,9 +11,15 @@ internal object MatchingQuestionParser {
     private val explanation = Regex("""(?:\[(?:答案解析|解析)]\s*:?|(?:答案解析|解析)\s*:)\s*""")
     private val common = Regex("""^\[?(?:共用|公共)解析]?\s*:?\s*""")
 
+    // Only a leading option block is unowned. Never borrow an ordinary question's options.
+    fun startsWithOptions(text: String) = text.trimStart().let {
+        it.length >= 2 && it[0] == 'A' && it[1] in ".、)"
+    }
+
     fun parse(text: String): List<Question>? {
         val lines = text.lines().map { it.trim() }
-        if (lines.none { heading.matches(it) }) return null
+        val implicitStart = if (startsWithOptions(text)) lines.indexOfFirst { it.isNotBlank() } else -1
+        if (implicitStart < 0 && lines.none { heading.matches(it) }) return null
         val output = mutableListOf<Question>()
         var start = 0
         var i = 0
@@ -23,10 +29,11 @@ internal object MatchingQuestionParser {
         }
         while (i < lines.size) {
             val title = heading.matchEntire(lines[i])
-            if (title == null) { i++; continue }
+            val implicit = i == implicitStart
+            if (title == null && !implicit) { i++; continue }
             ordinary(i)
-            var last = title.groupValues[1].toIntOrNull()
-            i++
+            var last = title?.groupValues?.get(1)?.toIntOrNull()
+            if (!implicit) i++
             while (i < lines.size && (lines[i].isBlank() || heading.matches(lines[i]))) {
                 last = heading.matchEntire(lines[i])?.groupValues?.get(1)?.toIntOrNull() ?: last
                 i++
@@ -73,6 +80,15 @@ internal object MatchingQuestionParser {
                 i = j
             }
             if (group.isEmpty()) return null
+            if (implicit) {
+                if (options.size !in 2..8 || options.withIndex().any { (index, option) ->
+                        option.key != ('A' + index).toString() || option.text.isBlank()
+                    } || group.size < 2 || group.any { it.question.isBlank() } ||
+                    group.zipWithNext().any { (a, b) ->
+                        val n = a.number.toIntOrNull()
+                        n == null || b.number.toIntOrNull() != n + 1
+                    }) return null
+            }
             output += group.map { it.copy(commonAnalysis = shared) }
             start = i
         }
