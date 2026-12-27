@@ -1,7 +1,7 @@
 package com.yiqiu.shirohaquiz.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -79,6 +79,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -157,6 +158,7 @@ import com.yiqiu.shirohaquiz.ui.theme.ShirohaSpacing
 import com.yiqiu.shirohaquiz.ui.components.MathText
 import com.yiqiu.shirohaquiz.ui.text.LatexDisplayFormatter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -714,9 +716,9 @@ fun PracticeScreen(
         }
 
         val currentSessionKey = QuizRepository.currentPracticeSessionKey().orEmpty()
-        if (wide) LaunchedEffect(currentSessionKey, QuizRepository.practiceOptionShuffleSeed) {
+        LaunchedEffect(currentSessionKey, QuizRepository.practiceOptionShuffleSeed) {
             screenScrollState.scrollTo(0)
-            reviewScrollState.scrollTo(0)
+            if (wide) reviewScrollState.scrollTo(0)
         }
         val savedResult = QuizRepository.practiceAnswerResults[currentSessionKey]
         val effectiveResult = result ?: savedResult?.let { saved ->
@@ -3548,28 +3550,37 @@ private fun Modifier.questionSwipeNavigation(
 ): Modifier {
     val thresholdPx = with(LocalDensity.current) { 62.dp.toPx() }
     val maxOffsetPx = with(LocalDensity.current) { 34.dp.toPx() }
-    val swipeOffset = remember { Animatable(0f) }
     val swipeScope = rememberCoroutineScope()
+    var swipeOffsetPx by remember { mutableFloatStateOf(0f) }
+    var bounceJob by remember { mutableStateOf<Job?>(null) }
     var dragAmount by remember { mutableStateOf(0f) }
-    val dragState = rememberDraggableState { dragDelta ->
-        dragAmount += dragDelta
-        val visualOffset = (dragAmount * 0.42f).coerceIn(-maxOffsetPx, maxOffsetPx)
-        swipeScope.launch { swipeOffset.snapTo(visualOffset) }
+
+    fun bounceBackToRest() {
+        bounceJob?.cancel()
+        val startOffset = swipeOffsetPx
+        if (startOffset == 0f) return
+        bounceJob = swipeScope.launch {
+            animate(initialValue = startOffset, targetValue = 0f, animationSpec = tween(durationMillis = 140)) { value, _ ->
+                swipeOffsetPx = value
+            }
+        }
     }
 
-    fun resetSwipeOffset() {
-        swipeScope.launch { swipeOffset.animateTo(0f, animationSpec = tween(durationMillis = 140)) }
+    val dragState = rememberDraggableState { dragDelta ->
+        bounceJob?.cancel()
+        dragAmount += dragDelta
+        swipeOffsetPx = (dragAmount * 0.42f).coerceIn(-maxOffsetPx, maxOffsetPx)
     }
 
     val offsetFraction = if (maxOffsetPx > 0f) {
-        (abs(swipeOffset.value) / maxOffsetPx).coerceIn(0f, 1f)
+        (abs(swipeOffsetPx) / maxOffsetPx).coerceIn(0f, 1f)
     } else {
         0f
     }
 
     return this
         .graphicsLayer {
-            translationX = swipeOffset.value
+            translationX = swipeOffsetPx
             alpha = 1f - offsetFraction * 0.05f
         }
         .draggable(
@@ -3577,15 +3588,24 @@ private fun Modifier.questionSwipeNavigation(
             orientation = Orientation.Horizontal,
             onDragStarted = {
                 dragAmount = 0f
-                swipeScope.launch { swipeOffset.stop() }
+                bounceJob?.cancel()
             },
             onDragStopped = {
-                when {
-                    dragAmount <= -thresholdPx -> onSwipeLeft()
-                    dragAmount >= thresholdPx -> onSwipeRight()
+                val action = when {
+                    dragAmount <= -thresholdPx -> onSwipeLeft
+                    dragAmount >= thresholdPx -> onSwipeRight
+                    else -> null
                 }
                 dragAmount = 0f
-                resetSwipeOffset()
+                bounceJob?.cancel()
+                if (action != null) {
+                    // Reset offset synchronously before switching question so the new
+                    // question's first frame is rendered at rest position without rebound.
+                    swipeOffsetPx = 0f
+                    action()
+                } else {
+                    bounceBackToRest()
+                }
             }
         )
 }
