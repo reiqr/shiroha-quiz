@@ -68,6 +68,20 @@ internal fun InsightsScreen(
     val priority = mistakes.filter { (it.bankId to it.question.id) in stars }
     val firstReview = mistakes.filter { it.reviewed == false }
     val due = Quiz.todayWrongBookSmartReviewEntries().filter { (it.bankId to it.question.id) in keys }
+    val scheduled = remember(pool, banks) {
+        val byId = banks.associateBy { it.id }
+        pool.mapNotNull { item ->
+            byId[item.bankId]?.recall?.get(item.question.id)?.card?.let { it.due to item }
+        }.sortedBy { it.first }
+    }
+    val dueRecall by produceState(emptyList<PracticeQuestionSource>(), scheduled) {
+        while (true) {
+            val now = System.currentTimeMillis()
+            value = scheduled.takeWhile { it.first <= now }.map { it.second }
+            val next = scheduled.getOrNull(value.size) ?: break
+            kotlinx.coroutines.delay(next.first - now)
+        }
+    }
     val groups = List(5) { mutableSetOf<StudyKey>() }
     keys.forEach { key ->
         val category = when {
@@ -100,6 +114,11 @@ internal fun InsightsScreen(
                     } else TextButton(onClick = settings) { Text("开启智能复习 ›") }
                 }
                 if (!ready) TextButton(onClick = practice) { Text("继续未结束的练习 ›") }
+                if (scheduled.isNotEmpty()) {
+                    TaskRow(Icons.Rounded.School, "到期背诵", dueRecall.size, ready) {
+                        if (Quiz.startDueRecall(dueRecall)) practice()
+                    }
+                }
                 TaskPair(
                     first = {
                         TaskRow(Icons.Rounded.Layers, "未练新题", untried.size, ready) {

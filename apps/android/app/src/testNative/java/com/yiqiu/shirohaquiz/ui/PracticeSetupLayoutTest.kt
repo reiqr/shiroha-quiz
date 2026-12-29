@@ -194,6 +194,11 @@ class PracticeSetupLayoutTest {
             "recite", height = 1050, customRangeEntry = "51-100")
     }
 
+    @Test fun maskedRecitationRevealsAndRatesWithoutGrading() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
+            "recite", height = 800, width = 360, recall = true)
+    }
+
     @Test fun wholeSequenceShowsPreviousFiveOnTheAnswerSheet() {
         assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
             QuizRepository.PRACTICE_MODE_INSTANT, height = 890, wholeSequence = true)
@@ -243,6 +248,7 @@ class PracticeSetupLayoutTest {
         search: Boolean = false,
         fontScale: Float = 1f,
         scopePicker: Boolean = false,
+        recall: Boolean = false,
         matching: Boolean = false,
         customRangeEntry: String? = null,
         wholeSequence: Boolean = false,
@@ -283,6 +289,18 @@ class PracticeSetupLayoutTest {
             QuizRepository.setShirohaModeEnabled(context, true)
             QuizRepository.setCardAnimationEnabled(context, false)
             QuizRepository.setPracticeBatchAutoNextEnabled(context, false)
+            if (recall) {
+                val questions = listOf(
+                    Question(id = "a", type = QuestionType.SHORT, question = "简述", answer = listOf("雪山与雪山"), analysis = "解析示例"),
+                    Question(id = "b", type = QuestionType.BLANK, question = "分别是 ____ 和 ____。",
+                        blankAnswers = listOf(listOf("甲"), listOf("乙")))
+                )
+                QuizRepository.banks[0] = QuizRepository.banks.first().copy(questions = questions)
+                QuizRepository.setReciteOptions(context, "mask", true)
+                assertTrue(QuizRepository.saveRecallMasks("bank", "a", "answer", "雪山与雪山", listOf(3..4)))
+                assertTrue(QuizRepository.startPracticeSession(2, setOf(QuestionType.SHORT, QuestionType.BLANK),
+                    sourceQuestions = questions, randomize = false, reciteMode = true))
+            }
             if (wholeSequence) {
                 QuizRepository.rememberPracticeSettings(context, questionCountMode = "all", types = setOf(QuestionType.SINGLE))
                 assertTrue(QuizRepository.startSequentialPracticeSession(546, setOf(QuestionType.SINGLE), wholeRange = true))
@@ -378,6 +396,30 @@ class PracticeSetupLayoutTest {
             fun nodes(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::nodes)
             fun currentNodes() = nodes(requireNotNull(root(composeView)).semanticsOwner.rootSemanticsNode)
             repeat(5) { frame() }
+            if (recall) {
+                fun textOf(node: SemanticsNode) = node.config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString { it.text }
+                fun hasText(label: String) = currentNodes().any { textOf(it).contains(label) }
+                fun press(label: String) {
+                    val node = currentNodes().first { textOf(it).contains(label) && it.config.getOrNull(SemanticsActions.OnClick) != null }
+                    assertTrue(node.config[SemanticsActions.OnClick].action!!.invoke())
+                    repeat(6) { frame() }
+                }
+                assertTrue(hasText("雪山与") && !hasText("雪山与雪山") && !hasText("解析示例"))
+                press("全部揭晓")
+                assertTrue(hasText("解析示例"))
+                press("记得")
+                assertEquals(1, QuizRepository.practiceIndex)
+                assertTrue(!hasText("甲") && !hasText("乙"))
+                press("第1空")
+                assertTrue(hasText("甲") && !hasText("乙"))
+                QuizRepository.previousQuestion()
+                repeat(6) { frame() }
+                press("全部揭晓")
+                press("撤销")
+                assertTrue(hasText("回忆得怎么样"))
+                assertEquals(0, QuizRepository.practiceAnsweredCount())
+                return 0 to 0f
+            }
             if (scopePicker) {
                 val decor = requireNotNull(ShadowDialog.getLatestDialog()?.window?.decorView)
                 fun button(): SemanticsNode {

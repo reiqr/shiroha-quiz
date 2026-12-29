@@ -55,7 +55,8 @@ data class QuizBank(
     val groupName: String = DEFAULT_BANK_GROUP_NAME,
     val chapters: List<BankChapter> = emptyList(),
     val practicedIds: Set<String> = emptySet(),
-    val studyNotes: Map<String, StudyNote> = emptyMap()
+    val studyNotes: Map<String, StudyNote> = emptyMap(),
+    val recall: Map<String, RecallEntry> = emptyMap()
 )
 
 data class ExamSummary(
@@ -199,6 +200,7 @@ object QuizRepository {
 
     private const val PREFS_NAME = "shiroha_quiz_native"
     private const val KEY_BANKS = "banks"
+    private const val KEY_RECALL = "recallV1"
     private const val KEY_ACTIVE_BANK_ID = "active_bank_id"
     private const val KEY_PRACTICE_SCOPE_TYPE = "practice_scope_type"
     private const val KEY_PRACTICE_SCOPE_VALUE = "practice_scope_value"
@@ -213,6 +215,8 @@ object QuizRepository {
     private const val KEY_PRACTICE_AUTO_NEXT_ENABLED = "practice_auto_next_enabled"
     private const val KEY_PRACTICE_BATCH_AUTO_NEXT_ENABLED = "practice_batch_auto_next_enabled"
     private const val KEY_PRACTICE_RECITE_MODE_ENABLED = "practice_recite_mode_enabled"
+    private const val KEY_RECITE_REVEAL = "recite_reveal"
+    private const val KEY_RECITE_MEMORY = "recite_memory"
     private const val KEY_PRACTICE_SLASH_ENABLED = "practice_slash_enabled"
     private const val KEY_PRACTICE_QUICK_EDIT_ENABLED = "practice_quick_edit_enabled"
     private const val KEY_PRACTICE_OPTION_SHUFFLE_ENABLED = "practice_option_shuffle_enabled"
@@ -324,6 +328,10 @@ object QuizRepository {
     var practiceBatchAutoNextEnabled by mutableStateOf(false)
         private set
     var practiceReciteModeEnabled by mutableStateOf(false)
+        private set
+    var reciteRevealMode by mutableStateOf("direct")
+        private set
+    var reciteMemoryEnabled by mutableStateOf(false)
         private set
     var practiceSlashEnabled by mutableStateOf(false)
         private set
@@ -493,6 +501,8 @@ object QuizRepository {
     val practiceDisplayTotal get() = sequentialTotal.takeIf { it > 0 } ?: practiceQuestions.size
     fun practiceDisplayNumber(index: Int) = (practiceSequentialStartIndex ?: 0) + index + 1
     val reciteVisited = mutableStateMapOf<Int, Boolean>()
+    // 保存本轮打分对应的日志时间，恢复后只能撤销自己这一轮的最后一笔。
+    private val reciteRatedAt = mutableStateMapOf<Int, Long>()
     private var practiceSequentialUsesReciteProgress = false
     var practiceOptionShuffleSeed by mutableStateOf(0L)
         private set
@@ -565,7 +575,11 @@ object QuizRepository {
             prefs.getInt(KEY_QUESTION_ID_INTEGRITY_MIGRATION_VERSION, 0) < QUESTION_ID_INTEGRITY_MIGRATION_VERSION
         val banksJson = prefs.getString(KEY_BANKS, null)
         // Never persist a migration over a collection that failed to decode.
-        val restoredBanks = parseBanksJson(banksJson)
+        val recall = prefs.getString(KEY_RECALL, null)?.let { JSONObject(it) }
+        val restoredBanks = parseBanksJson(banksJson).map { bank ->
+            val data = recall?.optJSONObject(bank.id)
+            if (data == null) bank else bank.copy(recall = readRecall(data))
+        }
         val restoredWrongBook = parseWrongBookJson(prefs.getString(KEY_WRONG_BOOK, null))
         val restoredSlashedQuestions = parseSlashedQuestionsJson(prefs.getString(KEY_SLASHED_QUESTIONS, null))
         val restoredFavoriteQuestions = parseFavoriteQuestionsJson(prefs.getString(KEY_FAVORITE_QUESTIONS, null))
@@ -638,6 +652,8 @@ object QuizRepository {
         practiceAutoNextEnabled = prefs.getBoolean(KEY_PRACTICE_AUTO_NEXT_ENABLED, false)
         practiceBatchAutoNextEnabled = prefs.getBoolean(KEY_PRACTICE_BATCH_AUTO_NEXT_ENABLED, false)
         practiceReciteModeEnabled = prefs.getBoolean(KEY_PRACTICE_RECITE_MODE_ENABLED, false)
+        reciteRevealMode = prefs.getString(KEY_RECITE_REVEAL, null)?.takeIf { it == "tap" || it == "mask" } ?: "direct"
+        reciteMemoryEnabled = prefs.getBoolean(KEY_RECITE_MEMORY, false)
         practiceSlashEnabled = prefs.getBoolean(KEY_PRACTICE_SLASH_ENABLED, false)
         practiceQuickEditEnabled = prefs.getBoolean(KEY_PRACTICE_QUICK_EDIT_ENABLED, false)
         practiceOptionShuffleEnabled = prefs.getBoolean(KEY_PRACTICE_OPTION_SHUFFLE_ENABLED, false)
@@ -1096,7 +1112,7 @@ object QuizRepository {
 
         val cleanQuestion = sanitizeQuestion(updatedQuestion)
         val updatedQuestions = bank.questions.toMutableList().also { it[questionIndex] = cleanQuestion }
-        banks[bankIndex] = bank.copy(questions = updatedQuestions)
+        banks[bankIndex] = bank.withRecallQuestions(updatedQuestions)
 
         for (i in wrongBook.indices) {
             val entry = wrongBook[i]
@@ -1210,6 +1226,86 @@ object QuizRepository {
     internal fun noteFor(bankId: String?, questionId: String): StudyNote? =
         banks.firstOrNull { it.id == bankId }?.studyNotes?.get(questionId)
 
+    var recallDueSession by mutableStateOf(false)
+        private set
+
+    private fun recallFor(bankId: String, id: String) =
+        banks.firstOrNull { it.id == bankId }?.recall?.get(id) ?: RecallEntry()
+
+    // Store the small logs separately so answering a card does not re-encode every question.
+    private fun updateRecall(bankId: String, id: String, entry: RecallEntry): Boolean {
+        val context = appContext ?: return false
+        val index = banks.indexOfFirst { it.id == bankId }
+        val bank = banks.getOrNull(index) ?: return false
+        if (bank.questions.none { it.id == id }) return false
+        val entries = if (entry.reviews.isEmpty() && entry.masks.isEmpty()) bank.recall - id
+            else bank.recall + (id to entry)
+        val updated = bank.copy(recall = entries)
+        val data = recallStorage(banks.toMutableList().apply { set(index, updated) })
+        if (!commitBankValues(context, mapOf(KEY_RECALL to data))) return false
+        banks[index] = updated
+        return true
+    }
+
+    fun recallMasks(bankId: String, questionId: String, field: String, text: String): List<IntRange> {
+        val mask = recallFor(bankId, questionId).masks[field] ?: return emptyList()
+        return if (mask.signature == maskSignature(text) && mask.ranges.all { it.last < text.length })
+            mask.ranges else emptyList()
+    }
+
+    fun saveRecallMasks(bankId: String, questionId: String, field: String, text: String, ranges: List<IntRange>): Boolean {
+        if (field != "answer" && field != "analysis") return false
+        val sorted = ranges.sortedBy { it.first }
+        if (sorted.any { it.isEmpty() || it.first < 0 || it.last >= text.length } ||
+            sorted.zipWithNext().any { (a, b) -> a.last >= b.first }) return false
+        val old = recallFor(bankId, questionId)
+        val masks = if (sorted.isEmpty()) old.masks - field else old.masks + (field to RecallMask(maskSignature(text), sorted))
+        return updateRecall(bankId, questionId, old.copy(masks = masks))
+    }
+
+    fun recallInterval(bankId: String, questionId: String, rating: Int): String {
+        val next = scheduleRecall(recallFor(bankId, questionId).card, rating, System.currentTimeMillis())
+        return if (rating == 1) "10 分钟" else "${(next.due - next.last) / DAY_MILLIS} 天"
+    }
+
+    fun rateRecall(bankId: String, questionId: String, rating: Int): Boolean {
+        if (rating !in 1..4) return false
+        val old = recallFor(bankId, questionId)
+        val isCurrent = isCurrentRecite(bankId, questionId)
+        if (isCurrent && currentReciteRating(bankId, questionId) != null) return false
+        val now = System.currentTimeMillis()
+        if (!updateRecall(bankId, questionId, old.copy(reviews = old.reviews + (now to rating)))) return false
+        if (isCurrent) reciteRatedAt[practiceIndex] = now
+        return true
+    }
+
+    private fun isCurrentRecite(bankId: String, questionId: String) = practiceSessionReciteMode &&
+        currentPracticeSourceBank()?.id == bankId && currentPracticeQuestion()?.id == questionId
+
+    internal fun currentReciteRating(bankId: String, questionId: String): Int? {
+        val at = reciteRatedAt[practiceIndex] ?: return null
+        return recallFor(bankId, questionId).reviews.lastOrNull()?.takeIf { it.first == at }?.second
+    }
+
+    fun undoRecallRating(bankId: String, questionId: String): Boolean {
+        val old = recallFor(bankId, questionId)
+        if (old.reviews.isEmpty()) return false
+        val isCurrent = isCurrentRecite(bankId, questionId)
+        if (isCurrent && currentReciteRating(bankId, questionId) == null) return false
+        if (!updateRecall(bankId, questionId, old.copy(reviews = old.reviews.dropLast(1)))) return false
+        if (isCurrent) reciteRatedAt.remove(practiceIndex)
+        return true
+    }
+
+    internal fun startDueRecall(items: List<PracticeQuestionSource>): Boolean {
+        if (items.isEmpty() || practiceQuestions.isNotEmpty()) return false
+        val batch = items.take(20)
+        return startPracticeSession(batch.size, batch.map { it.question.type }.toSet(), sourceItems = batch,
+            sourceLabel = "到期背诵", randomize = false, reciteMode = true, dueRecall = true,
+            sessionScopeType = if (batch.any { it.bankId != batch.first().bankId }) MULTI else PRACTICE_SCOPE_BANK,
+            sessionScopeName = "到期背诵")
+    }
+
     internal fun saveNote(bankId: String, questionId: String, note: StudyNote): Boolean {
         val context = appContext ?: return false
         val index = banks.indexOfFirst { it.id == bankId }
@@ -1232,7 +1328,7 @@ object QuizRepository {
         val bank = banks[bankIndex]
         val cleanQuestions = sanitizeBank(bank.copy(questions = questions)).questions
         val questionById = cleanQuestions.associateBy { it.id }
-        banks[bankIndex] = bank.copy(questions = cleanQuestions, studyNotes = bank.studyNotes.filterKeys { it in questionById })
+        banks[bankIndex] = bank.withRecallQuestions(cleanQuestions).copy(studyNotes = bank.studyNotes.filterKeys { it in questionById })
         for (i in wrongBook.indices.reversed()) {
             val entry = wrongBook[i]
             if (entry.bankId == bankId) {
@@ -1661,7 +1757,8 @@ object QuizRepository {
         sessionScopeType: String? = null,
         sessionScopeName: String? = null,
         reciteMode: Boolean = false,
-        searchRound: Boolean = false
+        searchRound: Boolean = false,
+        dueRecall: Boolean = false
     ): Boolean {
         val selectedTypes = allowedTypes.ifEmpty { objectiveQuestionTypes() }
         val fallbackBank = activeBank()
@@ -1710,6 +1807,7 @@ object QuizRepository {
         selectedAnswer = emptyList()
         practiceLastResult = null
         practiceSessionReciteMode = reciteMode
+        recallDueSession = reciteMode && dueRecall
         this.practiceMode = if (reciteMode) PRACTICE_MODE_INSTANT else normalizePracticeMode(practiceMode)
         practiceBatchSubmitted = false
         practiceBatchGroupSize = batchGroupSize.coerceIn(1, selectedItems.size)
@@ -1743,6 +1841,7 @@ object QuizRepository {
         practiceSequentialStartIndex = null
         sequentialTotal = 0
         reciteVisited.clear()
+        reciteRatedAt.clear()
         practiceSequentialUsesReciteProgress = false
         practiceSequentialNextIndexAfterComplete = null
         return true
@@ -1901,7 +2000,7 @@ object QuizRepository {
 
         val updatedQuestions = banks[bankIndex].questions.toMutableList()
         updatedQuestions[questionIndex] = sanitizedUpdated
-        banks[bankIndex] = banks[bankIndex].copy(questions = updatedQuestions)
+        banks[bankIndex] = banks[bankIndex].withRecallQuestions(updatedQuestions)
 
         val currentIndex = practiceIndex.coerceIn(0, practiceQuestions.lastIndex)
         practiceQuestions = practiceQuestions.toMutableList().also { it[currentIndex] = sanitizedUpdated }
@@ -2166,6 +2265,10 @@ object QuizRepository {
             .put("index", practiceIndex).put("label", practiceSourceLabel)
             .put("scope", practiceSessionScopeType).put("scopeName", practiceSessionScopeName)
             .put("searchRound", isSearchRound)
+            .put("dueRecall", recallDueSession)
+            .put("reciteRatedAt", JSONObject().apply {
+                reciteRatedAt.forEach { (index, time) -> put(index.toString(), time) }
+            })
             .put("mode", practiceMode).put("recite", practiceSessionReciteMode)
             .put("batchSize", practiceBatchGroupSize).put("batchStart", practiceBatchGroupStartIndex)
             .put("batchSubmitted", practiceBatchSubmitted).put("visited", JSONArray(reciteVisited.keys.toList()))
@@ -2206,7 +2309,8 @@ object QuizRepository {
                 sourceItems = items, sourceLabel = round.getString("label"), randomize = false,
                 practiceMode = round.getString("mode"), batchGroupSize = round.getInt("batchSize"),
                 sessionScopeType = round.optString("scope"), sessionScopeName = round.optString("scopeName"),
-                reciteMode = round.getBoolean("recite"), searchRound = round.optBoolean("searchRound")
+                reciteMode = round.getBoolean("recite"), searchRound = round.optBoolean("searchRound"),
+                dueRecall = round.optBoolean("dueRecall")
             )) return false
         continuedRecordId = record?.id
         practiceSequentialBankId = round.optString("progressKey").ifBlank { null }
@@ -2220,9 +2324,15 @@ object QuizRepository {
         practiceBatchSubmitted = round.getBoolean("batchSubmitted")
         val visits = round.getJSONArray("visited")
         for (i in 0 until visits.length()) reciteVisited[visits.getInt(i)] = true
+        val ratings = round.optJSONObject("reciteRatedAt")
         val drafts = round.getJSONObject("drafts")
         val times = round.getJSONObject("times")
         practiceQuestionSessionKeys.forEachIndexed { i, key ->
+            ratings?.optLong(i.toString())?.takeIf { it > 0 }?.let { at ->
+                val item = items[i]
+                if (bankMap[item.bankId]?.recall?.get(item.question.id)?.reviews?.lastOrNull()?.first == at)
+                    reciteRatedAt[i] = at
+            }
             drafts.optJSONArray(i.toString())?.let { practiceDraftAnswers[key] = parseOrderedStringArray(it) }
             practiceTime.restore(key, times.optLong(i.toString(), 0))
         }
@@ -2279,6 +2389,7 @@ object QuizRepository {
             practiceLastResult = null
             practiceMode = PRACTICE_MODE_INSTANT
             practiceSessionReciteMode = false
+            recallDueSession = false
             practiceBatchSubmitted = false
             practiceBatchGroupSize = 10
             practiceBatchGroupStartIndex = 0
@@ -2604,6 +2715,13 @@ object QuizRepository {
     fun setPracticeReciteModeEnabled(context: Context, enabled: Boolean) {
         appContext = context.applicationContext
         practiceReciteModeEnabled = enabled
+        persist()
+    }
+
+    internal fun setReciteOptions(context: Context, mode: String, memory: Boolean) {
+        appContext = context.applicationContext
+        reciteRevealMode = mode
+        reciteMemoryEnabled = memory
         persist()
     }
 
@@ -3748,6 +3866,7 @@ object QuizRepository {
     )
     // Bookmarks stay local. Include them in the local rollback journal, never in a shared backup.
     private val restorePreferenceKeys = contentPreferenceKeys + listOf(
+        KEY_RECALL,
         KEY_SEQUENCE_TRAILS, KEY_SAVED_ROUND, KEY_PRACTICE_SEQUENTIAL_PROGRESS, KEY_PRACTICE_RECITE_SEQUENTIAL_PROGRESS
     )
 
@@ -3797,6 +3916,7 @@ object QuizRepository {
 
     private fun contentPreferences(content: BackupContent): Map<String, String?> = linkedMapOf(
         KEY_BANKS to banksToJson(content.banks), KEY_ACTIVE_BANK_ID to content.activeBankId,
+        KEY_RECALL to recallStorage(content.banks),
         KEY_WRONG_BOOK to wrongBookToJson(content.wrong),
         KEY_SLASHED_QUESTIONS to slashedQuestionsToJson(content.slashed),
         KEY_FAVORITE_QUESTIONS to favoriteQuestionsToJson(content.favorites),
@@ -3833,7 +3953,11 @@ object QuizRepository {
         if (!pending.exists()) return
         val root = strictBackupJson(pending.readBytes(), BACKUP_TOTAL_LIMIT) as? JSONObject
             ?: error("Invalid cloud restore rollback journal")
-        val journalKeys = if (root.has(KEY_SEQUENCE_TRAILS)) restorePreferenceKeys else contentPreferenceKeys
+        val journalKeys = when {
+            root.has(KEY_RECALL) -> restorePreferenceKeys
+            root.has(KEY_SEQUENCE_TRAILS) -> restorePreferenceKeys - KEY_RECALL
+            else -> contentPreferenceKeys
+        }
         check(root.length() == journalKeys.size + 1 && journalKeys.all(root::has)) {
             "Incomplete cloud restore rollback journal"
         }
@@ -4778,7 +4902,7 @@ object QuizRepository {
         root.put("exportedBy", "native")
         root.put("exportedAt", System.currentTimeMillis())
         root.put("activeBankId", activeBankId)
-        root.put("banks", JSONArray(banksToJson(if (includeStudyRecords) selectedBanks else selectedBanks.map { it.copy(practicedIds = emptySet(), studyNotes = emptyMap()) }, assetMapping)))
+        root.put("banks", JSONArray(banksToJson(if (includeStudyRecords) selectedBanks else selectedBanks.map { it.copy(practicedIds = emptySet(), studyNotes = emptyMap()) }, assetMapping, includeRecall = includeStudyRecords)))
         if (includeWrongBook) root.put("wrongBook", JSONArray(wrongBookToJson(wrongBook, assetMapping)))
         if (includeSlashedQuestions) root.put("slashedQuestions", JSONArray(slashedQuestionsToJson(slashedQuestions)))
         if (includeFavorites) root.put("favoriteQuestions", JSONArray(favoriteQuestionsToJson(favoriteQuestions, assetMapping)))
@@ -5407,6 +5531,8 @@ object QuizRepository {
     }
 
     internal fun resetForTesting() {
+        reciteRevealMode = "direct"
+        reciteMemoryEnabled = false
         tabletNavigation = TabletNavigation.AUTO
         masteryThreshold = 2
         progressFilter = 0
@@ -5543,6 +5669,7 @@ object QuizRepository {
         practiceLastResult = null
         practiceMode = PRACTICE_MODE_INSTANT
         practiceSessionReciteMode = false
+        recallDueSession = false
         practiceBatchSubmitted = false
         practiceBatchGroupSize = 10
         practiceBatchGroupStartIndex = 0
@@ -5561,6 +5688,7 @@ object QuizRepository {
         practiceSequentialStartIndex = null
         sequentialTotal = 0
         reciteVisited.clear()
+        reciteRatedAt.clear()
         practiceSequentialUsesReciteProgress = false
         practiceSequentialNextIndexAfterComplete = null
     }
@@ -5661,7 +5789,11 @@ object QuizRepository {
             val ids = questions.map { it.id }.toSet()
             cleanBank.studyNotes.filterKeys { it in ids && it !in affectedLegacyIds }
         }
-        val repairedBank = cleanBank.copy(questions = questions, studyNotes = notes)
+        val recall = if (cleanBank.recall.isEmpty()) emptyMap() else {
+            val ids = questions.map { it.id }.toSet()
+            cleanBank.recall.filterKeys { it in ids && it !in affectedLegacyIds }
+        }
+        val repairedBank = cleanBank.copy(questions = questions, studyNotes = notes, recall = recall)
         return BankQuestionIdRepair(
             bank = repairedBank,
             repairs = repairs,
@@ -6553,6 +6685,7 @@ object QuizRepository {
                 sequenceTrails.forEach { (key, trail) -> obj.put(key, trail.encode()) }
             }.toString())
             .putString(KEY_BANKS, banksToJson(banks))
+            .putString(KEY_RECALL, recallStorage(banks))
             .putString(KEY_ACTIVE_BANK_ID, activeBankId)
             .putString(KEY_PRACTICE_SCOPE_TYPE, practiceScopeType)
             .putString(KEY_PRACTICE_SCOPE_VALUE, practiceScopeValue)
@@ -6569,6 +6702,8 @@ object QuizRepository {
             .putBoolean(KEY_PRACTICE_AUTO_NEXT_ENABLED, practiceAutoNextEnabled)
             .putBoolean(KEY_PRACTICE_BATCH_AUTO_NEXT_ENABLED, practiceBatchAutoNextEnabled)
             .putBoolean(KEY_PRACTICE_RECITE_MODE_ENABLED, practiceReciteModeEnabled)
+            .putString(KEY_RECITE_REVEAL, reciteRevealMode)
+            .putBoolean(KEY_RECITE_MEMORY, reciteMemoryEnabled)
             .putBoolean(KEY_PRACTICE_SLASH_ENABLED, practiceSlashEnabled)
             .putBoolean(KEY_PRACTICE_QUICK_EDIT_ENABLED, practiceQuickEditEnabled)
             .putBoolean(KEY_PRACTICE_OPTION_SHUFFLE_ENABLED, practiceOptionShuffleEnabled)
@@ -6627,12 +6762,14 @@ object QuizRepository {
             .apply()
     }
 
-    private fun banksToJson(banks: List<QuizBank>, assetMapping: MutableMap<String, BackupAsset>? = null): String {
+    private fun banksToJson(banks: List<QuizBank>, assetMapping: MutableMap<String, BackupAsset>? = null,
+                            includeRecall: Boolean = false): String {
         val bankArray = JSONArray()
         banks.forEach { bank ->
             val bankJson = JSONObject()
             bankJson.put("id", bank.id)
             bankJson.put("name", bank.name)
+            if (includeRecall && bank.recall.isNotEmpty()) bankJson.put("recallV1", recallJson(bank.recall))
             if (bank.studyNotes.isNotEmpty()) {
                 val notes = JSONObject()
                 bank.studyNotes.forEach { (id, note) -> notes.put(id, note.json()) }
@@ -6781,6 +6918,7 @@ object QuizRepository {
                         groupName = normalizeBankGroupName(bankJson.optString("groupName", DEFAULT_BANK_GROUP_NAME)),
                         chapters = readBankChapters(bankJson),
                         studyNotes = StudyNote.readAll(bankJson),
+                        recall = if (bankJson.has("recallV1")) readRecall(bankJson.getJSONObject("recallV1")) else emptyMap(),
                         practicedIds = bankJson.optJSONArray("practicedIds")?.let { ids ->
                             (0 until ids.length()).map { ids.getString(it) }.toSet()
                         }.orEmpty()

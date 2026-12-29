@@ -21,6 +21,7 @@ internal fun MatchingPanel(
     exam: Boolean,
     modifier: Modifier,
     recite: Boolean = false,
+    revealRecite: Boolean = recite,
     onActiveChoice: (String) -> Unit
 ) {
     val active = if (exam) quiz.examIndex else quiz.practiceIndex
@@ -59,7 +60,11 @@ internal fun MatchingPanel(
         indexes.forEach { i ->
             val q = questions[i]
             val selected = answer(i)
-            val reveal = recite || if (exam) quiz.examFinished else quiz.practiceResultCorrectAt(i) != null
+            val reveal = when {
+                recite -> revealRecite && (i == active || quiz.reciteRevealMode == "direct" && !quiz.recallDueSession)
+                exam -> quiz.examFinished
+                else -> quiz.practiceResultCorrectAt(i) != null
+            }
             Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = if (active == i) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
@@ -69,7 +74,7 @@ internal fun MatchingPanel(
                         modifier = Modifier.fillMaxWidth().clickable { focus(i) }, style = style)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         choices.forEach { choice ->
-                            FilterChip(selected = selected == choice.key, enabled = !reveal,
+                            FilterChip(selected = selected == choice.key, enabled = !recite && !reveal,
                                 label = { Text(choice.label) },
                                 onClick = {
                                     if (i == active) {
@@ -97,7 +102,7 @@ internal fun MatchingPanel(
                 }
             }
         }
-        if (current.commonAnalysis.isNotBlank() && (recite || if (exam) quiz.examFinished
+        if (current.commonAnalysis.isNotBlank() && (revealRecite || if (exam) quiz.examFinished
                 else indexes.all { quiz.practiceResultCorrectAt(it) != null })) {
             MathText("公共解析\n${current.commonAnalysis}", style = style)
         }

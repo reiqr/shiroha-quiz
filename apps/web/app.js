@@ -3,6 +3,7 @@ const APP_VERSION='V47：题库整理与学习记录修复';
 const RICH_CONTENT_VERSION_V57='shiroha-web-rich-v1';
 const BANK_DEFAULT_GROUP_V58='未分组';
 const CURRENT_SCHEMA_VERSION=1;
+let recallTaskTimer=null;
 let examAllocation=null;
 const KEY='shiroha_quiz_state_v28_4_c1';
 const LEGACY_KEYS=[];
@@ -2932,7 +2933,7 @@ function libraryDialog(title,content){
 }
 function previewDuplicates(bank){
   const keep=new Map(),pairs=[];
-  const linked=new Set([...Object.keys(bank.slashed||{}),...getFavoriteIdsV27(bank.id),...getWrongEntries(bank.id).map(e=>e.id),...(bank.practicedIds||[]),...Object.keys(bank.studyNotes||{})]);
+  const linked=new Set([...Object.keys(bank.slashed||{}),...getFavoriteIdsV27(bank.id),...getWrongEntries(bank.id).map(e=>e.id),...(bank.practicedIds||[]),...Object.keys(bank.studyNotes||{}),...Object.keys(bank.recallV1||{})]);
   for(const round of [practice,exam])for(const i of round?.items||[])if(i.bankId===bank.id)linked.add(i.question.id);
   for(const ref of state.savedRound?.refs||[])if(ref.bankId===bank.id)linked.add(ref.id);
   for(const record of state.records)for(const d of record.details||[])if((d.sourceBankId||record.bankId)===bank.id)linked.add(d.questionId);
@@ -3144,7 +3145,7 @@ function normalizeBankChapters(chapters){
 }
 function shareBank(bank){
   const out=serializeBankForCrossExportV53(bank);
-  delete out.practicedIds;delete out.studyNotes;delete out.slashed;
+  delete out.practicedIds;delete out.studyNotes;delete out.recallV1;delete out.slashed;
   return out;
 }
 function serializeBankForCrossExportV53(bank){
@@ -9498,10 +9499,16 @@ function savePracticeEditQuestionV120(){
     if(entry.id===oldQuestion.id)syncSnapshot(entry,'nativeQuestion');
   }
   syncSnapshot(state.crossPlatformMeta?.favoriteQuestions?.[bank.id]?.[oldQuestion.id],'question');
+  const oldRecall=bank.recallV1;
+  if(oldRecall&&Object.hasOwn(oldRecall,oldQuestion.id)&&roundQuestionSignature(next)!==roundQuestionSignature(oldQuestion)){
+    bank.recallV1={...oldRecall};
+    delete bank.recallV1[oldQuestion.id];
+  }
   bank.questions[index]=next;bank.updatedAt=now();
   try{saveSilent()}catch(error){
     for(const [entry,field,old] of snapshots)entry[field]=old;
     bank.questions[index]=oldQuestion;bank.updatedAt=oldUpdatedAt;
+    bank.recallV1=oldRecall;
     $('#edit-status').textContent=importSaveFailureTextV5911(error,'保存');$('#edit-status').className='notice warn';return;
   }
   (practice.items||[]).forEach(item=>{if(item&&item.bankId===bank.id&&(item.question===oldQuestion||practiceItemKeyV8916(item)===session.sessionKey))item.question=next});
@@ -9694,7 +9701,7 @@ async function confirmMultiBankImportV1120(groups,warnings){
 
 function renameActiveBank(){const b=activeBank();const val=$('#bank-rename-input').value.trim();if(!val){alert('请输入新的题库名称。');return}const oldGroup=bankGroupNameV58(b);b.name=val;b.groupName=normalizeBankGroupNameV58($('#bank-group-rename-input-v58')?.value??b.groupName);b.updatedAt=now();const scope=practiceScopeV8916();if(scope.type===PRACTICE_SCOPE_GROUP_V8916&&scope.value===oldGroup&&state.banks.every(x=>x.id===b.id||bankGroupNameV58(x)!==oldGroup)){ensurePracticeScopeV8916();toast('原分组已空，练习范围已更新。','warn')}$('#bank-rename-input').value=val;const g=$('#bank-group-rename-input-v58');if(g){g.dataset.lastBankIdV58='';}saveSilent();renderAll()}
 function duplicateActiveBank(){duplicateBankById(activeBank().id)}
-function duplicateBankById(id){const b=state.banks.find(x=>x.id===id);if(!b)return;const copy=JSON.parse(JSON.stringify(b));copy.id=makeId('bank');copy.name=b.name+' - 副本';copy.createdAt=now();copy.updatedAt=now();delete copy.studyNotes;delete copy.practicedIds;delete copy.slashed;copy.questions=(copy.questions||[]).map((q,i)=>({...q,id:makeId('q',i),number:q.number||i+1}));state.banks.push(copy);state.activeBankId=copy.id;openGroups.add(bankGroupNameV58(copy));saveSilent();renderAll()}
+function duplicateBankById(id){const b=state.banks.find(x=>x.id===id);if(!b)return;const copy=JSON.parse(JSON.stringify(b));copy.id=makeId('bank');copy.name=b.name+' - 副本';copy.createdAt=now();copy.updatedAt=now();delete copy.studyNotes;delete copy.recallV1;delete copy.practicedIds;delete copy.slashed;copy.questions=(copy.questions||[]).map((q,i)=>({...q,id:makeId('q',i),number:q.number||i+1}));state.banks.push(copy);state.activeBankId=copy.id;openGroups.add(bankGroupNameV58(copy));saveSilent();renderAll()}
 function newEmptyBank(){const name=prompt('请输入新题库名称：','新建空题库');if(!name)return;const groupName=normalizeBankGroupNameV58(prompt('请输入一级分组名称，可留空：','')||'');const bank={id:makeId('bank'),name:name.trim()||'新建空题库',groupName,createdAt:now(),updatedAt:now(),questions:[]};state.banks.push(bank);state.activeBankId=bank.id;openGroups.add(bankGroupNameV58(bank));saveSilent();renderAll()}
 function mergeBankIntoActive(){
   const source=state.banks.find(b=>b.id===$('#merge-bank-select').value),target=activeBank();
@@ -10321,6 +10328,182 @@ function renderSavedRound(){
     enterPracticeFocus();prewarmMathJaxV56();renderPracticeQuestion();
   };
 }
+// Browsing a card and revealing its answer are separate in active recall mode.
+function syncReciteOptions(){
+  const box=$('#recite-options');
+  box.hidden=$('#study-mode-choice').value!=='recite';
+  if(box.hidden)return;
+  const reveal=$('#recite-reveal-choice'),memory=$('#recite-memory');
+  memory.checked=state.settings.reciteMemoryEnabled===true;
+  reveal.value=state.settings.reciteRevealMode||'direct';
+  reveal.onchange=memory.onchange=e=>{
+    if(e.target===reveal&&reveal.value==='direct')memory.checked=false;
+    if(memory.checked&&reveal.value==='direct')reveal.value='tap';
+    const previous=state.settings;
+    state.settings={...previous,reciteRevealMode:reveal.value,reciteMemoryEnabled:memory.checked};
+    try{saveSilent()}catch(error){
+      state.settings=previous;
+      syncReciteOptions();
+      toast('背题设置未保存。'+error.message,'warn');
+    }
+  };
+}
+
+function reciteMemory(){
+  return practice.recallDue||state.settings.reciteMemoryEnabled===true;
+}
+function isReciteRevealed(item){
+  return practice.recite&&((!reciteMemory()&&!['tap','mask'].includes(state.settings.reciteRevealMode))||
+    practice.revealedKey===practiceItemKeyV8916(item));
+}
+function reciteFields(q){
+  const fields=[];
+  if(q.type==='short'||q.type==='blank'&&!isMultiBlankQuestionV58914(q)){
+    const text=q.answer.join(q.type==='short'?'\n\n':' / ');
+    if(text.trim())fields.push({field:'answer',label:'答案',text});
+  }
+  const text=String(q.analysis||'').replace(/!\[[^\]]*\]\(data:image\/[^)]+\)/gi,'').trim();
+  if(text)fields.push({field:'analysis',label:'解析',text});
+  return fields;
+}
+function editReciteMask(item,{field,label,text}){
+  let ranges=recallMasks(item,field,text).slice();
+  const dialog=document.createElement('dialog');
+  dialog.className='study-dialog recite-dialog';
+  dialog.innerHTML=`<h3>设置${label}遮罩</h3><p>选中文字，再点「添加遮罩」。</p>
+    <textarea readonly id="recite-mask-text" rows="6" aria-label="${label}原文"></textarea>
+    <div class="actions"><button id="recite-mask-add" class="ghost">添加遮罩</button>
+    <button id="recite-mask-clear" class="ghost">清空</button></div>
+    <div id="recite-mask-list"></div>
+    <footer class="actions"><button id="recite-mask-cancel" class="ghost">取消</button>
+    <button id="recite-mask-save" class="primary">保存</button></footer>`;
+  document.body.append(dialog);
+  dialog.onclose=()=>dialog.remove();
+  const input=dialog.querySelector('textarea');
+  input.value=text;
+  function render(){
+    const list=dialog.querySelector('#recite-mask-list');
+    list.replaceChildren();
+    ranges.forEach(([start,end],i)=>{
+      const chip=document.createElement('button');
+      chip.className='ghost mini-btn';
+      chip.textContent='移除 '+(i+1)+' · '+text.slice(start,Math.min(end,start+24));
+      chip.onclick=()=>{ranges.splice(i,1);render()};
+      list.append(chip);
+    });
+  }
+  $('#recite-mask-add').onclick=()=>{
+    const start=input.selectionStart,end=input.selectionEnd;
+    if(!text.slice(start,end).trim()){input.focus();return}
+    ranges.push([start,end]);
+    ranges=ranges.sort((a,b)=>a[0]-b[0]).reduce((merged,[a,b])=>{
+      const last=merged.at(-1);
+      if(last&&a<last[1])last[1]=Math.max(last[1],b);
+      else merged.push([a,b]);
+      return merged;
+    },[]);
+    input.setSelectionRange(end,end);
+    render();
+  };
+  $('#recite-mask-clear').onclick=()=>{ranges=[];render()};
+  $('#recite-mask-cancel').onclick=()=>dialog.close();
+  $('#recite-mask-save').onclick=()=>{
+    if(!saveRecallMasks(item,field,text,ranges))return;
+    dialog.close();
+    practice.revealedKey=null;
+    renderPracticeQuestion();
+  };
+  render();
+  dialog.showModal();
+}
+
+function renderRecitePrompt(item,q){
+  const box=$('#p-feedback');
+  const parts=[];
+  const part=answer=>{
+    parts.push(answer);
+    return `<button class="ghost mini-btn" data-recite-part="${parts.length-1}" aria-label="揭晓第 ${parts.length} 处">〔${parts.length}〕</button>`;
+  };
+  let hints='';
+  if(state.settings.reciteRevealMode==='mask'){
+    if(isMultiBlankQuestionV58914(q)){
+      hints=q.blankAnswers.map((answers,i)=>`<p>第 ${i+1} 空　${part(answers.join(' / '))}</p>`).join('');
+    }
+    const fields=reciteFields(q);
+    for(const {field,label,text} of fields){
+      const ranges=recallMasks(item,field,text);
+      if(!ranges.length)continue;
+      let cursor=0;
+      hints+='<b>'+label+'</b><p class="recite-passage">';
+      for(const [a,b] of ranges){
+        hints+=esc(text.slice(cursor,a))+part(text.slice(a,b));
+        cursor=b;
+      }
+      hints+=esc(text.slice(cursor))+'</p>';
+    }
+    if(!hints&&fields.length)hints='<small>本题尚未设置遮罩，揭晓后可选择要隐藏的文字。</small>';
+  }
+  box.innerHTML=`<div class="feedback recite-answer">${hints}<div class="actions">
+      <button id="recite-show" class="primary">${parts.length?'全部揭晓':'揭晓答案与解析'}</button>
+    </div></div>`;
+  box.querySelectorAll('[data-recite-part]').forEach(button=>button.onclick=()=>{
+    button.replaceWith(document.createTextNode(parts[Number(button.dataset.recitePart)]));
+  });
+  $('#recite-show').onclick=()=>{
+    practice.revealedKey=practiceItemKeyV8916(item);
+    showAnsweredStateV26(q,getPracticeAnswerStateV26(practice.revealedKey));
+  };
+}
+
+function renderReciteAnswer(item,q,order){
+  const box=$('#p-feedback'),key=practiceItemKeyV8916(item);
+  const answers=q.type==='cloze'?q.clozeItems.map(c=>c.answer+(c.analysis?' · '+c.analysis:'')):
+    isMultiBlankQuestionV58914(q)?q.blankAnswers.map(a=>a.join(' / ')):displayAnswerKeys(q,q.answer,order);
+  box.innerHTML=`<div class="feedback recite-answer"><b>参考答案</b>　${answers.length?answers.map(renderQuestionContent).join('；'):'未提供'}${q.analysis?'<p>'+choiceContent(q.analysis)+'</p>':''}</div>`;
+  if(state.settings.reciteRevealMode==='mask'){
+    const tools=document.createElement('div');
+    tools.className='actions';
+    reciteFields(q).forEach((entry,i)=>{
+      const button=document.createElement('button');
+      button.className='ghost mini-btn';
+      if(!i)button.id='recite-edit-mask';
+      button.textContent='设置'+entry.label+'遮罩';
+      button.onclick=()=>editReciteMask(item,entry);
+      tools.append(button);
+    });
+    const hide=document.createElement('button');
+    hide.className='ghost mini-btn';
+    hide.textContent='重新遮住';
+    hide.onclick=()=>{practice.revealedKey=null;renderPracticeQuestion()};
+    tools.append(hide);
+    box.append(tools);
+  }
+  if(!reciteMemory())return;
+  const labels=['忘记','困难','记得','轻松'];
+  const last=recallEntry(item).reviews?.at(-1);
+  const rating=last&&last[0]===getPracticeAnswerStateV26(key).reciteRatedAt?last[1]:null;
+  if(rating){
+    box.insertAdjacentHTML('beforeend',`<button class="ghost" id="recite-undo">已评为${labels[rating-1]} · 撤销</button>`);
+    $('#recite-undo').onclick=()=>{
+      if(recallEntry(item).reviews?.at(-1)?.[0]!==last[0]||!undoRecallRating(item))return;
+      setPracticeAnswerStateV26(key,{reciteRatedAt:null});
+      renderReciteAnswer(item,q,order);
+    };
+    return;
+  }
+  box.insertAdjacentHTML('beforeend',`<div class="recite-rating">${labels.map((label,i)=>
+    `<button class="ghost" data-recite-rate="${i+1}">${label}<small>${esc(recallInterval(item,i+1))}</small></button>`
+  ).join('')}</div>`);
+  box.querySelectorAll('[data-recite-rate]').forEach(button=>button.onclick=()=>{
+    const grade=Number(button.dataset.reciteRate);
+    if(currentPracticeItemV8916()!==item||button.disabled||!rateRecall(item,grade))return;
+    button.disabled=true;
+    setPracticeAnswerStateV26(key,{reciteRatedAt:recallEntry(item).reviews.at(-1)[0]});
+    if(practice.idx+1<practice.items.length)navigatePractice(practice.idx+1);
+    else renderReciteAnswer(item,q,order);
+  });
+}
+
 function reciteStats(){
   const visited=Object.values(practice.answerState).filter(s=>s.revealed).length;
   return `<div id="practice-stat-card-v30" class="practice-stat-card-v30">
@@ -11024,6 +11207,7 @@ function syncPracticeStartModeFieldsV58916(){
   rangeInput.hidden=!custom;rangeInput.disabled=!custom;limitControl.hidden=custom;if(rangeLabel)rangeLabel.textContent=locate?'定位到题号':custom?'自选题号':'题量';
 }
 function syncPracticeStartUiV58916(preferContinue=false){
+  syncReciteOptions();
   renderSavedRound();
   const start=$('#start-practice-btn');
   if(start)start.textContent=$('#study-mode-choice')?.value==='recite'?'开始背题':'开始练习';
@@ -11152,6 +11336,7 @@ function renderPracticeQuestion(done=false){
   if(done||practice.idx>=practice.items.length){finishPractice();return}
   const item=currentPracticeItemV8916();const q=practiceQuestionV8916(item);const key=practiceItemKeyV8916(item);const bid=practiceItemBankIdV8916(item);const st=getPracticeAnswerStateV26(key);const fav=isFavoriteV27(q.id,bid);const groupTitle=practice.scopeType==='GROUP'?`${practice.scopeName} · 分组练习`:'刷题练习';
   if(practice.recite){
+    if(practice.revealedKey!==key)practice.revealedKey=null;
     Object.assign(st,{revealed:true,answered:false});
     setPracticeAnswerStateV26(key,st);
   }
@@ -11186,7 +11371,7 @@ function renderPracticeQuestion(done=false){
   if(practice.recite){
     $('#p-submit').hidden=true;$('#p-reveal').hidden=true;
     $('#practice-card .practice-actions-v44').insertAdjacentHTML('beforeend',`<div class="recite-jump"><label for="recite-number">范围序号</label><input id="recite-number" type="number" min="1" max="${practice.baseItemKeys.length}" value="${practice.rangeNumbers[practice.idx]}"><button type="button" class="ghost" id="recite-go">跳转</button></div>`);
-    $('#practice-card .practice-focus-head b').textContent='背题 · '+item.bankName;
+    $('#practice-card .practice-focus-head b').textContent=(practice.recallDue?'到期背诵':'背题')+' · '+item.bankName;
     if(practice.idx===practice.items.length-1)$('#p-next').textContent='完成背题';
   }
   $('#p-save-round').onclick=saveRoundAndExit;
@@ -11240,13 +11425,17 @@ function showAnsweredStateV26(q,st){
   lockPracticeInputs();
   focusStudy(null,null);
   const order=sessionOptionOrder(practice,currentPracticeItemV8916());
+  if(practice.recite){
+    const item=currentPracticeItemV8916();
+    $('#practice-card .answer-input-wrap')?.remove();
+    if(!isReciteRevealed(item))return renderRecitePrompt(item,q);
+    markOptions('#practice-card',q,[]);
+    renderReciteAnswer(item,q,order);
+    renderPracticeAiPanelV613();
+    return;
+  }
   markOptions('#practice-card',q,st.chosen||[]);
   $('#p-feedback').innerHTML=`<div class="feedback ${st.revealed?'warn':st.correct?'ok':'bad'}"><b>${st.revealed?'已显示参考答案':st.correct?'✓ 回答正确':'✕ 这题要再看一遍'}</b>${isMultiBlankQuestionV58914(q)?renderMultiBlankComparisonV58914(q.blankAnswers,st.chosen||[],true):'｜'+feedbackAnswerHtmlV58914(q,st.chosen||[],order)}${q.analysis?'<br>解析：'+choiceContent(q.analysis):''}</div>`;
-  if(practice.recite){
-    const answers=q.type==='cloze'?q.clozeItems.map(c=>c.answer+(c.analysis?' · '+c.analysis:'')):
-      isMultiBlankQuestionV58914(q)?q.blankAnswers.map(a=>a.join(' / ')):displayAnswerKeys(q,q.answer,order);
-    $('#p-feedback').innerHTML=`<div class="feedback recite-answer"><b>参考答案</b>　${answers.length?answers.map(renderQuestionContent).join('；'):'未提供'}${q.analysis?'<p>'+choiceContent(q.analysis)+'</p>':''}</div>`;
-  }
   const sub=$('#p-submit'),rev=$('#p-reveal');if(sub)sub.disabled=true;if(rev)rev.disabled=true;renderPracticeAiPanelV613();
 }
 function showSubjectiveFeedback(item,chosen,reveal){lockPracticeInputs();focusStudy(null,null);const q=practiceQuestionV8916(item),key=practiceItemKeyV8916(item),user=chosen.join('；')||'未填写';setPracticeAnswerStateV26(key,{chosen,revealed:!!reveal,pendingGrade:true});$('#p-feedback').innerHTML=`<div class="feedback warn"><b>你的作答：</b><div class="q-multiline-text">${renderQuestionContent(user)}</div><b>参考答案：</b><div class="q-multiline-text">${renderQuestionContent(q.answer.join('；')||'未提供')}</div>${q.analysis?'<b>解析：</b><div class="q-multiline-text">'+choiceContent(q.analysis)+'</div>':''}<div class="actions"><button class="primary" id="p-self-right">判为正确</button><button class="danger" id="p-self-wrong">判为错误</button></div></div>`;$('#p-submit').disabled=true;$('#p-reveal').disabled=true;$('#p-self-right').onclick=()=>{recordPracticeAnswer(item,chosen,true);$('#p-self-right').disabled=true;$('#p-self-wrong').disabled=true;saveSilent();renderStats();renderPracticeQuestion()};$('#p-self-wrong').onclick=()=>{recordPracticeAnswer(item,chosen,false);$('#p-self-right').disabled=true;$('#p-self-wrong').disabled=true;saveSilent();renderStats();renderPracticeQuestion()};renderPracticeAiPanelV613()}
@@ -11274,6 +11463,7 @@ function aiSingleSessionV613(key){
 }
 function aiSingleAllowedV613(item){
   if(!item)return false;
+  if(practice.recite&&!isReciteRevealed(item))return false;
   const st=getPracticeAnswerStateV26(practiceItemKeyV8916(item));
   return !!(st.answered||st.revealed||(practiceQuestionV8916(item).type==='short'&&st.chosen?.some(value=>String(value).trim())&&$('#p-self-right')));
 }
@@ -11549,7 +11739,7 @@ function buildBackupPayloadV23(banks,exportType='selected_banks',includeAll=fals
   const wrongBook={};Object.keys(state.wrongBook||{}).forEach(id=>{if(includeAll||bankIds.has(id))wrongBook[id]=state.wrongBook[id]});
   const favorites={};Object.keys(state.favorites||{}).forEach(id=>{if(includeAll||bankIds.has(id))favorites[id]=state.favorites[id]});
   const exportedBanks=(banks||[]).map(serializeBankForCrossExportV53);
-  if(!includeAll)exportedBanks.forEach(bank=>{delete bank.practicedIds;delete bank.studyNotes;delete bank.slashed});
+  if(!includeAll)exportedBanks.forEach(bank=>{delete bank.practicedIds;delete bank.studyNotes;delete bank.recallV1;delete bank.slashed});
   const webRecords=includeAll?(state.records||[]):[];
   const webSettings=includeAll?(state.settings||{}):{};
   const crossPlatform=includeAll?buildNativeInteropStateV24(exportedBanks):null;
@@ -11772,6 +11962,7 @@ function normalizeBackupPayloadV23(data,fileName){
       createdAt:b.createdAt||now(),updatedAt:b.updatedAt||now(),questions,
       practicedIds:Array.isArray(b.practicedIds)?b.practicedIds.map(String):[],
       ...(b.studyNotes?{studyNotes:readBankNotes(b)}:{}),
+      ...(b.recallV1?{recallV1:readRecallData(b.recallV1,questions)}:{}),
       ...(Array.isArray(b.chapters)?{chapters:normalizeBankChapters(b.chapters)}:{})};
   });
   const slashed=cross?.slashedQuestions||data.slashedQuestions||[];
@@ -12752,12 +12943,17 @@ function saveBankEditSessionV45(){
   const name=($('#import-bank-name')?.value||bank.name||'题库').trim()||bank.name||'题库';
   const groupName=readImportBankGroupV58();
   const oldGroupName=bankGroupNameV58(bank);
-  const previous={name:bank.name,groupName:bank.groupName,updatedAt:bank.updatedAt,questions:bank.questions,studyNotes:bank.studyNotes,slashed:bank.slashed};
+  const previous={name:bank.name,groupName:bank.groupName,updatedAt:bank.updatedAt,questions:bank.questions,studyNotes:bank.studyNotes,recallV1:bank.recallV1,slashed:bank.slashed};
   bank.name=name;
   bank.groupName=groupName;
   bank.updatedAt=now();
   bank.questions=importCache.map((q,i)=>cleanImportedQuestion({...q,id:q.id||makeId('q',i),number:q.number||i+1}));
   if(bank.studyNotes)bank.studyNotes=readBankNotes(bank);
+  if(bank.recallV1){
+    const old=new Map(previous.questions.map(q=>[q.id,q]));
+    const unchanged=bank.questions.filter(q=>old.has(q.id)&&roundQuestionSignature(q)===roundQuestionSignature(old.get(q.id)));
+    bank.recallV1=readRecallData(bank.recallV1,unchanged);
+  }
   if(bank.slashed)bank.slashed=validSlashes(bank);
   try{saveSilent()}catch(error){
     Object.assign(bank,previous);
@@ -12948,7 +13144,7 @@ function timeLabel(sec){
   const t=Math.floor(sec);
   return t>=3600?Math.floor(t/3600)+' 小时 '+Math.floor(t/60)%60+' 分':t>=60?Math.floor(t/60)+' 分 '+t%60+' 秒':t+' 秒';
 }
-function startStudyItems(items,name){
+function startStudyItems(items,name,recallDue=false){
   if(!items.length||!canReplacePractice())return;
   if(document.body.classList.contains('exam-focus'))return;
   resetAiSinglePracticeV613();
@@ -12956,6 +13152,7 @@ function startStudyItems(items,name){
   const banks=new Set(items.map(i=>i.bankId));
   practice={items,idx:0,answered:0,correct:0,wrong:0,start:Date.now(),details:[],answerState:{},
     scopeType:banks.size>1?'GROUP':'BANK',scopeName:name,scopeValue:items[0].bankId,shuffleOptions:studyPreferences().shufflePractice,optionOrders:{}};
+  if(recallDue)Object.assign(practice,{recite:true,recallDue:true,baseItemKeys:items.map(practiceItemKeyV8916),rangeNumbers:items.map((_,i)=>i+1)});
   enterPracticeFocus();prewarmMathJaxV56();updateShellLayoutByView('practice');renderPracticeQuestion();
 }
 function bookItems(page){
@@ -13350,6 +13547,7 @@ function renderInsights(){
   const {total,practiceCount,exams,mean,longest}=studySummary(rows);
   $('#insight-tasks').innerHTML='<h3>今日待办</h3>'+['到期错题','未练新题','收藏未练','错后未复习','重点错题'].map((name,i)=>`<button class="study-task" ${tasks[i].length?'':'disabled'}><span>${name}</span><b>${tasks[i].length}　›</b></button>`).join('');
   $$('#insight-tasks button').forEach((button,i)=>button.onclick=()=>startStudyItems(tasks[i].slice(0,20),button.firstChild.textContent));
+  showRecallTask(banks,items);
   $('#insight-chart').innerHTML=`<div class="section-head"><h3>题目分布</h3><span class="muted">覆盖率 ${n?(done*100/n).toFixed(1)+'%':'—'}</span></div>
     <div class="study-chart"><div class="study-ring" style="background:conic-gradient(${n?stops.join(','):'var(--line),var(--line)'})"><b>${n}</b></div>
     <div>${['普通已练','已掌握','待复习','薄弱','未做'].map((t,i)=>`<button class="study-key"><i style="background:${colors[i]}"></i>${t}<b>${counts[i]} ›</b></button>`).join('')}</div></div>`;
@@ -13642,6 +13840,131 @@ function mountInkPreview(q){
       panel.append(label,canvas);
     }
   };
+}
+// FSRS-6 · 90% retention. Keep this calculation and the portable rating log in sync with Recall.kt.
+function scheduleRecall(card,rating,now){
+  const day=86400000;
+  const initial=g=>6.4133+1-Math.exp(.8334*(g-1));
+  let stability=[.212,1.2931,2.3065,8.2956][rating-1], difficulty=initial(rating);
+  if(card){
+    const {stability:s,difficulty:d,last}=card;
+    const days=Math.max(0,Math.floor((now-last)/day));
+    difficulty=.001*initial(4)+.999*(d-3.0194*(rating-3)*(10-d)/9);
+    if(!days){
+      const factor=Math.exp(.5425*(rating-3+.0912))*s**(-.0658);
+      stability=s*(rating>=3?Math.max(1,factor):factor);
+    }else{
+      const recall=(1+(.9**(-1/.1542)-1)*days/s)**(-.1542);
+      if(rating===1){
+        stability=Math.min(s/Math.exp(.5425*.0912),1.4835*d**(-.0614)*((s+1)**.2629-1)*Math.exp((1-recall)*1.6483));
+      }else{
+        const adjustment=rating===2 ? .6014:rating===4?1.8729:1;
+        stability=s*(1+Math.exp(1.8722)*(11-d)*s**(-.1666)*(Math.exp((1-recall)*.796)-1)*adjustment);
+      }
+    }
+  }
+  const interval=rating===1?600000:Math.min(36500,Math.max(1,Math.round(stability)))*day;
+  return {stability:Math.max(.001,stability),difficulty:Math.max(1,Math.min(10,difficulty)),last:now,due:now+interval};
+}
+function validMaskRanges(ranges){
+  return Array.isArray(ranges)&&ranges.every((r,i)=>Array.isArray(r)&&r.length===2&&r.every(Number.isSafeInteger)
+    &&r[0]>=(i?ranges[i-1][1]:0)&&r[1]>r[0]&&r[1]<=2147483647);
+}
+function readRecallData(raw,questions){
+  const ids=new Set(questions.map(q=>String(q.id)));
+  const bad=()=>{throw new Error('记忆复习记录或遮罩格式无效，请核对备份。')};
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))bad();
+  const entries=[];
+  for(const [id,value] of Object.entries(raw)){
+    if(!ids.has(id))continue;
+    if(!value||typeof value!=='object'||Array.isArray(value))bad();
+    const clean={};
+    if('reviews' in value){
+      if(!Array.isArray(value.reviews)||!value.reviews.every(pair=>Array.isArray(pair)&&pair.length===2&&pair.every(Number.isSafeInteger)
+        &&pair[0]>0&&pair[0]<=253402300799999&&pair[1]>=1&&pair[1]<=4))bad();
+      clean.reviews=value.reviews;
+    }
+    for(const field of ['answer','analysis']){
+      if(!(field in value))continue;
+      const mask=value[field];
+      if(typeof mask?.signature!=='string'||!validMaskRanges(mask.ranges))bad();
+      clean[field]={signature:mask.signature,ranges:mask.ranges};
+    }
+    entries.push([id,clean]);
+  }
+  return Object.fromEntries(entries);
+}
+function maskSignature(text){
+  let hash=0;
+  for(let i=0;i<text.length;i++)hash=(Math.imul(31,hash)+text.charCodeAt(i))|0;
+  return text.length+':'+hash;
+}
+function recallEntry(item){
+  const data=state.banks.find(b=>b.id===item.bankId)?.recallV1;
+  return data&&Object.hasOwn(data,item.question.id)?data[item.question.id]:{};
+}
+function recallMasks(item,field,text){
+  const mask=recallEntry(item)[field];
+  return mask&&mask.signature===maskSignature(text)&&mask.ranges.every(r=>r[1]<=text.length)?mask.ranges.map(r=>r.slice()):[];
+}
+function updateRecall(item,entry){
+  const bank=state.banks.find(b=>b.id===item.bankId),id=item.question.id;
+  if(!bank?.questions.some(q=>q.id===id))return false;
+  const previous=bank.recallV1;
+  bank.recallV1={...previous,[id]:entry};
+  if(!entry.reviews?.length&&!entry.answer&&!entry.analysis)delete bank.recallV1[id];
+  try{saveSilent();return true}
+  catch(error){bank.recallV1=previous;toast('未能保存记忆复习：'+error.message,'warn');return false}
+}
+function saveRecallMasks(item,field,text,ranges){
+  if(!['answer','analysis'].includes(field))return false;
+  const sorted=ranges.map(r=>r.slice()).sort((a,b)=>a[0]-b[0]);
+  if(!validMaskRanges(sorted)||sorted.some(r=>r[1]>text.length))return false;
+  const entry={...recallEntry(item)};
+  if(sorted.length)entry[field]={signature:maskSignature(text),ranges:sorted};
+  else delete entry[field];
+  return updateRecall(item,entry);
+}
+function recallCard(entry){
+  return entry?.reviews?.reduce((card,[at,rating])=>scheduleRecall(card,rating,at),null);
+}
+function recallInterval(item,rating){
+  const next=scheduleRecall(recallCard(recallEntry(item)),rating,Date.now());
+  return rating===1?'10 分钟':((next.due-next.last)/86400000)+' 天';
+}
+function rateRecall(item,rating){
+  if(![1,2,3,4].includes(rating))return false;
+  const entry=recallEntry(item);
+  return updateRecall(item,{...entry,reviews:[...(entry.reviews||[]),[Date.now(),rating]]});
+}
+function undoRecallRating(item){
+  const entry=recallEntry(item);
+  return !!entry.reviews?.length&&updateRecall(item,{...entry,reviews:entry.reviews.slice(0,-1)});
+}
+function showRecallTask(banks,items){
+  clearTimeout(recallTaskTimer);
+  const data=new Map(banks.filter(b=>b.recallV1).map(b=>[b.id,b.recallV1]));
+  if(!data.size)return;
+  const scheduled=[];
+  for(const item of items){
+    const card=recallCard(data.get(item.bankId)?.[item.question.id]);
+    if(card)scheduled.push({item,due:card.due});
+  }
+  if(!scheduled.length)return;
+  scheduled.sort((a,b)=>a.due-b.due);
+  const btn=document.createElement('button');
+  btn.id='due-recall';btn.className='study-task';
+  $('#insight-tasks').append(btn);
+  function refresh(){
+    if(!btn.isConnected)return;
+    const now=Date.now(),due=scheduled.filter(s=>s.due<=now);
+    btn.innerHTML='<span>到期背诵</span><b>'+due.length+'　›</b>';
+    btn.disabled=!due.length;
+    btn.onclick=()=>startStudyItems(due.slice(0,20).map(s=>s.item),'到期背诵',true);
+    const next=scheduled[due.length];
+    if(next)recallTaskTimer=setTimeout(refresh,Math.min(86400000,next.due-now));
+  }
+  refresh();
 }
 function readBankNotes(bank){
   const notes=bank.studyNotes;

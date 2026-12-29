@@ -744,6 +744,14 @@ fun PracticeScreen(
         }
 
         val currentSessionKey = QuizRepository.currentPracticeSessionKey().orEmpty()
+        val memoryReview = isReciteMode && (QuizRepository.reciteMemoryEnabled || QuizRepository.recallDueSession)
+        val reciteMode = when {
+            QuizRepository.reciteRevealMode == "mask" -> "mask"
+            memoryReview -> "tap"
+            else -> QuizRepository.reciteRevealMode
+        }
+        var showReciteAnswer by rememberSaveable(currentSessionKey, round.seed, reciteMode) { mutableStateOf(false) }
+        val reciteRevealed = isReciteMode && (reciteMode == "direct" || showReciteAnswer)
         val savedResult = QuizRepository.practiceAnswerResults[currentSessionKey]
         val effectiveResult = result ?: savedResult?.let { saved ->
             QuestionCheckResult(
@@ -1147,7 +1155,7 @@ fun PracticeScreen(
         if (wide && (isPracticeProgressExpanded || isPracticeComplete)) {
             LaunchedEffect(isPracticeProgressExpanded, isPracticeComplete) { reviewScrollState.scrollTo(0) }
         }
-        val canShowSingleQuestionAiAnalysis = question.type != QuestionType.CLOZE && QuizRepository.aiSingleQuestionAnalysisEnabled && (isReciteMode || effectiveResult != null)
+        val canShowSingleQuestionAiAnalysis = question.type != QuestionType.CLOZE && QuizRepository.aiSingleQuestionAnalysisEnabled && (reciteRevealed || effectiveResult != null)
         val singleQuestionAiSession = singleQuestionAiSessions[currentSessionKey] ?: SingleQuestionAiSessionState()
         var showSingleQuestionAiReanalyzeConfirm by rememberSaveable(currentSessionKey) { mutableStateOf(false) }
         var showSingleQuestionAiSaveConfirm by rememberSaveable(currentSessionKey) { mutableStateOf(false) }
@@ -1456,7 +1464,7 @@ fun PracticeScreen(
             }
             if (question.isMatching) {
                 MatchingPanel(question, displayOptions.map { MatchingChoice(it.originalKey, it.displayKey, it.text) },
-                    false, Modifier.fillMaxWidth().questionInkLayer(questionInk, "stem"), isReciteMode) { key ->
+                    false, Modifier.fillMaxWidth().questionInkLayer(questionInk, "stem"), isReciteMode, reciteRevealed) { key ->
                     QuizRepository.toggleAnswer(key, false)
                     if (!isBatchPractice && QuizRepository.practiceAutoSubmitEnabled) submitCurrentPracticeQuestion()
                     else if (isBatchBeforeSubmit && QuizRepository.practiceBatchAutoNextEnabled)
@@ -1493,7 +1501,7 @@ fun PracticeScreen(
                         question = question,
                         values = displayedSelection,
                         enabled = !isSubmitted && !isBatchSubmitted && !isReciteMode,
-                        showCorrect = isSubmitted || isBatchSubmitted || isReciteMode,
+                        showCorrect = isSubmitted || isBatchSubmitted || reciteRevealed,
                         onAnswer = QuizRepository::updatePracticeClozeAnswer
                     )
                     }
@@ -1511,7 +1519,7 @@ fun PracticeScreen(
                                 optionKey = option.originalKey,
                                 correctAnswers = effectiveCorrectAnswersForDisplay,
                                 result = effectiveResult,
-                                revealAnswer = isReciteMode
+                                revealAnswer = reciteRevealed
                             ),
                             onClick = {
                                 if (!isSubmitted && !isReciteMode) {
@@ -1541,7 +1549,7 @@ fun PracticeScreen(
 
                 QuestionType.BLANK -> {
                     if (isReciteMode) {
-                        NoticeCard("背题模式下直接查看参考答案和解析。")
+                        if (reciteMode == "direct") NoticeCard("背题模式下直接查看参考答案和解析。")
                     } else if (MultiBlankSupport.hasStructuredAnswers(question)) {
                         MultiBlankAnswerInputs(
                             blankCount = question.blankAnswers.size,
@@ -1561,7 +1569,7 @@ fun PracticeScreen(
 
                 QuestionType.SHORT -> {
                     if (isReciteMode) {
-                        NoticeCard("背题模式下直接查看参考答案和解析。")
+                        if (reciteMode == "direct") NoticeCard("背题模式下直接查看参考答案和解析。")
                     } else {
                         SubjectiveAnswerEditor(
                             type = question.type,
@@ -1586,6 +1594,11 @@ fun PracticeScreen(
         }
         val review: @Composable ColumnScope.() -> Unit = {
             if (!wide) Spacer(Modifier.height(10.dp))
+            if (isReciteMode && !reciteRevealed) {
+                key(round.seed, currentSessionKey) {
+                    RecitePrompt(question, noteBank?.id, reciteMode == "mask") { showReciteAnswer = true }
+                }
+            }
             if (!isReciteMode && isBatchBeforeSubmit) {
                 ActionPillButton(
                     Icons.Rounded.CheckCircle,
@@ -1647,7 +1660,7 @@ fun PracticeScreen(
                 MissingAnswerAiReferenceStatus.LOADING -> true
                 else -> isReciteMode || isSubmitted
             }
-            if (showReference) {
+            if (showReference && !isReciteMode) {
                 Spacer(Modifier.height(10.dp))
                 MissingAnswerAiReferenceCard(
                     currentMissingAnswerAiState.copy(
@@ -1774,7 +1787,7 @@ fun PracticeScreen(
                 )
             }
 
-            if (isReciteMode || effectiveResult != null) {
+            if (reciteRevealed || effectiveResult != null) {
                 val temporaryAiAnswerText = currentTemporaryAiDisplayAnswer.takeIf { it.isNotBlank() }
                 val answerText = temporaryAiAnswerText ?: when (question.type) {
                     QuestionType.SINGLE,
@@ -1823,6 +1836,16 @@ fun PracticeScreen(
                     style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (reciteRevealed && noteBank != null && (memoryReview || reciteMode == "mask")) {
+                    key(round.seed, currentSessionKey) {
+                        ReciteReviewActions(
+                            question, noteBank.id, reciteMode == "mask", memoryReview,
+                            currentSessionKey,
+                            onHide = { showReciteAnswer = false },
+                            onRated = { if (canGoNextPractice) goNextPractice() }
+                        )
+                    }
+                }
                 if (canShowSingleQuestionAiAnalysis) {
                     Spacer(Modifier.height(14.dp))
                     SingleQuestionAiAnalysisPanel(
@@ -2537,12 +2560,7 @@ private fun PracticeSetupPanel(
             },
             inlineRules = {
                 when {
-                    reciteMode -> Text(
-                        "直接看答案和解析，本轮不计成绩。",
-                        modifier = Modifier.heightIn(min = 24.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    reciteMode -> ReciteSetup()
                     batch -> PracticeSetupSwitch(
                         "选后自动切题", QuizRepository.practiceBatchAutoNextEnabled,
                         detail = "单选、判断选后切题。整组提交后判分。"
