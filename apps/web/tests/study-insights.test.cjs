@@ -4,7 +4,7 @@ const path=require('node:path');
 const vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'..','app.js'),'utf8');
 const test=source.replace(/\ninit\(\);\s*\n\}\)\(\);/,
-  'globalThis.api={roundQuestionSignature,applyNormalizedBackupV378,applyExamScore,normalizeQuestion,state,practiceScopeV8916,filteredExamItemsV113,rangeBanks,normalizeBackupPayloadV23,buildBackupPayloadV23,hydrateStudyState,scopedRecords,studySummary,progressPool,focusStudy,timedDetail,reportRows,reportHits,repeatHits,hitAccuracy,sortQuestionEntries,medianTime,bandOf,mergeQuestions,chapterRangeRows,shareBank,restoreRound,studyMarkdown,practiceProgressKeyV58916};})();');
+  'globalThis.api={recordQuestionHtml,makeAnswerDetail,roundQuestionSignature,applyNormalizedBackupV378,applyExamScore,normalizeQuestion,state,practiceScopeV8916,filteredExamItemsV113,rangeBanks,normalizeBackupPayloadV23,buildBackupPayloadV23,hydrateStudyState,scopedRecords,studySummary,progressPool,focusStudy,timedDetail,reportRows,reportHits,repeatHits,hitAccuracy,sortQuestionEntries,medianTime,bandOf,mergeQuestions,chapterRangeRows,shareBank,restoreRound,studyMarkdown,practiceProgressKeyV58916};})();');
 const filter={value:'new'};
 let clock=0;
 const context={console,window:{},document:{querySelector:s=>s==='#done-filter'?filter:null},
@@ -203,3 +203,22 @@ assert.ok(pair.every(q=>q.type==='single' && q.matchingGroupId==='time-1'));
 const exported=api.buildBackupPayloadV23(api.state.banks,'all_data',true).banks[0].questions.slice(-2);
 assert.ok(exported.every(q=>q.type==='MATCHING' && q.matchingGroupId==='time-1'));
 assert.equal(exported.map(q=>q.answer[0]).join(''),'CB');
+
+// #176: each answer in a multi-bank record must retain its own historical question.
+context.document.getElementById=()=>({});
+const original={...question,question:'长题干'.repeat(50)+'结尾',analysis:'向东流',
+  options:[{key:'A',text:'东 < 西'},{key:'B',text:'向西'}]};
+const detail=api.makeAnswerDetail({bankId:'removed',bankName:'地理',question:original},['B'],false,1,1);
+const record={bankId:api.state.banks[0].id,details:[detail]};
+original.options[0].text='修改后的选项';
+const html=api.recordQuestionHtml(record,detail,1);
+for(const part of ['原题库已删除或不可用','结尾','东 &lt; 西','向西','作答　B','参考　A','向东流'])assert.ok(html.includes(part),part);
+assert.ok(!html.includes('修改后的选项'));
+const legacy=api.recordQuestionHtml(record,{...detail,nativeQuestion:null,question:'旧题摘要'},2);
+assert.match(legacy,/未保存完整题目/);
+assert.match(legacy,/旧题摘要/);
+const picture='data:image/png;base64,AQ==';
+const mixed={...detail,sourceBankId:record.bankId,nativeQuestion:{...question,options:[{key:'A',text:'![图]('+picture+')'},{key:'B',text:'文字'}]}};
+const rendered=api.recordQuestionHtml(record,mixed,3);
+assert.ok(!rendered.includes('原题库已删除'));
+assert.ok(rendered.includes('文字')&&rendered.includes('放大选项图片')&&rendered.includes(picture));

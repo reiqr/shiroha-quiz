@@ -13149,6 +13149,24 @@ function renderInsights(){
   $$('#insight-time .study-stats button').forEach((b,i)=>b.onclick=()=>openReport([1,1,3,2][i],-1,i===1?'练习':i===2?'考试':mode));
   if(longest)$('#insight-time .study-task').onclick=()=>showRecord(longest.r,longest.d);
 }
+function recordQuestionHtml(record,d,number){
+  const q=d.nativeQuestion,bankId=d.sourceBankId||record.bankId;
+  const unavailable=bankId&&!state.banks.some(b=>b.id===bankId);
+  const notices=[];
+  if(unavailable)notices.push('原题库已删除或不可用');
+  if(!q)notices.push('此记录未保存完整题目，仅显示已有内容');
+  function options(item){
+    if(!item?.options?.length)return '';
+    return reviewOptions(item)||item.options.map(o=>`<div><b>${esc(o.key)}.</b> ${choiceContent(o.text)}</div>`).join('');
+  }
+  const cloze=(q?.clozeItems||[]).map(item=>`<div><b>第${esc(item.number)}空</b>${options(item)}</div>`).join('');
+  return `<article><b>第 ${number} 题 · ${esc(d.sourceBankName||record.bankName)} · ${secondsText(d.elapsedMs)}</b>
+    ${notices.length?`<div><small>${notices.join(' · ')}</small></div>`:''}
+    <div class="q-multiline-text">${renderQuestionBodyV83({question:q?.question||d.question,images:q?.images})}</div>
+    ${options(q)}${cloze}
+    <p>作答　${renderRecordAnswerCellV58914(d,'user')}　参考　${renderRecordAnswerCellV58914(d,'answer')}</p>
+    ${q?.analysis?`<div class="muted q-multiline-text">${choiceContent(q.analysis)}</div>`:''}</article>`;
+}
 function showRecord(row,target){
   const record=state.records.find(r=>r.id===row.id)||row;
   const dialog=$('#record-dialog'), details=record.details||[], stats=studySummary([record]);
@@ -13164,10 +13182,7 @@ function showRecord(row,target){
     const [prev,next]=dialog.querySelectorAll('.study-pages button');
     prev.onclick=()=>page(from-20);next.onclick=()=>page(from+20);
     const box=dialog.querySelector('.question-log');
-    box.innerHTML=details.slice(from,from+20).map((d,i)=>`<article><b>第 ${from+i+1} 题 · ${esc(d.sourceBankName||record.bankName)} · ${secondsText(d.elapsedMs)}</b>
-      <p>${renderQuestionContent(d.nativeQuestion?.question||d.question)}</p>${choiceReview(d.nativeQuestion)}
-      <div>作答　${renderRecordAnswerCellV58914(d,'user')}　参考　${renderRecordAnswerCellV58914(d,'answer')}</div>
-      ${d.nativeQuestion?.analysis?`<p class="muted">${esc(stripQuestionImages(d.nativeQuestion.analysis))}</p>`:''}</article>`).join('');
+    box.innerHTML=details.slice(from,from+20).map((d,i)=>recordQuestionHtml(record,d,from+i+1)).join('');
     box.querySelectorAll('article').forEach((el,i)=>{
       const d=details[from+i],key=reportKey(record,d);
       if(!d.questionId&&!d.nativeQuestion?.id)return;
