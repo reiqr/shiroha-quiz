@@ -791,6 +791,9 @@ object QuizRepository {
                 .apply()
         }
         saveStartupAppearance(context)
+        overwriteInfo = prefs.getString(KEY_OVERWRITE, null)?.let { JSONObject(it) }?.takeIf { info ->
+            banks.any { it.id == info.getString("bankId") } && overwriteFile(context, info.getBoolean("second")).isFile
+        }
         initialized = true
     }
 
@@ -1015,6 +1018,7 @@ object QuizRepository {
     fun deleteBank(context: Context, bankId: String) {
         appContext = context.applicationContext
         val removingBank = banks.firstOrNull { it.id == bankId } ?: return
+        discardOverwrite(context, bankId)
         BankAnalysisDrafts.save(context, bankId, emptyMap())
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().remove("batch_analysis_undo:$bankId").apply()
@@ -1408,6 +1412,336 @@ object QuizRepository {
         val updatedQuestions = bank.questions.filterNot { it.id == questionId }
         if (updatedQuestions.size == bank.questions.size) return false
         return replaceBankQuestions(context, bankId, updatedQuestions)
+    }
+
+    private const val KEY_OVERWRITE = "bank_overwrite_v1"
+    private var overwriteInfo by mutableStateOf<JSONObject?>(null)
+    val lastBankOverwriteSnapshotLabel: String? get() = overwriteInfo?.getString("label")
+    val hasBankOverwriteSnapshot: Boolean get() = overwriteInfo != null
+
+    // 先写备用文件，再将文件编号和新题库一起提交。失败时上次撤销仍有效。
+    private fun overwriteFile(context: Context, second: Boolean) =
+        File(context.filesDir, if (second) "bank_overwrite_snapshot_v1_b.json" else "bank_overwrite_snapshot_v1.json")
+
+    private fun discardOverwrite(context: Context, bankId: String? = null) {
+        val info = overwriteInfo ?: return
+        if (bankId != null && info.getString("bankId") != bankId) return
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().remove(KEY_OVERWRITE).apply()
+        overwriteInfo = null
+        overwriteFile(context, info.getBoolean("second")).delete()
+    }
+
+    private fun overwriteDigest(bytes: ByteArray) = android.util.Base64.encodeToString(
+        java.security.MessageDigest.getInstance("SHA-256").digest(bytes), android.util.Base64.NO_WRAP
+    )
+
+    private fun JSONObject.referencesBank(bankId: String): Boolean {
+        val refs = getJSONArray("refs")
+        return (0 until refs.length()).any { refs.getJSONArray(it).getString(0) == bankId }
+    }
+
+    private fun overwriteKeys(bank: QuizBank): Set<String> = buildSet {
+        add(bank.id)
+        add("BANK:${bank.id}")
+        add("GROUP:${normalizeBankGroupName(bank.groupName)}")
+        add(ChapterPracticeScope(bank.id, "").progressKey)
+        bank.chapters.forEach { add(ChapterPracticeScope(bank.id, it.id).progressKey) }
+        addAll(combinedChapterProgressKeys(bank.id))
+    }
+
+    // 题序可能改变。先找到旧游标所指的题，再计算它在新范围中的位置。
+    private fun remapOverwriteProgress(
+        before: List<QuizBank>, after: List<QuizBank>, bankId: String, keys: Set<String>, progress: Map<String, Int>
+    ): Map<String, Int> {
+        val updated = progress.toMutableMap()
+        for (key in keys) {
+            val position = progress[key] ?: continue
+            val chapters = if (key.startsWith("CHAPTER:")) {
+                setOf(key.removePrefix("CHAPTER:${bankId.length}:$bankId:"))
+            } else ChapterPracticeScope.combinedChapterIds(key, bankId)
+            fun pool(source: List<QuizBank>) = source.asSequence().filter { bank ->
+                if (key.startsWith("GROUP:")) normalizeBankGroupName(bank.groupName) == key.removePrefix("GROUP:")
+                else bank.id == bankId
+            }.flatMap { bank ->
+                bank.questions.asSequence().filter { question ->
+                    (chapters == null || question.chapterId in chapters) && !isQuestionSlashed(bank.id, question)
+                }.map { bank.id to it.id }
+            }
+            val cursor = pool(before).elementAtOrNull(position)
+            val next = pool(after).toList()
+            val index = next.indexOfFirst { it == cursor }
+            if (next.isEmpty()) updated.remove(key)
+            else updated[key] = if (index >= 0) index else position.coerceIn(0, next.lastIndex)
+        }
+        return updated
+    }
+
+    private fun saveBankOverwriteSnapshot(context: Context, oldBank: QuizBank): JSONObject? {
+        val bankId = oldBank.id
+        val keys = overwriteKeys(oldBank)
+        val root = JSONObject()
+            .put("bank", banksToJson(listOf(oldBank), includeRecall = true))
+            .put("wrong", wrongBookToJson(wrongBook.filter { it.bankId == bankId }))
+            .put("favorites", favoriteQuestionsToJson(favoriteQuestions.filter { it.bankId == bankId }))
+            .put("slashed", slashedQuestionsToJson(slashedQuestions.filter { it.bankId == bankId }))
+            .put("progress", sequentialProgressToJson(practiceSequentialProgress.filterKeys { it in keys }))
+            .put("recite", sequentialProgressToJson(practiceReciteSequentialProgress.filterKeys { it in keys }))
+            .put("round", savedRound?.takeIf { it.referencesBank(bankId) })
+            .put("trails", JSONObject().apply {
+                sequenceTrails.forEach { (key, trail) -> if (bankId in trail.bankIds) put(key, trail.encode()) }
+            })
+        val second = overwriteInfo?.getBoolean("second") == false
+        val file = overwriteFile(context, second)
+        if (file.exists() && (!file.isFile || !file.delete())) return null
+        val bytes = root.toString().toByteArray()
+        return try {
+            writeSyncedFile(file, bytes)
+            if (!file.readBytes().contentEquals(bytes)) {
+                file.delete()
+                return null
+            }
+            JSONObject().put("second", second).put("bankId", bankId)
+                .put("label", "${oldBank.name} · 覆盖前 ${oldBank.questions.size} 题")
+                .put("digest", overwriteDigest(bytes))
+        } catch (_: java.io.IOException) {
+            file.delete()
+            null
+        }
+    }
+
+    private fun commitOverwrite(
+        context: Context, index: Int, bank: QuizBank, wrong: List<WrongQuestionEntry>,
+        favorites: List<FavoriteQuestionEntry>, slashed: List<SlashedQuestionEntry>,
+        progress: Map<String, Int>, recite: Map<String, Int>, round: JSONObject?,
+        trails: Map<String, SequenceTrail>, nextInfo: JSONObject?
+    ): Boolean {
+        val previous = overwriteInfo
+        val updatedBanks = banks.toMutableList().also { it[index] = bank }
+        val changes = mapOf(
+            KEY_BANKS to banksToJson(updatedBanks),
+            KEY_RECALL to recallStorage(updatedBanks),
+            KEY_OVERWRITE to nextInfo?.toString(),
+            KEY_WRONG_BOOK to wrongBookToJson(wrong),
+            KEY_FAVORITE_QUESTIONS to favoriteQuestionsToJson(favorites),
+            KEY_SLASHED_QUESTIONS to slashedQuestionsToJson(slashed),
+            KEY_PRACTICE_SEQUENTIAL_PROGRESS to sequentialProgressToJson(progress),
+            KEY_PRACTICE_RECITE_SEQUENTIAL_PROGRESS to sequentialProgressToJson(recite),
+            KEY_SAVED_ROUND to round?.toString(),
+            KEY_SEQUENCE_TRAILS to JSONObject().apply {
+                trails.forEach { (key, value) -> put(key, value.encode()) }
+            }.toString()
+        )
+        if (!commitBankValues(context, changes)) {
+            if (nextInfo != null) overwriteFile(context, nextInfo.getBoolean("second")).delete()
+            return false
+        }
+        Snapshot.withMutableSnapshot {
+            banks[index] = bank
+            wrongBook.clear()
+            wrongBook.addAll(wrong)
+            favoriteQuestions.clear()
+            favoriteQuestions.addAll(favorites)
+            slashedQuestions.clear()
+            slashedQuestions.addAll(slashed)
+            practiceSequentialProgress.clear()
+            practiceSequentialProgress.putAll(progress)
+            practiceReciteSequentialProgress.clear()
+            practiceReciteSequentialProgress.putAll(recite)
+            savedRound = round
+            sequenceTrails.clear()
+            sequenceTrails.putAll(trails)
+            overwriteInfo = nextInfo
+            if (bank.id in practiceQuestionBankIds.values) resetPracticeState()
+            if (bank.id in examQuestionBankIds.values) resetExam()
+        }
+        if (previous != null) overwriteFile(context, previous.getBoolean("second")).delete()
+        return true
+    }
+
+    /**
+     * 用新导入的题目覆盖已有题库：匹配上的新题继承旧题 ID，从而保留错题本、收藏、笔记与已练标记。
+     *
+     * 只有题型、题干、选项均一致的匹配直接继承；题干有改动、疑似否定词不同、选项不同、
+     * 题型不同或同题干重复的存疑匹配，必须在 [confirmedDoubtfulIds] 中逐题确认后才继承旧题 ID，
+     * 未确认的按未匹配处理（新题使用新 ID，旧题对应的错题/收藏按 [keepUnmatchedEntries] 处理）。
+     * 覆盖前先保存快照；快照保存失败或持久化失败时不会修改任何现有数据。
+     */
+    fun overwriteBankWithImportedQuestions(
+        context: Context,
+        bankId: String,
+        newQuestions: List<Question>,
+        chapters: List<BankChapter> = emptyList(),
+        keepUnmatchedEntries: Boolean = true,
+        confirmedDoubtfulIds: Set<String> = emptySet()
+    ): BankOverwriteOutcome {
+        appContext = context.applicationContext
+        if (newQuestions.isEmpty()) return BankOverwriteOutcome.Failure(BankOverwriteFailure.EMPTY_QUESTIONS)
+        val bankIndex = banks.indexOfFirst { it.id == bankId }
+        if (bankIndex < 0) return BankOverwriteOutcome.Failure(BankOverwriteFailure.BANK_NOT_FOUND)
+        val oldBank = banks[bankIndex]
+
+        val alignment = BankOverwriteMatcher.align(oldBank.questions, newQuestions)
+        val confidentCount = alignment.count { it != null && !it.doubtful }
+        var confirmedDoubtfulCount = 0
+        var skippedDoubtfulCount = 0
+        val inherited = newQuestions.mapIndexed { index, question ->
+            val match = alignment[index]
+            val inheritedId = when {
+                match == null -> null
+                !match.doubtful -> oldBank.questions[match.oldIndex].id
+                question.id in confirmedDoubtfulIds -> {
+                    confirmedDoubtfulCount++
+                    oldBank.questions[match.oldIndex].id
+                }
+                else -> {
+                    skippedDoubtfulCount++
+                    null
+                }
+            }
+            if (inheritedId == null) {
+                // 单库 JSON 可能仍使用旧 ID。未确认的题绝不能借此关联旧笔记或学习状态。
+                question.copy(id = UUID.randomUUID().toString())
+            } else {
+                val original = oldBank.questions[requireNotNull(match).oldIndex]
+                question.copy(id = inheritedId, inkStrokes = original.inkStrokes.ifEmpty { question.inkStrokes })
+            }
+        }
+        val alignedCount = confidentCount + confirmedDoubtfulCount
+
+        val importedAssetDir = File(
+            context.applicationContext.filesDir,
+            "question_assets/import_overwrite_${System.currentTimeMillis()}"
+        ).apply { mkdirs() }
+        val normalizedQuestions = inherited.map { normalizeImportedQuestionAssets(it, emptyMap(), importedAssetDir) }
+        val chapterResult = withImportedChapters(
+            oldBank.copy(questions = emptyList(), chapters = emptyList()),
+            normalizedQuestions,
+            chapters
+        )
+        // 文本重导会重建章节 ID，唯一同名章节沿用原 ID，以保持章节游标有效。
+        val byName = oldBank.chapters.groupBy { it.title }
+        val incomingIds = chapterResult.chapters.mapTo(hashSetOf()) { it.id }
+        val chapterIds = chapterResult.chapters.associate { chapter ->
+            val oldId = byName[chapter.title]?.singleOrNull()?.id
+            chapter.id to (oldId?.takeIf { it !in incomingIds } ?: chapter.id)
+        }
+        val revised = chapterResult.questions.map { question ->
+            chapterIds[question.chapterId]?.let { question.copy(chapterId = it) } ?: question
+        }
+        val cleanBank = sanitizeBank(
+            oldBank.withRecallQuestions(revised).copy(
+                chapters = chapterResult.chapters.map { it.copy(id = chapterIds.getValue(it.id)) },
+                practicedIds = oldBank.practicedIds.intersect(chapterResult.questions.mapTo(hashSetOf()) { it.id })
+            )
+        )
+        val newById = cleanBank.questions.associateBy { it.id }
+
+        var keptWrongCount = 0
+        var removedUnmatchedWrongCount = 0
+        val updatedWrong = ArrayList<WrongQuestionEntry>(wrongBook.size)
+        for (entry in wrongBook) {
+            if (entry.bankId != bankId) {
+                updatedWrong.add(entry)
+                continue
+            }
+            val updated = newById[entry.question.id]
+            when {
+                updated != null -> {
+                    updatedWrong.add(entry.copy(bankName = oldBank.name, question = updated))
+                    keptWrongCount++
+                }
+                keepUnmatchedEntries -> {
+                    updatedWrong.add(entry)
+                    keptWrongCount++
+                }
+                else -> removedUnmatchedWrongCount++
+            }
+        }
+
+        var keptFavoriteCount = 0
+        var removedUnmatchedFavoriteCount = 0
+        val updatedFavorites = ArrayList<FavoriteQuestionEntry>(favoriteQuestions.size)
+        for (entry in favoriteQuestions) {
+            if (entry.bankId != bankId) {
+                updatedFavorites.add(entry)
+                continue
+            }
+            val updated = newById[entry.question.id]
+            when {
+                updated != null -> {
+                    updatedFavorites.add(entry.copy(bankName = oldBank.name, question = updated))
+                    keptFavoriteCount++
+                }
+                keepUnmatchedEntries -> {
+                    updatedFavorites.add(entry)
+                    keptFavoriteCount++
+                }
+                else -> removedUnmatchedFavoriteCount++
+            }
+        }
+
+        val validQuestionKeys = cleanBank.questions.map(::questionKey).toSet()
+        val updatedSlashed = slashedQuestions.filter { it.bankId != bankId || it.questionKey in validQuestionKeys }
+
+        val before = banks.toList()
+        val after = before.toMutableList().also { it[bankIndex] = cleanBank }
+        val keys = overwriteKeys(oldBank)
+        val updatedSequentialProgress = remapOverwriteProgress(before, after, bankId, keys, practiceSequentialProgress)
+        val updatedReciteProgress = remapOverwriteProgress(before, after, bankId, keys, practiceReciteSequentialProgress)
+        val nextRound = savedRound?.takeUnless { it.referencesBank(bankId) }
+        val info = saveBankOverwriteSnapshot(context, oldBank)
+            ?: return BankOverwriteOutcome.Failure(BankOverwriteFailure.SNAPSHOT_FAILED)
+        if (!commitOverwrite(context, bankIndex, cleanBank, updatedWrong, updatedFavorites, updatedSlashed,
+                updatedSequentialProgress, updatedReciteProgress, nextRound, sequenceTrails.toMap(), info)) {
+            return BankOverwriteOutcome.Failure(BankOverwriteFailure.SAVE_FAILED)
+        }
+        return BankOverwriteOutcome.Success(
+            BankOverwriteSummary(
+                totalNew = cleanBank.questions.size,
+                alignedCount = alignedCount,
+                confirmedDoubtfulCount = confirmedDoubtfulCount,
+                skippedDoubtfulCount = skippedDoubtfulCount,
+                addedCount = cleanBank.questions.size - alignedCount,
+                unmatchedOldCount = (oldBank.questions.size - alignedCount).coerceAtLeast(0),
+                keptWrongCount = keptWrongCount,
+                removedUnmatchedWrongCount = removedUnmatchedWrongCount,
+                keptFavoriteCount = keptFavoriteCount,
+                removedUnmatchedFavoriteCount = removedUnmatchedFavoriteCount
+            )
+        )
+    }
+
+    /** 撤销最近一次题库覆盖，恢复覆盖前的题库、错题本、收藏与斩题状态。 */
+    fun undoLastBankOverwrite(context: Context): Boolean {
+        val info = overwriteInfo ?: return false
+        val bankId = info.getString("bankId")
+        val index = banks.indexOfFirst { it.id == bankId }
+        if (index < 0) return false
+        val bytes = try {
+            overwriteFile(context, info.getBoolean("second")).readBytes()
+        } catch (_: java.io.IOException) {
+            return false
+        }
+        // 文件由本机生成，必须与提交时逐字节一致，损坏时不允许用空集合覆盖现有记录。
+        if (overwriteDigest(bytes) != info.getString("digest")) return false
+        val root = JSONObject(bytes.toString(Charsets.UTF_8))
+        val bank = parseBanksJson(root.getString("bank")).singleOrNull { it.id == bankId } ?: return false
+        val wrong = wrongBook.filterNot { it.bankId == bankId } + parseWrongBookJson(root.getString("wrong"))
+        val favorites = favoriteQuestions.filterNot { it.bankId == bankId } + parseFavoriteQuestionsJson(root.getString("favorites"))
+        val slashed = slashedQuestions.filterNot { it.bankId == bankId } + parseSlashedQuestionsJson(root.getString("slashed"))
+        val keys = overwriteKeys(banks[index])
+        val progress = (practiceSequentialProgress - keys) + parseSequentialProgressJson(root.getString("progress"))
+        val recite = (practiceReciteSequentialProgress - keys) + parseSequentialProgressJson(root.getString("recite"))
+        val round = savedRound?.takeUnless { it.referencesBank(bankId) } ?: root.optJSONObject("round")?.takeIf {
+            it.optString("record").isBlank() || findStudyRecord(it.optString("record")) != null
+        }
+        val trails = sequenceTrails.filterValues { bankId !in it.bankIds }.toMutableMap()
+        val savedTrails = root.getJSONObject("trails")
+        for (key in savedTrails.keys()) {
+            val trail = SequenceTrail.decode(savedTrails.getJSONObject(key))
+            if (trail.bankIds.all { id -> banks.any { it.id == id } }) trails[key] = trail
+        }
+        return commitOverwrite(context, index, bank, wrong, favorites, slashed, progress, recite, round, trails, null)
     }
 
     fun activeBank(): QuizBank? = banks.firstOrNull { it.id == activeBankId } ?: banks.firstOrNull()
@@ -3885,6 +4219,7 @@ object QuizRepository {
                 resetExam()
                 check(pending.delete()) { "无法完成恢复事务日志" }
             }
+            discardOverwrite(context)
             return "已覆盖恢复 ${replacement.banks.size} 个题库、${replacement.wrong.size} 条错题、" +
                 "${replacement.favorites.size} 条收藏、${replacement.records.size} 条记录；本机设置与密钥保持不变。"
         } catch (failure: Exception) {
@@ -5556,6 +5891,7 @@ object QuizRepository {
     }
 
     fun clearAllLocalData(context: Context) {
+        discardOverwrite(context)
         BankAnalysisDrafts.clear(context)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val removeUndo = prefs.edit()
@@ -5596,6 +5932,7 @@ object QuizRepository {
         resetRememberedWrongBookState()
         activeBankId = null
         resetPracticeState()
+        overwriteInfo = null
         initialized = false
         appContext = null
         resetExam()
