@@ -530,10 +530,19 @@ class PracticeSetupLayoutTest {
                 }
                 val input = currentNodes().single { it.config.getOrNull(SemanticsActions.SetText) != null }
                 assertTrue(input.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("测试题")))
-                for (tick in 1..60) {
-                    frame()
-                    if (currentNodes().any { it.config.getOrNull(SemanticsProperties.Text).orEmpty().any { text -> text.text == "选择" } }) break
+                // Search runs on Dispatchers.Default, outside the simulated Compose frame clock.
+                fun awaitSearchActions() {
+                    repeat(100) {
+                        frame()
+                        if (currentNodes().any { node ->
+                            node.config.getOrNull(SemanticsActions.OnClick) != null &&
+                                node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "选择" }
+                        }) return
+                        Thread.sleep(12)
+                    }
+                    error("搜索结果未出现可点击的选择按钮")
                 }
+                awaitSearchActions()
                 repeat(3) { frame() }
                 clickAction("选择")
                 assertEquals(emptySet<String>(), selection.value)
