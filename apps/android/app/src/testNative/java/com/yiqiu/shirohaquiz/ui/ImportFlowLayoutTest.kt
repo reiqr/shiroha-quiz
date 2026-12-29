@@ -680,6 +680,35 @@ class ImportFlowLayoutTest {
         check(saved.all { it.isMatching } && saved.distinctBy { it.matchingGroupId }.size == 1)
     }
 
+    @Test fun overwriteConfirmationBelongsToOneBankOnly() {
+        val row = """{"id":"old","number":"1","type":"blank","question":"下列说法正确的是 ____","answer":["甲"]}"""
+        val old = requireNotNull(Quiz.parseImportJsonBank("""{"name":"旧题库","questions":[$row]}""")).questions
+        Quiz.importBank(activity, "甲库", old, "覆盖测试")
+        Quiz.importBank(activity, "乙库", old, "覆盖测试")
+        click("导入")
+        input("""{"name":"修订","questions":[${row.replace("正确","不正确")}]}""")
+        click("开始解析")
+        click("更新题库")
+        click("覆盖测试 / 甲库")
+        waitFor("确认是同一道题")
+        val toggle = all().first { it.labels().any { label -> label.startsWith("确认是同一道题") } }
+            .parent!!.children.first { it.config.contains(SemanticsActions.OnClick) }
+        check(toggle.config[SemanticsActions.OnClick].action!!.invoke())
+        waitFor("已确认是同一道题")
+        click("覆盖测试 / 乙库")
+        waitFor("确认是同一道题")
+        click("更新选中题库")
+        click("确认更新")
+        waitFor("更新成功")
+        check(Quiz.banks.single { it.name == "甲库" }.questions == old)
+        check(Quiz.banks.single { it.name == "乙库" }.questions.single().id != "old")
+        click("撤销上次题库覆盖")
+        click("确认撤销")
+        waitFor("已恢复覆盖前的题库和学习进度")
+        check(!Quiz.hasBankOverwriteSnapshot)
+        check(Quiz.banks.single { it.name == "乙库" }.questions.single().id == "old")
+    }
+
     @Test fun singleJsonStillUsesOrdinarySave() {
         click("导入")
         input("""{"name":"单库回归","questions":[{"type":"blank","question":"英语 ____","answer":["English"]}]}""")

@@ -40,6 +40,158 @@ class BankOverwriteTest {
 
     private fun snapshotFile(): File = File(context.filesDir, "bank_overwrite_snapshot_v1.json")
 
+    @Test
+    fun strictIdentityRequiresConfirmationForImagesSymbolsAndShortDuplicates() {
+        val a = q("a", "1", "计算功率 1mW")
+        val b = q("b", "2", "计算 x²")
+        val image = q("image", "3", "图中物体是什么").copy(images = listOf(
+            com.yiqiu.shirohaquiz.importer.model.QuestionImage(localPath = "original.png")))
+        val dup = q("d", "4", "选图")
+        val matches = BankOverwriteMatcher.align(
+            listOf(a, b, image, dup, dup.copy(id = "e")),
+            listOf(a.copy(question = "计算功率 1MW"), b.copy(question = "计算 x2"), image.copy(images = emptyList()), dup)
+        )
+        assertTrue(matches.all { it?.doubtful == true })
+        assertTrue(BankOverwriteDoubtReason.IMAGE_REVIEW in matches[2]!!.reasons)
+        assertTrue(BankOverwriteDoubtReason.DUPLICATE_STEM in matches[3]!!.reasons)
+    }
+
+    @Test
+    fun importedJsonIdsCannotReattachUnconfirmedNotesOrWrongEntries() {
+        val old = q("kept-in-json", "1", "下列哪项说法正确")
+        val other = q("other", "2", "网络设备的主要功能")
+        seedBank(questions = listOf(old, other), notes = mapOf(old.id to StudyNote("旧笔记")),
+            wrong = listOf(WrongQuestionEntry("bank1", "网络题库", old, listOf("B"), "练习", 1L)),
+            practiced = setOf(old.id))
+        val incoming = listOf(old.copy(question = "下列哪项说法不正确"), other.copy(question = "海洋的平均深度"))
+        val result = QuizRepository.overwriteBankWithImportedQuestions(context, "bank1", incoming)
+        assertTrue(result is BankOverwriteOutcome.Success)
+        val bank = QuizRepository.banks.single()
+        assertTrue(bank.questions.none { it.id in setOf(old.id, other.id) })
+        assertTrue(bank.studyNotes.isEmpty())
+        assertTrue(bank.practicedIds.isEmpty())
+        assertEquals(old.question, QuizRepository.wrongBook.single().question.question)
+    }
+
+    @Test
+    fun progressRecallAndSavedRoundSurviveUndoWithoutRollingBackOtherBanks() {
+        val quiz = QuizRepository
+        val a = q("a", "1", "第一道题目").copy(chapterId = "c")
+        val b = q("b", "2", "第二道题目").copy(chapterId = "c")
+        seedBank(questions = listOf(a, b))
+        quiz.banks[0] = quiz.banks[0].copy(chapters = listOf(BankChapter("c", "第一章")))
+        seedBank("bank2", "另一题库", listOf(a.copy(chapterId = "")))
+        quiz.setActiveBank(context, "bank1")
+        assertTrue(quiz.rateRecall("bank1", "a", 3))
+        assertTrue(quiz.rateRecall("bank1", "b", 4))
+        assertTrue(quiz.startSequentialPracticeSession(2, setOf(QuestionType.SINGLE), bank = quiz.banks[0]))
+        quiz.toggleAnswer("A", false)
+        quiz.submitPracticeQuestion()
+        quiz.nextQuestion()
+        quiz.saveAndExitPractice()
+        val label = quiz.savedRoundLabel
+        assertNotNull(label)
+        val key = ChapterPracticeScope("bank1", "c").progressKey
+        quiz.practiceSequentialProgress[key] = 1
+        quiz.practiceSequentialProgress["BANK:bank1"] = 1
+        val history = quiz.studyRecords.single().id
+        val revised = listOf(b.copy(chapterId = "new"), a.copy(chapterId = "new", answer = listOf("B")))
+        assertTrue(quiz.overwriteBankWithImportedQuestions(context, "bank1", revised,
+            chapters = listOf(BankChapter("new", "第一章"))) is BankOverwriteOutcome.Success)
+        assertEquals(0, quiz.practiceSequentialProgress[key])
+        assertEquals(0, quiz.practiceSequentialProgress["BANK:bank1"])
+        assertEquals(setOf("b"), quiz.banks.first().recall.keys)
+        assertNull(quiz.savedRoundLabel)
+        quiz.resetForTesting()
+        quiz.init(context)
+        assertEquals(setOf("b"), quiz.banks.first().recall.keys)
+        assertTrue(quiz.rateRecall("bank2", "a", 2))
+        assertTrue(quiz.undoLastBankOverwrite(context))
+        assertEquals(history, quiz.studyRecords.single().id)
+        assertEquals(1, quiz.practiceSequentialProgress[key])
+        assertEquals(1, quiz.practiceSequentialProgress["BANK:bank1"])
+        assertEquals(setOf("a", "b"), quiz.banks.first().recall.keys)
+        assertEquals(2, quiz.banks.last().recall.getValue("a").reviews.single().second)
+        assertEquals(label, quiz.savedRoundLabel)
+        assertTrue(quiz.resumeSavedRound())
+        assertEquals(1, quiz.practiceIndex)
+    }
+
+    @Test
+    fun mixedBankHistoryAndSameIdWrongQuestionsRemainIndependent() {
+        val quiz = QuizRepository
+        val a = q("same", "1", "甲库题目")
+        val b = q("same", "1", "乙库题目")
+        seedBank(questions = listOf(a))
+        seedBank("bank2", "另一个题库", listOf(b))
+        quiz.setActiveBank(context, "bank1")
+        quiz.selectBanks(listOf("bank1", "bank2"))
+        assertTrue(quiz.startSequentialPracticeSession(2, setOf(QuestionType.SINGLE)))
+        quiz.toggleAnswer("B", false)
+        quiz.submitPracticeQuestion()
+        quiz.nextQuestion()
+        quiz.toggleAnswer("B", false)
+        quiz.submitPracticeQuestion()
+        quiz.completePracticeSession()
+        val original = quiz.studyRecords.single()
+        assertEquals(2, original.questionResults.size)
+        assertTrue(quiz.overwriteBankWithImportedQuestions(context, "bank1", listOf(a.copy(answer = listOf("B"))))
+            is BankOverwriteOutcome.Success)
+        assertEquals("B", quiz.wrongBook.single { it.bankId == "bank1" }.question.answer.single())
+        assertEquals("A", quiz.wrongBook.single { it.bankId == "bank2" }.question.answer.single())
+        assertEquals(original, quiz.studyRecords.single())
+        assertTrue(quiz.undoLastBankOverwrite(context))
+        assertEquals(original, quiz.studyRecords.single())
+        assertEquals(2, quiz.wrongBook.count { it.question.answer == listOf("A") })
+    }
+
+    @Test
+    fun manySimilarQuestionsKeepUniqueCandidatesWithoutAutoConfirming() {
+        val old = (1..1500).map { n -> q("q$n", "$n", "下列关于第${n}个网络协议的说法正确的是") }
+        val revised = old.asReversed().map { it.copy(question = it.question + "？") }
+        val preview = BankOverwriteMatcher.preview(old, revised)
+        assertEquals(0, preview.confidentCount)
+        assertEquals(old.size, preview.doubtfulItems.size)
+        assertEquals(old.size, preview.doubtfulItems.map { it.oldIndex }.distinct().size)
+    }
+
+    @Test
+    fun damagedSnapshotDoesNotEraseLearningDataAndDeleteInvalidatesUndo() {
+        val old = q("old", "1", "网络中最常用的协议")
+        seedBank(questions = listOf(old), favorites = listOf(FavoriteQuestionEntry("bank1", "网络题库", old, 1L)))
+        val revised = old.copy(answer = listOf("B"))
+        val quiz = QuizRepository
+        assertTrue(quiz.overwriteBankWithImportedQuestions(context, "bank1", listOf(revised)) is BankOverwriteOutcome.Success)
+        snapshotFile().writeText(org.json.JSONObject(snapshotFile().readText()).put("favorites", "[]").toString())
+        assertFalse(quiz.undoLastBankOverwrite(context))
+        assertEquals("B", quiz.favoriteQuestions.single().question.answer.single())
+        quiz.deleteBank(context, "bank1")
+        assertFalse(snapshotFile().exists())
+        assertFalse(quiz.undoLastBankOverwrite(context))
+        assertTrue(quiz.banks.isEmpty())
+    }
+
+    @Test
+    fun onlyLastUpdateIsUndoableAndClearAllRemovesItsFile() {
+        val a = q("a", "1", "一题多次修改")
+        seedBank(questions = listOf(a))
+        val quiz = QuizRepository
+        for (answer in listOf("B", "C")) {
+            assertTrue(quiz.overwriteBankWithImportedQuestions(context, "bank1", listOf(a.copy(answer = listOf(answer))))
+                is BankOverwriteOutcome.Success)
+        }
+        assertTrue(quiz.undoLastBankOverwrite(context))
+        assertEquals("B", quiz.banks.single().questions.single().answer.single())
+        assertFalse(quiz.undoLastBankOverwrite(context))
+        quiz.overwriteBankWithImportedQuestions(context, "bank1", listOf(a))
+        quiz.clearAllLocalData(context)
+        assertFalse(snapshotFile().exists())
+        quiz.resetForTesting()
+        quiz.init(context)
+        assertFalse(quiz.hasBankOverwriteSnapshot)
+        assertFalse(quiz.undoLastBankOverwrite(context))
+    }
+
     private fun q(
         id: String,
         number: String,
