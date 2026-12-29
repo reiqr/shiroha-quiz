@@ -6,6 +6,13 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
 const testSource = source.replace(/\ninit\(\);\s*\n\}\)\(\);/, `
 globalThis.api = {normalizeQuestion, cleanImportedQuestion, cleanQuestionStemAndAnswer,
+  saveAndReload(raw){
+    const saved=prepareBankQuestions([normalizeQuestion(raw)]);
+    state.banks=[{...saved,id:'edited',name:'Edited'}];
+    state.banks=JSON.parse(serializeState()).banks;
+    upgradeState();
+    return state.banks[0].questions[0];
+  },
   normalizeBackupPayloadV23, serializeQuestionForCrossExportV53, parseStructuredExamText,
   parseTextQuestions, parseBlock, parseDocxMarkdownTableBlockV55, renderQuestionContent};
 })();`);
@@ -70,4 +77,30 @@ assert.equal(api.cleanQuestionStemAndAnswer('Choose (A)', [], 'single', raw.opti
 assert.equal(api.cleanQuestionStemAndAnswer('Choose\n答案：B', [], 'single', raw.options).question, 'Choose');
 assert.equal(api.cleanQuestionStemAndAnswer('Choose\n答案：B', [], 'single', raw.options).answer.join(''), 'B');
 assert.equal(api.normalizeQuestion(raw).normalized, api.normalizeQuestion({...raw, question: stem.replace(/\n/g, ' ')}).normalized);
+
+// #177 编辑、确认写入、重新打开与备份恢复时，题干和答案是独立字段。
+for (const [type, answer] of [['single', ['B']], ['single', []], ['blank', ['25']], ['short', ['乙']]]) {
+  const question = '根据图（1）、图(12)、表（1-3）和图（A）分析原因（25）';
+  const edited = {...raw, type, question, answer, options: type==='single'?raw.options:[]};
+  const reopened = api.saveAndReload(edited);
+  const restored = api.normalizeBackupPayloadV23({questions:[edited]}, 'fixture.json').banks[0].questions[0];
+  for (const q of [reopened, restored]) {
+    assert.equal(q.question, question);
+    assert.equal(q.type, type);
+    assert.deepEqual(plain(q.answer), answer);
+  }
+}
+for (const parse of [api.parseStructuredExamText, api.parseTextQuestions]) {
+  const noAnswer = parse('1. 根据图（12）和表(1-3)选出正确说法\nA. 甲\nB. 乙')[0];
+  assert.equal(noAnswer.question, '根据图（12）和表(1-3)选出正确说法');
+  assert.deepEqual(plain(noAnswer.answer), []);
+  const tagged = parse('1. 根据图（A）和表（1）选出正确说法\nA. 甲\nB. 乙\n答案：B')[0];
+  assert.equal(tagged.question, '根据图（A）和表（1）选出正确说法');
+  assert.deepEqual(plain(tagged.answer), ['B']);
+  for (const [key, options] of [['B','A. 甲\nB. 乙'],['1','(1)甲\n(2)乙']]) {
+    const inline = parse('1. 下列说法正确的是（'+key+'）\n'+options)[0];
+    assert.equal(inline.question, '下列说法正确的是（ ）');
+    assert.deepEqual(plain(inline.answer), [key]);
+  }
+}
 console.log('Web multiline tables: normalization, import, backup roundtrip, rendering and answer cleanup passed');

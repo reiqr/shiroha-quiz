@@ -2761,8 +2761,9 @@ function normalizeQuestion(q,i=0){
   const stemARepairV589=repairStemTrailingAOptionTextV589(questionText,options,q.group||q.category||'');
   questionText=stemARepairV589.question;
   options=stemARepairV589.options;
-  const pureJudge=extractPureJudgeStemAnswer(questionText);
-  if(pureJudge && !options.length && (!type||type==='single'||type==='judge')){
+  // 编辑、读档和 JSON 题库的题干与答案已经分栏，不能再从题干括号推断答案。
+  const pureJudge=!type&&!options.length&&!answer.length&&extractPureJudgeStemAnswer(questionText);
+  if(pureJudge){
     type='judge';
     questionText=pureJudge.question;
     answer=answer.concat([pureJudge.answer]);
@@ -2772,9 +2773,6 @@ function normalizeQuestion(q,i=0){
     options=defaultChoiceOptionsFromAnswer(answer);
     if(!type||isTextType(type))type=answer.length>1?'multiple':'single';
   }
-  const fixedStem=cleanQuestionStemAndAnswer(questionText,answer,type,options);
-  questionText=fixedStem.question;
-  answer=fixedStem.answer;
   if(shouldUpgradeSingleToMultipleV372(type,options,answer))type='multiple';
   const structuredImages=normalizeQuestionImagesForWebV83(q.images||q.questionImages||q.media||[]);
   questionText=injectQuestionImagesForWebV83(questionText,structuredImages);
@@ -8354,7 +8352,7 @@ function parseBlock(block,idx){
     if(xm){analysis=xm[1]||'';collectingAnalysis=true;continue}
 
     // 兼容题干被 Word 断成两行：上一行“……使用”，下一行“(D）来选取文本。”，再下一行才是 A/B/C/D 选项。
-    const leadingAnswerContinuation=line.match(/^\s*[（(]\s*([A-Ha-h]{1,8}|[1-9]{1,7}|对|错|正确|错误|√|✓|✔|×|X|x|T|F)\s*[）)〕]\s*(.+)$/);
+    const leadingAnswerContinuation=line.match(/^\s*[（(]\s*([A-Ha-h]{1,8}|对|错|正确|错误|√|✓|✔|×|X|x|T|F)\s*[）)〕]\s*(.+)$/);
     if(leadingAnswerContinuation && qlines.length && !options.length && /^\s*A\s*[、.．:：，,\s]/.test(lines[li+1]||'')){
       answer.push(...splitAnswerByType(leadingAnswerContinuation[1],type));
       qlines.push(leadingAnswerContinuation[2].trim());seenQuestion=true;
@@ -8517,7 +8515,8 @@ function splitInlineOptions(line){
       if(/第\s*$/.test(before)||/^\s*(?:步|式|项|問|问|题|處|处|次)/.test(after))hits.splice(i,1);
     }
   }
-  if(hits.length<1)return[];
+  // “根据图（1）和表（2）”中的标记属于题干。连续选项仍允许写成 (1)甲(2)乙。
+  if(!hits.length||/[A-Za-z0-9\u4e00-\u9fa5]/.test(rawLine[hits[0].idx-1]||''))return[];
   if(hits.length===1 && hits[0].idx>3)return[];
   return hits.map((h,i)=>{
     const start=h.idx+h.len;const end=i+1<hits.length?hits[i+1].idx:rawLine.length;
@@ -8784,8 +8783,9 @@ function collectImportWarnings(arr){
 }
 function cleanImportedQuestion(q){
   if(q.type==='cloze')return normalizeClozeQuestion(q);
-  const fixed=cleanQuestionStemAndAnswer(q.question,q.answer,q.type,q.options||[]);
-  return {...q,question:fixed.question,answer:isTextType(q.type)?splitTextAnswer(fixed.answer.join('；')):normalizeAnswer(fixed.answer,q.options||[],q.type),normalized:normalizeText(fixed.question)};
+  const question=trimMultilineBoundaryV5910(q.question);
+  const answer=q.answer||[];
+  return {...q,question,answer:isTextType(q.type)?splitTextAnswer(answer.join('；')):normalizeAnswer(answer,q.options||[],q.type),normalized:normalizeText(question)};
 }
 
 function extractBareJudgeAnswerFromLine(line,type='',group=''){
@@ -8835,14 +8835,22 @@ function cleanQuestionStemAndAnswer(question,answer=[],type='',options=[]){
   const optionTexts=(options||[]).map(o=>String(o.text||'')).filter(Boolean);
   const latexMaskV58920=maskLatexForOptionDetectionV58920(q);
   const inLatexV58920=(offset,len)=>/^\s+$/.test(latexMaskV58920.slice(offset,offset+len));
-  const answerKeys=ans.map(a=>String(a||'').trim().toUpperCase()).filter(a=>/^[A-H]$/.test(a));
+  const answerKeys=ans.map(a=>String(a||'').trim().toUpperCase()).filter(a=>/^[A-H1-9]$/.test(a));
   const correctOptionTexts=(options||[]).filter(o=>answerKeys.includes(String(o.key||'').toUpperCase())).map(o=>String(o.text||''));
   q=q.replace(/[\uFF08(]\s*([^()\uFF08\uFF09]{1,120})\s*[\uFF09)\u3015]/g,(m,inner,offset)=>{
     if(inLatexV58920(offset,m.length))return m;
     const raw=String(inner||'').trim();
     if(!raw)return '（ ）';
-    const compact=compactChoiceAnswerTokenV373(raw).replace(/[-－–—~～]/g,'');
-    const looksLikeChoiceAnswer=/^[A-H]{1,8}$/.test(compact)||/^[1-9]{1,9}$/.test(compact);
+    const token=compactChoiceAnswerTokenV373(raw);
+    // 仅在原文识别时提取题末、确有对应数字选项的答案，保留图号、序号和范围。
+    const atEnd=/^[。.!！?？\s]*$/.test(q.slice(offset+m.length));
+    if(!atEnd&&/[图表]\s*$/.test(q.slice(0,offset)))return m;
+    const numericChoice=atEnd && /^[1-9]{1,9}$/.test(token) && ['single','multiple'].includes(type)
+      && [...token].every(k=>options.some(o=>String(o.key)===k));
+    if(/^\d/.test(token)&&!numericChoice)return m;
+    const compact=token.replace(/[-－–—~～]/g,'');
+    const looksLikeChoiceAnswer=/^[A-H]{1,8}$/.test(compact)||numericChoice;
+    if(looksLikeChoiceAnswer&&answerKeys.length&&splitAnswer(raw).some(k=>!answerKeys.includes(k)))return m;
     const looksLikeJudgeAnswer=/^(?:\u5bf9|\u9519|\u6b63\u786e|\u9519\u8bef|\u662f|\u5426|\u221A|\u00D7|X|x|v|V|T|F|TRUE|FALSE)$/i.test(raw);
     const allowChoiceAnswer=looksLikeChoiceAnswer && type!=='judge';
     if(allowChoiceAnswer || (looksLikeJudgeAnswer && (type==='judge'||!(options||[]).length))){
@@ -8865,10 +8873,10 @@ function cleanQuestionStemAndAnswer(question,answer=[],type='',options=[]){
     if((matchesCorrectOption||matchesOption) && !/预案|方案|队站|站|县级以上|市级以上/.test(raw))return '（ ）';
     return m;
   });
-  q=q.replace(/[\uFF08(]\s*([A-Ha-h][A-Ha-h\s,，、;；/\\]{0,12}|[1-9][1-9\s,，、;；/\\]{0,12}|对|错|正确|错误|是|否|\u221A|\u00D7|X|v|V|T|F|True|False)\s*$/g,(m,inner,offset)=>{
+  q=q.replace(/[\uFF08(]\s*([A-Ha-h][A-Ha-h\s,，、;；/\\]{0,12}|对|错|正确|错误|是|否|\u221A|\u00D7|X|v|V|T|F|True|False)\s*$/g,(m,inner,offset)=>{
     if(inLatexV58920(offset,m.length))return m;
     const compact=String(inner||'').replace(/[\s,，、;；/\\]+/g,'').toUpperCase();
-    const isChoice=/^[A-H]{1,8}$/.test(compact)||/^[1-9]{1,9}$/.test(compact);
+    const isChoice=/^[A-H]{1,8}$/.test(compact);
     if(type==='judge'&&isChoice)return m;
     ans=ans.concat(splitAnswer(inner));
     return '（ ）';
