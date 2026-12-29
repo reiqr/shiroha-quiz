@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -218,7 +219,9 @@ class PracticeSetupLayoutTest {
     }
 
     @Test fun scopeConfirmFitsTabletAndShortLandscapeAtLargeFont() {
-        for ((width, height) in listOf(1280 to 752, 800 to 1200, 740 to 310, 360 to 600)) {
+        for ((width, height) in listOf(1728 to 1080, 1152 to 720, 864 to 540, 1280 to 752, 800 to 1200, 740 to 310, 360 to 600)) {
+            val orientation = if (width > height) "land" else "port"
+            org.robolectric.RuntimeEnvironment.setQualifiers("w${width}dp-h${height}dp-$orientation-mdpi")
             assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
                 QuizRepository.PRACTICE_MODE_INSTANT, width = width, height = height,
                 fontScale = 1.3f, scopePicker = true)
@@ -282,7 +285,6 @@ class PracticeSetupLayoutTest {
                 }
             )
             QuizRepository.activeBankId = "bank"
-            var scopeClosed = false
             if (scopePicker) repeat(60) { index ->
                 QuizRepository.banks += QuizRepository.banks.first().copy(id = "b$index", name = "平板长名称题库".repeat(6) + index)
             }
@@ -374,7 +376,7 @@ class PracticeSetupLayoutTest {
                     if (scopePicker) CompositionLocalProvider(
                         LocalDensity provides Density(1f, fontScale)
                     ) {
-                        com.yiqiu.shirohaquiz.ui.screens.PracticeScopePicker { scopeClosed = true }
+                        com.yiqiu.shirohaquiz.ui.screens.BankListScreen({}, {}, {}, {})
                     } else if (scrollScreen != null) {
                         val holder = rememberSaveableStateHolder()
                         if (showQuestion.value) holder.SaveableStateProvider("round") {
@@ -427,39 +429,80 @@ class PracticeSetupLayoutTest {
                 QuizRepository.previousQuestion()
                 repeat(6) { frame() }
                 press("全部揭晓")
+                press("移出记忆复习")
+                assertTrue(QuizRepository.recallPaused("bank", "a"))
+                assertFalse(hasText("回忆得怎么样"))
+                press("恢复复习")
+                assertFalse(QuizRepository.recallPaused("bank", "a"))
                 press("撤销")
                 assertTrue(hasText("回忆得怎么样"))
                 assertEquals(0, QuizRepository.practiceAnsweredCount())
                 return 0 to 0f
             }
             if (scopePicker) {
-                val decor = requireNotNull(ShadowDialog.getLatestDialog()?.window?.decorView)
-                fun button(): SemanticsNode {
+                fun pressLabel(scope: List<SemanticsNode>, label: String) {
+                    val node = scope.single { candidate ->
+                        candidate.config.getOrNull(SemanticsActions.OnClick) != null &&
+                            candidate.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label }
+                    }
+                    assertTrue(node.config[SemanticsActions.OnClick].action!!.invoke())
+                    repeat(6) { frame() }
+                }
+                pressLabel(currentNodes(), "更改")
+                val dialog = requireNotNull(ShadowDialog.getLatestDialog())
+                val decor = requireNotNull(dialog.window?.decorView)
+                val owner = requireNotNull(root(decor))
+                val content = owner as View
+                // Measure through the window decor. Never resize the owner or subtract a synthetic bar.
+                fun checkButton(bottom: Int, keyboard: Int): SemanticsNode {
                     decor.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
                     decor.layout(0, 0, width, height)
-                    // Robolectric's separate dialog window keeps its default 320 × 470 size.
-                    // Measure its Compose content with the actual test viewport, after a simulated taskbar.
-                    val owner = requireNotNull(root(decor))
-                    val content = owner as View
-                    val availableHeight = height - 48
-                    content.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                        View.MeasureSpec.makeMeasureSpec(availableHeight, View.MeasureSpec.EXACTLY))
-                    content.layout(0, 0, width, availableHeight)
+                    val nav = android.view.WindowInsets.Type.navigationBars()
+                    val ime = android.view.WindowInsets.Type.ime()
+                    val insets = android.view.WindowInsets.Builder()
+                        .setInsets(nav, android.graphics.Insets.of(0, 0, 0, bottom)).setVisible(nav, bottom > 0)
+                        .setInsets(ime, android.graphics.Insets.of(0, 0, 0, keyboard)).setVisible(ime, keyboard > 0)
+                        .build()
+                    repeat(3) {
+                        content.dispatchApplyWindowInsets(insets)
+                        frame()
+                    }
+                    decor.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                    decor.layout(0, 0, width, height)
+                    assertEquals("弹窗宽度", width, content.width)
+                    assertEquals("弹窗高度", height, content.height)
                     owner.measureAndLayoutForTest()
-                    return nodes(owner.semanticsOwner.rootSemanticsNode).single { node ->
+                    val button = nodes(owner.semanticsOwner.rootSemanticsNode).single { node ->
                         node.config.getOrNull(SemanticsActions.OnClick) != null &&
                             node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.startsWith("确认选择") }
                     }
+                    val bounds = button.boundsInRoot
+                    val pos = IntArray(2)
+                    content.getLocationInWindow(pos)
+                    assertTrue("确认按钮 $width × $height ($bottom / $keyboard) owner=${content.width}x${content.height} pos=${pos.toList()} $bounds / ${button.size}",
+                        bounds.top >= 0 && bounds.bottom + pos[1] <= height - maxOf(bottom, keyboard) &&
+                            bounds.height >= 47f && bounds.height >= button.size.height - 1 &&
+                            bounds.width >= button.size.width - 1)
+                    return button
                 }
-                val button = button()
-                val bounds = button.boundsInRoot
-                assertTrue("确认按钮 $width × $height $bounds / ${button.size}",
-                    bounds.top >= 0 && bounds.bottom <= height - 48 && bounds.bottom >= height - 90 &&
-                        bounds.width >= minOf(width, 640) - 64 && bounds.height >= 47f &&
-                        bounds.height >= button.size.height - 1 && bounds.width >= button.size.width - 1)
-                assertTrue(button.config[SemanticsActions.OnClick].action!!.invoke())
-                assertTrue(scopeClosed)
+                checkButton(0, 0)
+                if (height >= 540) pressLabel(nodes(owner.semanticsOwner.rootSemanticsNode), "全选")
+                checkButton(48, 0)
+                val button = checkButton(48, minOf(height / 3, 240))
+                val center = button.boundsInRoot.center
+                val now = SystemClock.uptimeMillis()
+                for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                    val event = android.view.MotionEvent.obtain(now, now + action * 20L, action, center.x, center.y, 0)
+                    event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                    assertTrue(content.dispatchTouchEvent(event))
+                    event.recycle()
+                    frame()
+                }
+                repeat(4) { frame() }
+                assertFalse(dialog.isShowing)
+                assertEquals(if (height >= 540) 61 else 1, QuizRepository.currentPracticeScopeBanks().size)
                 return 0 to 0f
             }
             if (scrollScreen != null) {
@@ -694,15 +737,22 @@ class PracticeSetupLayoutTest {
                     })
                     click(dialogNodes(), "关闭")
                     repeat(8) { frame() }
-                    QuizRepository.updatePracticeTextAnswer("我的回答")
-                    QuizRepository.submitPracticeQuestion()
+                    assertTrue(currentNodes().any { it.hasLabel("填写答案并提交后") })
+                    val answer = currentNodes().single { it.config.getOrNull(SemanticsActions.SetText) != null }
+                    assertTrue(answer.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("我的回答")))
+                    repeat(6) { frame() }
+                    click(currentNodes(), "提交答案")
                     repeat(10) { frame() }
+                    val grade = currentNodes().first { it.hasLabel("自行给分") }
+                    val next = currentNodes().first { it.hasLabel("上一题") }
+                    assertTrue(grade.positionInRoot.y < next.positionInRoot.y)
                     val scroll = currentNodes().first { it.config.getOrNull(SemanticsActions.ScrollBy) != null }
-                    scroll.config[SemanticsActions.ScrollBy].action!!.invoke(0f, 900f)
+                    scroll.config[SemanticsActions.ScrollBy].action!!.invoke(0f, (grade.positionInRoot.y - 140f).coerceAtLeast(0f))
                     repeat(44) { frame() }
                     visible(currentNodes(), "自行给分")
                     click(currentNodes(), "自行给分")
                     repeat(10) { frame() }
+                    assertTrue(dialogNodes().any { it.hasLabel("示例答案") })
                     val field = dialogNodes().single { it.config.getOrNull(SemanticsActions.SetText) != null }
                     assertTrue(field.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("7")))
                     repeat(8) { frame() }

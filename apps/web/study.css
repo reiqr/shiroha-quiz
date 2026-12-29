@@ -72,7 +72,40 @@ html[data-study-mode=dark] .exam-review .section-head span {color:#bfcee2}
 .study-dialog summary {cursor:pointer;font-weight:650}
 .feedback.practice-subjective {background:var(--card);color:var(--ink);border:1px solid var(--line);font-weight:400;line-height:1.6}
 .practice-subjective>.q-multiline-text {margin:2px 0 10px}
-.practice-grade {margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.practice-grade {margin:0 0 12px;padding:10px 12px;background:var(--card);border:1px solid var(--line);border-radius:14px}
+.practice-grade summary {color:var(--blue);min-height:34px;line-height:34px}
+.grade-hint {margin:10px 0}
+.merged-record > details > summary {cursor:pointer;font-weight:650;overflow-wrap:anywhere;line-height:1.7}
+@media(min-width:1100px){
+  #records .form-grid {grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:end}
+}
+html[data-study-mode=dark] #record-actions .danger {color:var(--bg)}
+html[data-study-mode=dark] .study-dialog label {color:var(--ink)}
+.merged-record > details > summary small {display:block;color:var(--muted);font-weight:400}
+.merged-record > .study-row {justify-content:space-between;margin:0 0 8px}
+.merged-record > .study-row label {cursor:pointer;min-height:40px}
+.merged-record > .study-row button {min-height:40px}
+#records-list .record-item {overflow-wrap:anywhere;min-width:0}
+.merged-record .record-item {margin-top:10px}
+.recall-manager[open] {display:flex;flex-direction:column;gap:12px;width:min(600px,94vw);max-height:88dvh}
+.recall-manager[open] .section-head {display:flex;align-items:center!important;justify-content:space-between;margin:0!important}
+.recall-manager[open] .section-head button {width:auto;margin:0}
+.recall-manager[open] > div.actions {display:flex;flex-direction:row;flex-wrap:nowrap;gap:8px}
+.recall-manager[open] > div.actions button {width:auto;flex:0 1 auto}
+.recall-manager .recall-list label {display:flex;align-items:center;flex-wrap:nowrap;gap:12px;flex:1;min-width:0;overflow-wrap:anywhere;cursor:pointer;padding:10px 4px}
+.recall-manager .recall-list label span {min-width:0}
+.recall-manager .recall-list button {min-height:40px}
+.recall-manager[open] :is(.section-head,h2,p,.actions,.study-row) {margin:0}
+.recall-manager[open] footer.actions {padding:0}
+.recall-manager[open] .recall-list {flex:1 1 auto;min-height:min(96px,26dvh);overflow:auto;overscroll-behavior:contain}
+@media(max-height:480px){
+  .recall-manager[open] {padding:12px 18px;gap:6px;max-height:96dvh}
+  .recall-manager[open] .section-head h2 {font-size:18px}
+  .recall-manager[open] p {font-size:14px}
+}
+.recall-manager .recall-list input {width:20px;flex:none}
+.recall-manager .recall-list small {display:block;color:var(--muted)}
+.recall-manager .recall-list .study-row {padding:10px 0;border-bottom:1px solid var(--line)}
 .practice-grade p {font-size:14px;color:var(--muted);margin:8px 0}
 .practice-grade summary {cursor:pointer;font-weight:650}
 .practice-grade [role=status] {white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px}
@@ -222,6 +255,10 @@ html[data-study-mode=dark] body #settings .card .ghost {background:var(--bg)!imp
 
 /* Desktop bank browser and practice selection */
 .side #save-all-btn {width:100%;margin:12px 0 46px;padding:10px 12px;font-size:14px}
+@media(max-width:720px){
+  .side #save-all-btn {min-width:0;min-height:44px!important;margin:0;padding:6px 2px!important;font-size:12px;white-space:nowrap}
+  html {scroll-padding-bottom:calc(194px + env(safe-area-inset-bottom,0px))}
+}
 body .scope-link.ghost {
   display:flex;align-items:center;gap:12px;max-width:100%;min-width:0;
   padding:12px 16px;border-radius:16px;background:var(--blue2);color:var(--ink);

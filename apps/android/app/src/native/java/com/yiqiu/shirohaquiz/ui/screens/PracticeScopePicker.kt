@@ -47,78 +47,83 @@ internal fun PracticeScopePicker(onClose: () -> Unit) {
     fun toggle(ids: List<String>) {
         draft = (if (selected.containsAll(ids)) selected - ids.toSet() else selected + ids).toList()
     }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(
-        usePlatformDefaultWidth = false, decorFitsSystemWindows = false
-    )) {
-        // 让弹窗占满真实窗口，在安全区域内测量底栏。短屏和输入法只压缩可滚动区。
-        Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.Center) {
-            PracticeScopeSurface {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("选择练习范围", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    TextButton(onClick = onClose) { Text("取消") }
-                }
-                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                    item {
-                        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
-                            placeholder = { Text("搜索题库或分组") }, shape = MaterialTheme.shapes.large)
-                    }
-                    item {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { draft = banks.map { it.id } }) { Text("全选") }
-                            TextButton(onClick = { draft = emptyList() }) { Text("清空") }
-                        }
-                    }
-                    groups.forEach { (name, visible) ->
-                        val ids = visible.map { it.id }
-                        val n = ids.count { it in selected }
-                        val expanded = name !in collapsed || query.isNotBlank()
-                        item {
-                            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    TriStateCheckbox(when (n) {
-                                        0 -> ToggleableState.Off
-                                        ids.size -> ToggleableState.On
-                                        else -> ToggleableState.Indeterminate
-                                    }, onClick = { toggle(ids) }, modifier = Modifier.semantics { contentDescription = "选择$name 分组中的可见题库" })
-                                    Row(Modifier.weight(1f).heightIn(min = 48.dp).shirohaNoRippleClickable {
-                                        if (query.isBlank()) collapsed = if (expanded) collapsed + name else collapsed - name
-                                    }.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                                        Text("$n/${ids.size}")
-                                        if (query.isBlank()) Icon(if (expanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
-                                            if (expanded) "收起" else "展开")
-                                    }
-                                }
-                            }
-                        }
-                        if (expanded) items(visible, key = { it.id }) { bank ->
-                            val checked = bank.id in selected
-                            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                                .toggleable(checked, role = Role.Checkbox) { toggle(listOf(bank.id)) }
-                                .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(checked, onCheckedChange = null)
-                                Text(bank.name, Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 3, overflow = TextOverflow.Ellipsis)
-                                Text("${counts.getValue(bank.id)} 题", style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                    if (groups.isEmpty())
-                        item { Text("没有匹配的题库", Modifier.padding(16.dp)) }
-                }
-                Button(onClick = {
-                    if (selected != initial.toSet()) QuizRepository.selectBanks(selected)
-                    onClose()
-                }, enabled = selected.isNotEmpty(), modifier = Modifier.padding(vertical = 12.dp).fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text("确认选择 · ${selected.size} 库 · $count 题", maxLines = 1, overflow = TextOverflow.Ellipsis)
+    StudyPickerDialog(onClose) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("选择练习范围", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TextButton(onClick = onClose) { Text("取消") }
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            item {
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    placeholder = { Text("搜索题库或分组") }, shape = MaterialTheme.shapes.large)
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { draft = banks.map { it.id } }) { Text("全选") }
+                    TextButton(onClick = { draft = emptyList() }) { Text("清空") }
                 }
             }
+            groups.forEach { (name, visible) ->
+                val ids = visible.map { it.id }
+                val n = ids.count { it in selected }
+                val expanded = name !in collapsed || query.isNotBlank()
+                item {
+                    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TriStateCheckbox(when (n) {
+                                0 -> ToggleableState.Off
+                                ids.size -> ToggleableState.On
+                                else -> ToggleableState.Indeterminate
+                            }, onClick = { toggle(ids) }, modifier = Modifier.semantics { contentDescription = "选择$name 分组中的可见题库" })
+                            Row(Modifier.weight(1f).heightIn(min = 48.dp).shirohaNoRippleClickable {
+                                if (query.isBlank()) collapsed = if (expanded) collapsed + name else collapsed - name
+                            }.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                                Text("$n/${ids.size}")
+                                if (query.isBlank()) Icon(if (expanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
+                                    if (expanded) "收起" else "展开")
+                            }
+                        }
+                    }
+                }
+                if (expanded) items(visible, key = { it.id }) { bank ->
+                    val checked = bank.id in selected
+                    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                        .toggleable(checked, role = Role.Checkbox) { toggle(listOf(bank.id)) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked, onCheckedChange = null)
+                        Text(bank.name, Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Text("${counts.getValue(bank.id)} 题", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            if (groups.isEmpty())
+                item { Text("没有匹配的题库", Modifier.padding(16.dp)) }
+        }
+        Button(onClick = {
+            if (selected != initial.toSet()) QuizRepository.selectBanks(selected)
+            onClose()
+        }, enabled = selected.isNotEmpty(), modifier = Modifier.padding(vertical = 12.dp).fillMaxWidth().heightIn(min = 48.dp)) {
+            Text("确认选择 · ${selected.size} 库 · $count 题", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 @Composable
-private fun PracticeScopeSurface(content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-        Column(Modifier.padding(horizontal = ShirohaSpacing.Xl), content = content)
+internal fun StudyPickerDialog(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(
+        usePlatformDefaultWidth = false, decorFitsSystemWindows = true
+    )) {
+        // 由弹窗窗口处理系统栏。保留上下余量，搜索键盘弹起时只压缩中间列表。
+        Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center) {
+            Surface(
+                modifier = Modifier.sizeIn(maxWidth = 640.dp, maxHeight = 680.dp).fillMaxWidth().fillMaxHeight(.9f),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(Modifier.padding(horizontal = ShirohaSpacing.Xl), content = content)
+            }
+        }
     }
 }

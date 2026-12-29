@@ -9,7 +9,11 @@ async function verify(browser, url, width, height) {
   const errors = [];
   page.setDefaultTimeout(6000);
   page.on('pageerror', e => errors.push(e.message));
-  page.on('dialog', d => d.accept());
+  const warnings=[];
+  page.on('dialog', d => {
+    if(d.message().includes('未判分')){warnings.push(d.message());return d.dismiss()}
+    return d.accept();
+  });
   const keys = storageKeys(), initial = fixture();
   initial.records = [];
   initial.banks[0].questions = [
@@ -76,7 +80,15 @@ async function verify(browser, url, width, height) {
   await click('#p-next');
   await page.locator('#practice-card .text-answer').fill('我答了一个要点');
   await click('#p-submit');
-  await click('.practice-grade summary');
+  assert.equal(await page.locator('.grade-hint').count(),0);
+  if(width===1528) {
+    await click('#p-next');
+    await click('#p-next');
+  }else await click('#p-exit');
+  assert.equal(warnings.length,1);
+  assert.equal(await page.locator('.practice-grade[open]').count(),1);
+  assert.equal(await page.locator('#practice-card .text-answer').inputValue(),'我答了一个要点');
+  if(process.argv[3])await page.screenshot({path:process.argv[3]+'/grade-'+width+'.png'});
   assert.equal(calls,0);
   await click('#p-ask-grade');
   await page.locator('.practice-grade [role=status]').getByText(/建议补充/).waitFor();

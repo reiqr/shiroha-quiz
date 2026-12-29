@@ -364,7 +364,7 @@ fun PracticeScreen(
     val startPracticeWithSettings: (Boolean) -> Unit = { restart ->
         val safeTypes = effectiveSelectedTypes
         val available = selectedAvailable
-        if (searchScope != null) {
+        val started = if (searchScope != null) {
             val randomize = practiceOrderMode == QuizRepository.PRACTICE_ORDER_RANDOM
             searchScope.start(
                 candidates = QuizRepository.filterProgress(eligible, filter),
@@ -429,6 +429,34 @@ fun PracticeScreen(
                     reciteMode = setupReciteMode
                 )
             }
+        } else false
+        if (started == true && !setupReciteMode) {
+            // Record the requested filters, never the randomly drawn questions or resume cursor.
+            val sequential = practiceOrderMode == QuizRepository.PRACTICE_ORDER_SEQUENTIAL
+            val batch = selectedPracticeMode == QuizRepository.PRACTICE_MODE_BATCH
+            val bankIds = when {
+                searchScope != null -> sources.map { it.bankId }.distinct()
+                temporaryBank != null -> listOf(temporaryBank.id)
+                else -> QuizRepository.currentPracticeScopeBanks().map { it.id }
+            }
+            // Keep bank IDs together so an appended backup can remap them without changing the filters.
+            val config = org.json.JSONArray()
+                .put("android-1").put(org.json.JSONArray(bankIds))
+                .put(if (searchScope != null) "search" else practiceScopeKey.substringBefore(':'))
+                .put(org.json.JSONArray(chapter?.chapterIds?.sorted().orEmpty()))
+                .put(org.json.JSONArray(safeTypes.map { it.name }.sorted()))
+                .put(filter).put(practiceOrderMode).put(selectedQuestionCountMode)
+                .put(if (selectedQuestionCountMode == "custom") requestedQuestionCount else 0)
+                .put(if (sequential) sequentialStartMode else activeRandomRangeText.orEmpty().trim())
+                .put(if (sequential && sequentialStartMode == QuizRepository.SEQUENTIAL_START_CUSTOM) sequentialCustomStartNumber else 0)
+                .put(selectedPracticeMode).put(if (batch) selectedBatchGroupSize else 0)
+                .put(QuizRepository.practiceOptionShuffleEnabled)
+                .put(!sequential && QuizRepository.practicePreferUnseenEnabled)
+            if (searchScope != null) {
+                val positions = bankIds.withIndex().associate { it.value to it.index }
+                config.put(org.json.JSONArray(sources.map { org.json.JSONArray(listOf(positions.getValue(it.bankId), it.question.id)) }))
+            }
+            QuizRepository.practiceConfig = config.toString()
         }
     }
 
@@ -820,6 +848,12 @@ fun PracticeScreen(
 
         val batchWrongIndexes = if (isBatchSubmitted) QuizRepository.practiceWrongQuestionIndexes() else emptyList()
         val batchReviewWrongOnly = QuizRepository.batchReviewWrongOnly && batchWrongIndexes.isNotEmpty()
+        val pendingGrades = when {
+            isBatchSubmitted -> batchGroupIndexes.filter(QuizRepository::pendingPracticeGrade)
+            !isBatchPractice && !isReciteMode && practiceAnsweredCount == practiceQuestions.size ->
+                practiceQuestions.indices.filter(QuizRepository::pendingPracticeGrade)
+            else -> emptyList()
+        }
         val batchReviewIndexes = if (isBatchSubmitted && batchReviewWrongOnly) batchWrongIndexes else if (isBatchPractice) batchGroupIndexes else practiceQuestions.indices.toList()
         val currentReviewPosition = batchReviewIndexes.indexOf(QuizRepository.practiceIndex)
         val goPreviousPractice = {
@@ -1384,6 +1418,7 @@ fun PracticeScreen(
                     answered = QuizRepository.practiceAnsweredCount(),
                     scoredAnswered = QuizRepository.practiceAutoScoredAnsweredCount(),
                     correct = QuizRepository.practiceCorrectCount(),
+                    pendingCount = pendingGrades.size,
                     onRestart = {
                         if (QuizRepository.isWholeSequence) {
                             confirmRestart = true
@@ -1570,6 +1605,7 @@ fun PracticeScreen(
                             enabled = !isSubmitted && !isBatchSubmitted,
                             onValueChange = { QuizRepository.updatePracticeTextAnswer(it) }
                         )
+
                     }
                 }
 
@@ -1583,6 +1619,16 @@ fun PracticeScreen(
                             enabled = !isSubmitted && !isBatchSubmitted,
                             onValueChange = { QuizRepository.updatePracticeTextAnswer(it) }
                         )
+                        if (savedResult != null && isSubmitted) {
+                            key(currentSessionKey, round.seed) { PracticeGrade(currentSessionKey, savedResult) }
+                        } else if (!isSubmitted && !isBatchSubmitted) {
+                            Text(
+                                if (isBatchPractice) "填写答案并提交本组后，可逐题自行给分或获取 AI 评分建议。"
+                                else "填写答案并提交后，可自行给分或获取 AI 评分建议。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -1665,6 +1711,12 @@ fun PracticeScreen(
                 MissingAnswerAiReferenceStatus.IDLE -> shouldUseMissingAnswerAi
                 MissingAnswerAiReferenceStatus.LOADING -> true
                 else -> isReciteMode || isSubmitted
+            }
+            if (pendingGrades.isNotEmpty() && QuizRepository.practiceIndex !in pendingGrades) {
+                TextButton(onClick = {
+                    if (batchReviewWrongOnly) QuizRepository.toggleBatchReviewWrongOnly()
+                    QuizRepository.goToPracticeQuestion(pendingGrades.first())
+                }) { Text("简答题待评分 · ${pendingGrades.size} 题 ›") }
             }
             if (showReference && !isReciteMode) {
                 Spacer(Modifier.height(10.dp))
@@ -1826,9 +1878,6 @@ fun PracticeScreen(
                     else -> "正确答案"
                 }
                 NoticeCard("$answerLabel：\n$answerText", warning = false, renderMath = true)
-                if (!isReciteMode && savedResult != null && question.type == QuestionType.SHORT) {
-                    key(currentSessionKey, round.seed) { PracticeGrade(currentSessionKey, savedResult) }
-                }
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = "解析",
@@ -1844,7 +1893,8 @@ fun PracticeScreen(
                     style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (reciteRevealed && noteBank != null && (memoryReview || reciteMode == "mask")) {
+                if (reciteRevealed && noteBank != null && (memoryReview || reciteMode == "mask" ||
+                    noteBank.recall[question.id]?.reviews?.isNotEmpty() == true)) {
                     key(round.seed, currentSessionKey) {
                         ReciteReviewActions(
                             question, noteBank.id, reciteMode == "mask", memoryReview,
@@ -3224,6 +3274,7 @@ private fun PracticeCompletionCard(
     answered: Int,
     scoredAnswered: Int,
     correct: Int,
+    pendingCount: Int,
     onRestart: () -> Unit,
     onOpenRecords: () -> Unit,
     onExit: () -> Unit
@@ -3237,7 +3288,7 @@ private fun PracticeCompletionCard(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "本轮练习完成",
+                    text = if (pendingCount > 0) "已提交 · $pendingCount 道简答题待评分" else "本轮练习完成",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -3245,13 +3296,17 @@ private fun PracticeCompletionCard(
                     text = if (scoredAnswered == answered) {
                         "共 $total 题 · 已提交 $answered 题 · 正确 $correct 题 · 正确率 $accuracy%"
                     } else {
-                        "共 $total 题 · 已提交 $answered 题 · 自动判分 $scoredAnswered 题 · 正确率 $accuracy%"
+                        "共 $total 题 · 已提交 $answered 题 · 已评分 $scoredAnswered 题" +
+                            if (scoredAnswered == 0) "" else " · 正确率 $accuracy%"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (pendingCount > 0) {
+                    Text("请在本轮结束前评分，结束后仅能回看作答。", style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
         Spacer(Modifier.height(12.dp))

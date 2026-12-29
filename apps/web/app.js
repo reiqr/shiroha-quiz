@@ -402,12 +402,32 @@ function practiceHasResult(){
 function canNavigatePractice(target){
   return practice.recite||!studyPreferences().nextRequiresResult||target<practice.idx||target===practice.idx||practiceHasResult();
 }
+function confirmPracticeEnd(message=''){
+  const pending=practice.recite?[]:practice.items.filter(item=>{
+    const answer=practice.answerState?.[practiceItemKeyV8916(item)];
+    return answer?.pendingGrade&&!answer.answered&&hasAnswerValueV58914(answer.chosen);
+  });
+  if(!pending.length)return !message||confirm(message);
+  const warning='还有 '+pending.length+' 道简答题未判分，结束后这些作答不会写入记录。';
+  if(practice.pausedAt)return confirm(warning+'仍要结束并切换练习吗？');
+  if(confirm(warning+'仍要结束吗？选择“取消”可返回评分。'))return true;
+  const first=practice.items.indexOf(pending[0]);
+  if(first!==practice.idx){
+    const item=currentPracticeItemV8916();
+    if(item&&!practiceHasResult())setPracticeAnswerStateV26(practiceItemKeyV8916(item),{chosen:collectAnswer('#practice-card',practiceQuestionV8916(item))});
+    practice.idx=first;
+    renderPracticeQuestion();
+  }
+  const box=$('#p-feedback .practice-grade');
+  if(box){box.open=true;box.scrollIntoView({block:'nearest'})}
+  return false;
+}
 function navigatePractice(target){
   cancelPracticeAutoNext();
   if(!Number.isInteger(target)||target<0||target>practice.items.length||!canNavigatePractice(target))return;
   const item=currentPracticeItemV8916();
   if(item&&!practiceHasResult())setPracticeAnswerStateV26(practiceItemKeyV8916(item),{chosen:collectAnswer('#practice-card',practiceQuestionV8916(item))});
-  if(target===practice.items.length){finishPractice();return}
+  if(target===practice.items.length){if(confirmPracticeEnd())finishPractice();return}
   practice.idx=target;renderPracticeQuestion();
 }
 function syncPracticeNavigation(){
@@ -9753,7 +9773,7 @@ function resumePractice(){
 }
 function canReplacePractice(){
   if(!practice.pausedAt)return true;
-  if(!confirm(practice.recite?'结束本轮背题并切换？':'还有一轮练习未结束。保存已答记录并开始新练习？'))return false;
+  if(!confirmPracticeEnd(practice.recite?'结束本轮背题并切换？':'还有一轮练习未结束。保存已答记录并开始新练习？'))return false;
   endPracticePause();
   return finishPractice(true)!==false;
 }
@@ -10478,6 +10498,19 @@ function renderReciteAnswer(item,q,order){
     tools.append(hide);
     box.append(tools);
   }
+  const entry=recallEntry(item);
+  if(entry.reviews?.length){
+    const toggle=document.createElement('button');
+    toggle.type='button';toggle.className='ghost mini-btn';toggle.id='recite-pause';
+    toggle.textContent=entry.paused?'恢复复习':'移出记忆复习';
+    toggle.onclick=()=>{
+      if(currentPracticeItemV8916()!==item||!setRecallPaused([item],!entry.paused))return;
+      toast(entry.paused?'已恢复复习':'已移出到期复习，记忆记录已保留。','ok');
+      renderReciteAnswer(item,q,order);
+    };
+    box.append(toggle);
+    if(entry.paused)return;
+  }
   if(!reciteMemory())return;
   const labels=['忘记','困难','记得','轻松'];
   const last=recallEntry(item).reviews?.at(-1);
@@ -10546,7 +10579,7 @@ function practiceRecord(){
   const answered=practice.wholeSequence?details.length:practice.answered;
   const correct=practice.wholeSequence?details.filter(d=>d.correct).length:practice.correct;
   return {
-    id:practice.visitId||makeId('rec','practice'),mode:'练习',
+    id:practice.visitId||makeId('rec','practice'),mode:'练习',practiceConfig:practice.practiceConfig,
     bankId:group?'':first?.bankId||activeBank().id,
     bankName:group?practice.scopeName||'分组练习':first?.bankName||activeBank().name,
     scopeType:practice.scopeType||'BANK',scopeName:practice.scopeName||practiceItemBankNameV8916(first),
@@ -10586,7 +10619,7 @@ function finishPractice(exited=false,saveDraft=false){
       return false;
     }
   }else{
-    if(total||exited)state.records.unshift(rec);
+    if(total)state.records.unshift(rec);
     updatePracticeProgressV58916();
     saved=saveCompletedRound();
   }
@@ -10687,6 +10720,22 @@ function renderBankRecords(list,banks){
   }
   overview();
 }
+function changePracticeGroup(selected,split=false){
+  const records=state.records.filter(r=>selected.has(r.id));
+  if(!split){
+    if(records.length<2||records.length!==selected.size)return toast('请至少选择两条完整的练习记录。','warn');
+    if(records.some(r=>recordMode(r)!=='练习'))return toast('考试记录不能合并，请只选择练习。','warn');
+    if(records.some(r=>typeof r.practiceConfig!=='string'||!r.practiceConfig))return toast('缺少完整的练习配置，无法核对这些记录。','warn');
+    if(records.some(r=>r.practiceConfig!==records[0].practiceConfig))return toast('练习配置不同，请检查范围、题型、题量和练习方式。','warn');
+    const groups=new Set(records.map(r=>r.practiceGroupId).filter(Boolean));
+    if(state.records.some(r=>groups.has(r.practiceGroupId)&&!selected.has(r.id)))return toast('请选中整组，或先解除原有合并。','warn');
+  }
+  const previous=state.records,group=split?undefined:makeId('record-group');
+  state.records=previous.map(r=>selected.has(r.id)?{...r,practiceGroupId:group}:r);
+  try{saveSilent()}catch(error){state.records=previous;showNotice('未能保存，原记录已保留',error.message,'danger');return}
+  renderRecords();
+  toast(split?'已解除合并':'已合并显示，原始记录已保留。','ok');
+}
 function renderRecords(){
   const list=$('#records-list');
   const byBank=$('#record-view')?.value==='bank';
@@ -10701,20 +10750,44 @@ function renderRecords(){
   const wrongOnly=detailFilter==='wrong';
   if(mode!=='all')rows=rows.filter(r=>r.mode===mode);
   if(wrongOnly)rows=rows.filter(r=>r.details?.length?reportHits([r]).some(h=>h.graded&&!h.d.correct):Number(r.wrong||0)>0);
-  const filtered=rows;
+  const filtered=rows,groups=new Map(),blocks=[];
+  for(const row of filtered){
+    const id=row.practiceGroupId;
+    if(!id){blocks.push([row]);continue}
+    if(!groups.has(id)){groups.set(id,[]);blocks.push(groups.get(id))}
+    groups.get(id).push(row);
+  }
   const lim=$('#record-limit')?.value||'30';
-  if(lim!=='all')rows=rows.slice(0,Number(lim));
-  list.innerHTML=rows.length?rows.map((r,index)=>{
+  if(lim!=='all')blocks.splice(Number(lim));
+  rows=blocks.flat();
+  const renderOne=(r,index)=>{
     const showSource=r.scopeType==='GROUP';
     const allDetails=r.details||[];
-    const filteredDetails=wrongOnly?allDetails.filter(d=>d&&d.correct===false):allDetails;
+    const filteredDetails=wrongOnly?reportHits([r]).filter(h=>h.graded&&!h.d.correct).map(h=>h.d):allDetails;
     const detail=filteredDetails.slice(0,8).map((d,i)=>`<tr><td>${i+1}</td><td>${esc(short(d.question,42))}${showSource&&d.sourceBankName?`<small class="record-source-v8916">来源：${esc(d.sourceBankName)}</small>`:''}</td><td>${renderRecordAnswerCellV58914(d,'user')}</td><td>${renderRecordAnswerCellV58914(d,'answer')}</td><td>${d.reviewable&&!d.autoScored?'待评':d.correct?'正确':'错误'}</td></tr>`).join('');
     const outcomes=reportHits([r]),graded=outcomes.filter(h=>h.graded);
     const summary=`题数${r.total}｜已答${r.answered}｜正确${outcomes.length?graded.filter(h=>h.d.correct).length:r.correct}｜错误${outcomes.length?graded.filter(h=>!h.d.correct).length:'—'}｜正确率${pct(hitAccuracy(outcomes))}${r.score!=null?`｜${scorePending(r)?'已评得分':'得分'}${reviewScoreText(r)}${r.passScore!=null?`｜及格线${r.passScore}｜${r.passed===null?'待评':r.passed?'合格':'未合格'}`:''}`:''}｜用时${timeLabel(r.duration||0)}｜平均每题 ${secondsText(studySummary([r]).mean)}${r.partial?" · 仅所选范围":""}`;
     const detailSummary=wrongOnly?`查看错题明细（前8题 / 共${filteredDetails.length}道错题）`:`查看作答明细（前8题 / 共${allDetails.length}题）`;
     return `<div class="record-item"><div class="study-row"><input type="checkbox" data-record aria-label="选择第 ${index+1} 场">${detail?`<button class="ghost mini-btn" data-full="${index}">整场详情 ›</button>`:''}</div><b>${esc(r.name||r.mode)}｜${esc(r.bankName)}｜${fmt(r.date)}</b><p class="muted">${summary}</p>${detail?`<details><summary>${detailSummary}</summary><div class="table-wrap"><table><thead><tr><th>#</th><th>题干</th><th>你的答案</th><th>正确答案</th><th>结果</th></tr></thead><tbody>${detail}</tbody></table></div></details>`:''}</div>`;
+  };
+  let index=0;
+  list.innerHTML=rows.length?blocks.map((block,i)=>{
+    if(block.length===1)return renderOne(block[0],index++);
+    const time=studySummary(block).total;
+    const attempts=block.reduce((n,r)=>n+Number(r.answered??r.total),0);
+    const members=block.map(r=>renderOne(r,index++)).join('');
+    const latest=block.reduce((a,b)=>Date.parse(a.date)>=Date.parse(b.date)?a:b);
+    return '<article class="record-item merged-record"><div class="study-row">'+
+      '<label><input type="checkbox" data-group="'+i+'">选择这 '+block.length+' 次</label>'+
+      '<button class="ghost mini-btn" data-unmerge="'+i+'">解除合并</button></div>'+
+      '<details><summary>'+esc(latest.bankName)+' · 已合并 '+block.length+' 次练习'+
+      '<small>最近一次 '+fmt(latest.date)+' · 累计作答 '+attempts+' 题 · 用时 '+timeLabel(time)+'</small></summary>'+members+'</details></article>';
   }).join(''):(wrongOnly?'<p class="muted">当前筛选范围内暂无含错题的练习或考试记录。</p>':'<p class="muted">暂无练习或考试记录。</p>');
-  renderRecordActions(filtered,rows);
+  list.querySelectorAll('[data-unmerge]').forEach(btn=>btn.onclick=()=>{
+    const id=blocks[Number(btn.dataset.unmerge)][0].practiceGroupId;
+    changePracticeGroup(new Set(state.records.filter(r=>r.practiceGroupId===id).map(r=>r.id)),true);
+  });
+  renderRecordActions(filtered,rows,blocks);
 }
 /* SHIROHA_WEB_V38_5_RECORD_WRONG_ONLY_FILTER_END */
 function exportRecords(){const text=JSON.stringify(state.records||[],null,2);$('#export-output')&&($('#export-output').value=text);download('学习记录.json',text)}
@@ -11320,6 +11393,12 @@ function startPractice(scopeOverrideV8916,restart=false){
     practice.rangeNumbers=practice.items.map(item=>positions.get(practiceItemKeyV8916(item)));
   }
   practice.shuffleOptions=studyPreferences().shufflePractice;practice.optionOrders={};
+  const configuredStart=restartFull?'from_start':selection.startMode;
+  practice.practiceConfig=JSON.stringify(['web-1',practiceScopeBanksV8916(scope).map(b=>b.id).sort(),
+    selectedChapters($('#chapter-filter')).slice().sort(),source,type,order,$('#done-filter')?.value||'all',
+    limit,limit==='custom'?customCount:0,configuredStart,
+    ['custom','locate'].includes(configuredStart)?$('#practice-number-range-v58916').value.trim():'',
+    preferUnanswered,!!practice.shuffleOptions]);
   if(selection.wholeSequence){
     practice.wholeSequence=true;
     if(restartFull){
@@ -11354,6 +11433,9 @@ function renderPracticeQuestion(done=false){
   }
   focusStudy(practice,st.answered||st.revealed?null:key);
   $('#practice-card').innerHTML=`<div class="practice-focus-head"><b>${esc(groupTitle)}</b><span>${position}</span><div class="practice-tools-v26"><button class="ghost mini-btn" id="p-favorite">${fav?'取消收藏':'收藏题目'}</button><button class="ghost mini-btn" id="p-note">记笔记</button><button class="ghost mini-btn" id="p-edit-v120">编辑题目</button><button class="ghost mini-btn" id="p-save-round">保存退出</button><button class="ghost mini-btn" id="p-exit">结束本轮</button></div></div>${questionHtml(q,false,0,sessionOptionOrder(practice,item))}<div class="actions practice-actions-v44"><button class="ghost" id="p-prev" ${practice.idx===0?'disabled':''}>上一题</button><button class="ghost" id="p-next">${practice.idx>=practice.items.length-1?'完成练习':'下一题'}</button><button class="primary" id="p-submit" ${st.answered||st.revealed?'disabled':''}>提交答案</button><button class="ghost" id="p-reveal" ${st.answered||st.revealed?'disabled':''}>看答案</button></div><div id="p-feedback"></div><div id="p-ai-v613"></div>${renderPracticeNavV26()}<aside class="practice-side-v31">${renderPracticeStatsV30()}</aside>`;
+  if(q.type==='short'&&!practice.recite&&!st.answered&&!st.revealed&&!st.pendingGrade){
+    $('#p-submit').closest('.actions').insertAdjacentHTML('beforebegin','<p class="muted grade-hint">填写答案并提交后，可自行给分或获取 AI 评分建议。</p>');
+  }
   const currentBank=state.banks.find(b=>b.id===bid);
   if(currentBank){
     const toggle=document.createElement('button');
@@ -11387,7 +11469,7 @@ function renderPracticeQuestion(done=false){
     if(practice.idx===practice.items.length-1)$('#p-next').textContent='完成背题';
   }
   $('#p-save-round').onclick=saveRoundAndExit;
-  $('#p-exit').onclick=()=>{if(confirm(practice.recite?'结束背题？浏览不计入练习记录。':'结束本轮练习？已作答部分会保存为一条记录。'))finishPractice(true)};
+  $('#p-exit').onclick=()=>{if(confirmPracticeEnd(practice.recite?'结束背题？浏览不计入练习记录。':'结束本轮练习？已判分的作答会保存到学习记录。'))finishPractice(true)};
   updateNoteButton();
   $('#p-note').onclick=()=>editStudyNote(item,updateNoteButton);
   $('#p-note').insertAdjacentHTML('afterend','<button type="button" class="ghost mini-btn" id="p-copy-text">复制</button>');
@@ -11459,6 +11541,7 @@ function showAnsweredStateV26(q,st){
 }
 function showSubjectiveFeedback(item,chosen,reveal){
   lockPracticeInputs();
+  $('#practice-card .grade-hint')?.remove();
   focusStudy(null,null);
   const q=practiceQuestionV8916(item),key=practiceItemKeyV8916(item),user=chosen.join('；')||'未填写';
   setPracticeAnswerStateV26(key,{chosen,revealed:!!reveal,pendingGrade:true});
@@ -11483,6 +11566,7 @@ function showSubjectiveFeedback(item,chosen,reveal){
   }
   $('#p-self-right').onclick=()=>submit(true);
   $('#p-self-wrong').onclick=()=>submit(false);
+  if(!chosen.some(s=>s.trim()))panel.firstElementChild.insertAdjacentHTML('afterbegin','<p>未填写答案，无法评分。</p>');
   if(chosen.some(s=>s.trim())){
     const max=Number(q.score)>0?Number(q.score):5;
     const canAsk=(q.answer.some(s=>s.trim())||q.rubric?.length)&&!aiSingleHasImagesV613(item);
@@ -11493,8 +11577,9 @@ function showSubjectiveFeedback(item,chosen,reveal){
       (canAsk?'<button class="ghost" id="p-ask-grade">获取 AI 建议</button>':'')+
       '<div role="status"></div><div class="actions"><label>得分 <input type="number" required step="any" min="0" max="'+max+
       '" id="p-grade-value"> / '+max+'</label><button class="primary" id="p-confirm-grade">确认评分</button></div>'+
-      '<small>满分判为正确，未满分判为错误。确认后将计入练习记录。</small>';
-    panel.firstElementChild.append(box);
+    '<small>满分判为正确，未满分判为错误。</small>';
+    panel.firstElementChild.prepend(box);
+    box.insertAdjacentHTML('afterend','<p class="muted">确认评分或在下方判断对错后，本题才会计入记录。</p>');
     const field=box.querySelector('input'),status=box.querySelector('[role=status]'),askButton=box.querySelector('#p-ask-grade');
     let suggestion;
     if(askButton)askButton.onclick=async()=>{
@@ -11905,6 +11990,7 @@ function buildNativeInteropStateV24(exportedBanks){
     return {
       id:r.id||makeId('rec'),bankId:bid||null,bankName:r.bankName||bank?.name||'',source,
       title:r.nativeTitle||r.name||r.mode||'练习',scopeType:r.scopeType||null,scopeName:r.scopeName||null,
+      practiceConfig:r.practiceConfig,practiceGroupId:r.practiceGroupId,
       total:Number(r.total||questionResults.length||0),correct:Number(r.correct||0),
       timestamp:parseCrossPlatformTimeV24(r.date||r.timestamp,Date.now()),
       durationSeconds:durationSeconds==null?null:Math.floor(durationSeconds),autoSubmitted:!!r.autoSubmitted,
@@ -12083,8 +12169,18 @@ function convertNativeRecordsToWebV24(nativeEntries){
   return (Array.isArray(nativeEntries)?nativeEntries:[]).map(r=>{
     const details=(r.questionResults||[]).map((qr,idx)=>{const q=qr.question||{};const earned=qr.earnedScore;const max=qr.maxScore;const blankAnswers=normalizeBlankAnswersV58914(q.blankAnswers);const userAnswer=Array.isArray(qr.userAnswer)?qr.userAnswer.map(value=>String(value??'')):[];const directUserBlankAnswers=Array.isArray(qr.userBlankAnswers)?qr.userBlankAnswers.map(value=>String(value??'')):null;const userBlankAnswers=directUserBlankAnswers&&directUserBlankAnswers.length?directUserBlankAnswers:(blankAnswers.length?[...userAnswer]:(directUserBlankAnswers||[]));const detail={elapsedMs:qr.elapsedMs,questionId:q.id||'',question:q.question||'',type:normalizeWebQuestionType(q.type)||String(q.type||'').toLowerCase(),category:q.category||'',chosen:userBlankAnswers.length?[...userBlankAnswers]:[...userAnswer],userAnswer:[...userAnswer],answer:Array.isArray(q.answer)&&q.answer.length?q.answer:splitNativeAnswerTextV24(qr.answerText),correct:!!qr.correct,score:earned==null?(qr.correct?1:0):Number(earned),fullScore:max==null?1:Number(max),nativeEarnedScore:earned??null,nativeMaxScore:max??null,nativeAnswerText:qr.answerText??'',reviewable:normalizeWebQuestionType(q.type)==='short'&&max!=null&&userAnswer.some(v=>v.trim()),reviewNote:qr.reviewNote,reviewPoints:qr.reviewPoints,suggestedScore:qr.suggestedScore,reviewedBy:qr.reviewedBy,autoScored:qr.autoScored!==false,sourceBankId:qr.sourceBankId||r.bankId||'',sourceBankName:qr.sourceBankName||r.bankName||'',time:''};if(blankAnswers.length)detail.blankAnswers=cloneBlankAnswersV58914(blankAnswers);if(userBlankAnswers.length||blankAnswers.length)detail.userBlankAnswers=[...userBlankAnswers];return detail});
     const total=Number(r.total||details.length||0),correct=Number(r.correct||details.filter(d=>d.correct).length||0);
-    details.forEach((d,i)=>{const qr=(r.questionResults||[])[i];if(qr&&qr.question)d.nativeQuestion=qr.question});return {id:r.id||makeId('rec'),mode:recordMode({nativeSource:r.source,nativeTitle:r.title}),name:r.title||r.source,nativeTitle:r.title||'',nativeSource:r.source||'',bankId:r.bankId||'',bankName:r.bankName||'',scopeType:r.scopeType||null,scopeName:r.scopeName||null,date:crossTimeToIsoV24(r.timestamp)||now(),total,correct,wrong:Math.max(0,total-correct-details.filter(d=>d.reviewable&&!d.autoScored).length),answered:details.length?details.filter(answeredDetail).length:total,accuracy:total>0?Math.round(correct/total*100):0,duration:Number(r.durationSeconds||0),score:r.earnedScore==null?0:Number(r.earnedScore),totalScore:r.totalScore==null?0:Number(r.totalScore),nativeEarnedScore:r.earnedScore??null,nativeTotalScore:r.totalScore??null,passScore:null,passed:null,details,autoSubmitted:!!r.autoSubmitted,startedAt:r.startedAt?crossTimeToIsoV24(r.startedAt):''};
+    details.forEach((d,i)=>{const qr=(r.questionResults||[])[i];if(qr&&qr.question)d.nativeQuestion=qr.question});return {id:r.id||makeId('rec'),mode:recordMode({nativeSource:r.source,nativeTitle:r.title}),name:r.title||r.source,nativeTitle:r.title||'',nativeSource:r.source||'',practiceConfig:r.practiceConfig,practiceGroupId:r.practiceGroupId,bankId:r.bankId||'',bankName:r.bankName||'',scopeType:r.scopeType||null,scopeName:r.scopeName||null,date:crossTimeToIsoV24(r.timestamp)||now(),total,correct,wrong:Math.max(0,total-correct-details.filter(d=>d.reviewable&&!d.autoScored).length),answered:details.length?details.filter(answeredDetail).length:total,accuracy:total>0?Math.round(correct/total*100):0,duration:Number(r.durationSeconds||0),score:r.earnedScore==null?0:Number(r.earnedScore),totalScore:r.totalScore==null?0:Number(r.totalScore),nativeEarnedScore:r.earnedScore??null,nativeTotalScore:r.totalScore??null,passScore:null,passed:null,details,autoSubmitted:!!r.autoSubmitted,startedAt:r.startedAt?crossTimeToIsoV24(r.startedAt):''};
   });
+}
+function importedPracticeConfig(raw,idMap){
+  if(typeof raw!=='string')return;
+  let config;
+  try{config=JSON.parse(raw)}catch{return}
+  if(!Array.isArray(config)||!['web-1','android-1'].includes(config[0])||
+      !Array.isArray(config[1])||!config[1].every(id=>typeof id==='string'))return;
+  config[1]=config[1].map(id=>Object.hasOwn(idMap,id)?idMap[id]:id);
+  if(config[0]==='web-1')config[1].sort();
+  return JSON.stringify(config);
 }
 function mergeBackupBanksV23(normalized){
   const existingKeys=new Set(state.banks.map(b=>bankNameKeyV58(b.groupName,b.name)));
@@ -12103,9 +12199,12 @@ function mergeBackupBanksV23(normalized){
     if(normalized.wrongBook&&normalized.wrongBook[oldId])state.wrongBook[id]=normalized.wrongBook[oldId];
     if(normalized.favorites&&normalized.favorites[oldId])state.favorites[id]=normalized.favorites[oldId];if(importedFavoriteMeta[oldId])state.crossPlatformMeta.favoriteQuestions[id]=importedFavoriteMeta[oldId];
   });
+  const importedGroups=new Map();
   const importedRecords=(normalized.records||[]).map(r=>{
     const mappedRecordBank=r.bankId&&bankMap[r.bankId];
-    return {...r,
+    if(r.practiceGroupId&&!importedGroups.has(r.practiceGroupId))importedGroups.set(r.practiceGroupId,makeId('group',importedGroups.size));
+    return {...r,practiceGroupId:importedGroups.get(r.practiceGroupId),
+      practiceConfig:importedPracticeConfig(r.practiceConfig,idMap),
       bankId:mappedRecordBank?mappedRecordBank.id:r.bankId,
       bankName:mappedRecordBank?mappedRecordBank.name:r.bankName,
       details:(r.details||[]).map(d=>{
@@ -12498,7 +12597,7 @@ function applyNormalizedBackupV378(normalized,mode){
       if(!normalized.hasWebSettings)delete state.settings.practiceProgressV58916;
     }else mergeBackupBanksV23(normalized);
     if(!state.banks.length&&state.records.length)state.settings.suppressDefaultBank=true;
-    upgradeState();ensureDefaultBank();saveSilent();
+    upgradeState();ensureDefaultBank();hydrateStudyState();saveSilent();
   }catch(error){const previous=JSON.parse(previousStateJson);Object.keys(state).forEach(k=>delete state[k]);Object.assign(state,previous);upgradeState();throw new Error('恢复内容未能写入浏览器本地存储，已回滚到恢复前数据。请检查本地存储空间，或减少备份中的大图片。')}
   if(mode==='overwrite'&&typeof practice!=='undefined'&&practice.items.length)resetRoundUi();
 }
@@ -13270,6 +13369,7 @@ function studySummary(rows){
 }
 const secondsText=ms=>ms>0?(ms/1000).toFixed(1)+' 秒':'—';
 function timeLabel(sec){
+  if(sec>0&&sec<1)return '不到 1 秒';
   const t=Math.floor(sec);
   return t>=3600?Math.floor(t/3600)+' 小时 '+Math.floor(t/60)%60+' 分':t>=60?Math.floor(t/60)+' 分 '+t%60+' 秒':t+' 秒';
 }
@@ -13755,13 +13855,31 @@ function showRecord(row,target){
   if(stats.longest)$('#slowest').onclick=()=>page(details.indexOf(stats.longest.d));
   page(details.indexOf(target));
 }
-function renderRecordActions(filtered,rows){
+function renderRecordActions(filtered,rows,blocks){
   const tools=$('#record-actions'),selected=new Set();
   const checkboxes=$$('#records-list [data-record]');
+  const groupChecks=$$('#records-list [data-group]');
+  groupChecks.forEach(el=>el.onchange=()=>{
+    for(const r of blocks[Number(el.dataset.group)]) {
+      if(el.checked)selected.add(r.id);else selected.delete(r.id);
+    }
+    update();
+  });
   tools.innerHTML=`<button class="ghost">全选本页</button><button class="ghost">全选筛选结果（${filtered.length}）</button><button class="ghost">取消选择</button><button class="ghost">导出所选范围</button><button class="danger">删除所选</button>`;
   const [visible,all,clear,exportBtn,remove]=tools.querySelectorAll('button');
+  const merge=document.createElement('button');
+  merge.className='ghost';merge.id='merge-practice-records';merge.textContent='合并记录';
+  merge.title='勾选至少两次相同配置的练习，合并显示并保留各场明细';
+  merge.onclick=()=>changePracticeGroup(selected);
+  tools.insertBefore(merge,exportBtn);
   function update(){
     checkboxes.forEach((el,i)=>el.checked=selected.has(rows[i].id));
+    for(const el of groupChecks){
+      const group=blocks[Number(el.dataset.group)], count=group.filter(r=>selected.has(r.id)).length;
+      el.checked=count===group.length;
+      el.indeterminate=count>0&&count<group.length;
+    }
+    merge.disabled=selected.size<2||groupChecks.some(el=>el.checked&&blocks[Number(el.dataset.group)].length===selected.size);
     remove.disabled=exportBtn.disabled=!selected.size;
     remove.textContent='删除所选（'+selected.size+'）';
   }
@@ -14013,6 +14131,8 @@ function readRecallData(raw,questions){
       if(!Array.isArray(value.reviews)||!value.reviews.every(pair=>Array.isArray(pair)&&pair.length===2&&pair.every(Number.isSafeInteger)
         &&pair[0]>0&&pair[0]<=253402300799999&&pair[1]>=1&&pair[1]<=4))bad();
       clean.reviews=value.reviews;
+      if('paused' in value&&typeof value.paused!=='boolean')bad();
+      if(value.paused&&clean.reviews.length)clean.paused=true;
     }
     for(const field of ['answer','analysis']){
       if(!(field in value))continue;
@@ -14063,6 +14183,7 @@ function recallInterval(item,rating){
   return rating===1?'10 分钟':((next.due-next.last)/86400000)+' 天';
 }
 function rateRecall(item,rating){
+  if(recallEntry(item).paused)return false;
   if(![1,2,3,4].includes(rating))return false;
   const entry=recallEntry(item);
   return updateRecall(item,{...entry,reviews:[...(entry.reviews||[]),[Date.now(),rating]]});
@@ -14071,14 +14192,80 @@ function undoRecallRating(item){
   const entry=recallEntry(item);
   return !!entry.reviews?.length&&updateRecall(item,{...entry,reviews:entry.reviews.slice(0,-1)});
 }
+function setRecallPaused(items,paused){
+  const updates=[];
+  for(const item of items){
+    const bank=state.banks.find(b=>b.id===item.bankId),id=item.question.id;
+    const entry=bank?.recallV1?.[id];
+    if(!entry?.reviews?.length)return false;
+    updates.push({bank,id,entry});
+  }
+  for(const {bank,id,entry} of updates)bank.recallV1[id]={...entry,paused};
+  try{saveSilent();return true}catch(error){
+    for(const {bank,id,entry} of updates)bank.recallV1[id]=entry;
+    toast('保存失败，原复习计划已保留。','danger');return false;
+  }
+}
+function manageRecall(items){
+  const dialog=document.createElement('dialog');
+  dialog.className='study-dialog recall-manager';
+  dialog.setAttribute('aria-labelledby','recall-title');
+  document.body.append(dialog);
+  dialog.onclose=()=>dialog.remove();
+  let paused=false;
+  function render(){
+    const rows=items.filter(item=>{
+      const entry=recallEntry(item);
+      return entry.reviews?.length&&!!entry.paused===paused;
+    });
+    dialog.innerHTML='<div class="section-head"><h2 id="recall-title">管理背诵</h2><button class="ghost" data-done>完成</button></div>'+
+      '<div class="actions"><button data-active class="'+(paused?'ghost':'primary')+'">复习中</button><button data-paused class="'+(paused?'primary':'ghost')+'">已移出</button></div>'+
+      '<p class="muted">'+(paused?'恢复后沿用原复习计划。':'移出后停止到期提醒，保留历次评价。')+'</p>'+
+      '<div class="recall-list">'+(rows.map((item,i)=>'<div class="study-row"><label><input type="checkbox" value="'+i+'"><span><small>'+esc(item.bankName)+'</small>'+esc(short(stripQuestionImages(item.question.question),90))+'</span></label><button class="ghost mini-btn" data-reset="'+i+'">重置</button></div>').join('')||'<p class="muted">暂无题目</p>')+'</div>'+
+      '<footer class="actions"><button class="primary" data-apply disabled></button></footer>';
+    dialog.querySelector('[data-done]').onclick=()=>dialog.close();
+    dialog.querySelector('[data-active]').onclick=()=>{if(paused){paused=false;render()}};
+    dialog.querySelector('[data-paused]').onclick=()=>{if(!paused){paused=true;render()}};
+    const selection=()=>Array.from(dialog.querySelectorAll('input:checked'),e=>rows[Number(e.value)]);
+    const apply=dialog.querySelector('[data-apply]');
+    dialog.onchange=()=>{
+      const n=selection().length;apply.disabled=!n;
+      apply.textContent=(paused?'恢复复习':'移出复习')+' · '+n;
+    };
+    dialog.onchange();
+    apply.onclick=()=>{
+      const n=selection().length;
+      if(!setRecallPaused(selection(),!paused))return;
+      renderInsights();render();
+      dialog.querySelector('p').textContent=paused?'已恢复 '+n+' 题，沿用原计划。':'已移出 '+n+' 题，可在“已移出”中恢复。';
+    };
+    dialog.querySelectorAll('[data-reset]').forEach(btn=>btn.onclick=()=>{
+      const item=rows[Number(btn.dataset.reset)];
+      if(!confirm('重置此题的记忆进度？\n'+item.bankName+' · '+short(stripQuestionImages(item.question.question),60)+'\n将清除历次记忆评价并停止提醒，保留题目、遮罩、笔记和作答历史。'))return;
+      if(updateRecall(item,{...recallEntry(item),reviews:[],paused:false})){renderInsights();render()}
+    });
+  }
+  render();dialog.showModal();
+}
 function showRecallTask(banks,items){
   clearTimeout(recallTaskTimer);
   const data=new Map(banks.filter(b=>b.recallV1).map(b=>[b.id,b.recallV1]));
   if(!data.size)return;
-  const scheduled=[];
+  const scheduled=[],rated=[];
   for(const item of items){
-    const card=recallCard(data.get(item.bankId)?.[item.question.id]);
+    const entry=data.get(item.bankId)?.[item.question.id];
+    if(!entry?.reviews?.length)continue;
+    rated.push(item);
+    if(entry.paused)continue;
+    const card=recallCard(entry);
     if(card)scheduled.push({item,due:card.due});
+  }
+  if(rated.length){
+    const manage=document.createElement('button');
+    manage.id='manage-recall';manage.className='ghost mini-btn';
+    manage.textContent='管理背诵 · '+rated.length+' 题';
+    manage.onclick=()=>manageRecall(rated);
+    $('#insight-tasks').append(manage);
   }
   if(!scheduled.length)return;
   scheduled.sort((a,b)=>a.due-b.due);

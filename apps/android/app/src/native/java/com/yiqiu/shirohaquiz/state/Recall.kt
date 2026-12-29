@@ -47,13 +47,15 @@ data class RecallMask(val signature: String, val ranges: List<IntRange>)
 
 data class RecallEntry(
     val reviews: List<Pair<Long, Int>> = emptyList(),
-    val masks: Map<String, RecallMask> = emptyMap()
+    val masks: Map<String, RecallMask> = emptyMap(),
+    val paused: Boolean = false
 ) {
     // Replaying the small rating log also gives exact undo and portable backups.
     internal val card: MemoryCard? by lazy {
         reviews.fold(null as MemoryCard?) { previous, (time, rating) -> scheduleRecall(previous, rating, time) }
     }
     internal fun encode() = JSONObject().apply {
+        if (paused) put("paused", true)
         if (reviews.isNotEmpty()) put("reviews", JSONArray().also { log ->
             reviews.forEach { (time, rating) -> log.put(JSONArray().put(time).put(rating)) }
         })
@@ -116,6 +118,7 @@ internal fun readRecall(data: JSONObject?): Map<String, RecallEntry> {
                 start until end
             })
         }
-        RecallEntry(reviews, masks)
+        require(!raw.has("paused") || raw.opt("paused") is Boolean) { "记忆复习状态无效" }
+        RecallEntry(reviews, masks, raw.optBoolean("paused") && reviews.isNotEmpty())
     }
 }

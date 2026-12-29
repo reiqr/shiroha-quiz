@@ -50,8 +50,19 @@ class RecordPaperLayoutTest {
         return null
     }
 
-    private fun verify(exam: Boolean, width: Int, height: Int, history: Boolean = false) {
+    @Test fun manualMergeExpandsAndSplitsWithoutDeletingRecords() = verify(false, 360, 800, merge = true)
+
+    @Test fun managesPausedQuestionsFromInsights() = verify(false, 360, 800, managing = true)
+    @Test fun narrowRecordSelectionKeepsActionsReachable() = verify(false, 320, 740, merge = true)
+    @Test fun landscapeRecallManagerKeepsActionsReachable() = verify(false, 740, 310, managing = true)
+
+    private fun verify(exam: Boolean, width: Int, height: Int, history: Boolean = false, merge: Boolean = false, managing: Boolean = false) {
         Quiz.resetForTesting()
+        val compact = height == 310 || width == 320
+        if (compact) {
+            val orientation = if (width > height) "land" else "port"
+            org.robolectric.RuntimeEnvironment.setQualifiers("w${width}dp-h${height}dp-$orientation-mdpi")
+        }
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val view = ComposeView(activity.get())
         val clock = BroadcastFrameClock()
@@ -82,8 +93,13 @@ class RecordPaperLayoutTest {
         }
         fun SemanticsNode.labels() = config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
         fun click(label: String) {
-            val node = current().firstOrNull { n -> n.labels().any { label in it } && n.config.getOrNull(SemanticsActions.OnClick) != null }
+            val node = current().firstOrNull { n -> n.labels().any { if (label == "已移出") label == it else label in it } && n.config.getOrNull(SemanticsActions.OnClick) != null }
             assertNotNull("找不到 $label, ${current().flatMap { it.labels() }}", node)
+            if (label in listOf("全选", "合并", "移出复习", "恢复复习", "已移出", "完成")) {
+                val bounds = node!!.boundsInRoot
+                assertTrue("$width × $height $label $bounds ${node.labels()}", bounds.width >= 44 && bounds.height >= 40 &&
+                    bounds.bottom <= height && bounds.right <= width)
+            }
             assertTrue(node!!.config[SemanticsActions.OnClick].action!!.invoke())
             repeat(12) { frame() }
         }
@@ -98,6 +114,16 @@ class RecordPaperLayoutTest {
             val hit = StudyQuestionResult(Quiz.banks.first().questions.first(), listOf("B"), emptyList(),
                 false, "A", sourceBankId = "民法", elapsedMs = 2000L)
             Quiz.studyRecords += StudyRecord("one","民法","民法","练习","专项",1,0,1L,questionResults = listOf(hit))
+            if (managing) {
+                Quiz.setActiveBank(activity.get(), "民法")
+                assertTrue(Quiz.rateRecall("民法","q1",2))
+            }
+            if (merge) {
+                Quiz.setActiveBank(activity.get(), "民法")
+                val practice = Quiz.studyRecords.first().copy(practiceConfig = "same")
+                Quiz.studyRecords[0] = practice
+                Quiz.studyRecords += practice.copy(id = "two")
+            }
             if (history) {
                 val question = hit.question.copy(type = QuestionType.CLOZE, question = "历史题干 ____",
                     options = emptyList(), clozeItems = listOf(com.yiqiu.shirohaquiz.importer.model.ClozeItem(
@@ -107,12 +133,42 @@ class RecordPaperLayoutTest {
             }
             view.setParentCompositionContext(recomposer)
             activity.get().setContentView(view)
-            view.setContent { ShirohaQuizTheme(darkTheme = exam) {
-                if (history) RecordDetailScreen(focusQuestion = 1, recordId = "one", onBack = {})
+            view.setContent { androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(1f, if (compact) 1.3f else 1f)
+            ) { ShirohaQuizTheme(darkTheme = exam || compact) {
+                if (managing) com.yiqiu.shirohaquiz.ui.screens.InsightsScreen(null, {}, {}, {})
+                else if (history) RecordDetailScreen(focusQuestion = 1, recordId = "one", onBack = {})
                 else if (exam) ExamScreen({}, {}, {}) else RecordsScreen({})
-            } }
+            } } }
             repeat(8) { frame() }
-            if (history) {
+            if (managing) {
+                click("管理背诵")
+                click("民法 第1 题")
+                click("移出复习")
+                assertTrue(Quiz.recallPaused("民法","q1"))
+                click("已移出")
+                click("民法 第1 题")
+                click("恢复复习")
+                assertFalse(Quiz.recallPaused("民法","q1"))
+                click("完成")
+            } else if (merge) {
+                click("选择")
+                click("全选")
+                click("合并")
+                assertEquals(2, Quiz.studyRecords.size)
+                val group = Quiz.studyRecords.first().practiceGroupId
+                assertNotNull(group)
+                assertEquals(group, Quiz.studyRecords.last().practiceGroupId)
+                click("选择")
+                click("全选")
+                assertTrue(current().any { "合并" in it.labels() && SemanticsProperties.Disabled in it.config })
+                click("取消")
+                click("查看每次作答")
+                assertTrue(current().any { "收起明细" in it.labels() })
+                click("解除合并")
+                assertEquals(listOf("one","two"), Quiz.studyRecords.map { it.id })
+                assertTrue(Quiz.studyRecords.all { it.practiceGroupId == null })
+            } else if (history) {
                 val labels = current().flatMap { it.labels() }.joinToString(" ")
                 for (part in listOf("原题库已删除", "历史题干", "A. 甲", "B. 乙", "你的答案：B", "正确答案：A", "旧解析")) {
                     assertTrue("缺少 $part，实际为 $labels", labels.contains(part))

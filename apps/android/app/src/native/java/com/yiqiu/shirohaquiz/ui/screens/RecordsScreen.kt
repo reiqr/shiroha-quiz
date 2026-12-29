@@ -33,6 +33,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
@@ -97,10 +99,18 @@ fun RecordsScreen(
         val bankNameIsUnique = bankNameCounts[bank.name.trim()] == 1
         records.filter { record -> recordMatchesBank(record, bank, bankNameIsUnique) }
     } ?: if (inRange) records.filter { r -> rangeBanks.any { recordMatchesBank(r, it, bankNameCounts[it.name.trim()] == 1) } } else records
+    val context = LocalContext.current
+    val groups = visibleRecords.filter { it.practiceGroupId != null }.groupBy { it.practiceGroupId }
+    val rows = visibleRecords.filter { it.practiceGroupId == null || groups[it.practiceGroupId]?.first()?.id == it.id }
+    var expanded by rememberSaveable(selectedScopeKey) { mutableStateOf<String?>(null) }
     var selecting by remember(selectedScopeKey) { mutableStateOf(false) }
     var chosen by remember(selectedScopeKey) { mutableStateOf(emptySet<String>()) }
     var confirm by remember { mutableStateOf(false) }
     fun cancelSelection() { selecting = false; chosen = emptySet() }
+    fun report(message: String?, success: String) {
+        Toast.makeText(context, message ?: success, Toast.LENGTH_SHORT).show()
+        if (message == null) { cancelSelection(); expanded = null }
+    }
     androidx.activity.compose.BackHandler(selecting) { cancelSelection() }
     val scopeIds = selectedBank?.let { setOf(it.id) } ?: if (inRange) rangeBanks.map { it.id }.toSet() else null
     var byBank by rememberSaveable { mutableStateOf(false) }
@@ -151,15 +161,35 @@ fun RecordsScreen(
 
     Column(Modifier.fillMaxWidth()) {
         if (visibleRecords.isNotEmpty() || banks.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (selecting) "已选 ${chosen.size}" else "共 ${visibleRecords.size} 条", Modifier.weight(1f))
+            Text(if (selecting) "已选 ${chosen.size}" else "共 ${rows.size} 条", Modifier.weight(1f))
             if (!selecting && banks.isNotEmpty()) TextButton(onClick = { byBank = true }) { Text("按题库") }
             if (selecting) {
                 val all = chosen.size == visibleRecords.size
-                androidx.compose.material3.TextButton(onClick = { chosen = if (all) emptySet() else visibleRecords.map { it.id }.toSet() }) { Text(if (all) "全不选" else "全选") }
-                androidx.compose.material3.TextButton(enabled = chosen.isNotEmpty(), onClick = { confirm = true }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = { chosen = if (all) emptySet() else visibleRecords.map { it.id }.toSet() }) {
+                    Text(if (all) "全不选" else "全选")
+                }
             }
-            if (visibleRecords.isNotEmpty()) TextButton(onClick = { if (selecting) cancelSelection() else selecting = true }) { Text(if (selecting) "取消" else "选择") }
+            if (visibleRecords.isNotEmpty()) TextButton(onClick = { if (selecting) cancelSelection() else selecting = true }) {
+                Text(if (selecting) "取消" else "选择")
+            }
         }
+        if (selecting) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val canMerge = chosen.size >= 2 && groups.values.none { group ->
+                group.size == chosen.size && group.all { it.id in chosen }
+            }
+            androidx.compose.material3.FilledTonalButton(modifier = Modifier.weight(1f), enabled = canMerge, onClick = {
+                report(QuizRepository.mergePracticeRecords(chosen), "已合并显示，原始记录已保留")
+            }) { Text("合并") }
+            TextButton(enabled = chosen.isNotEmpty(), onClick = { confirm = true }) {
+                Text("删除", color = if (chosen.isEmpty()) androidx.compose.material3.LocalContentColor.current else MaterialTheme.colorScheme.error)
+            }
+        }
+        if (selecting) Text(
+            "选择两条以上相同配置的练习。合并只折叠列表，可随时解除。",
+            modifier = Modifier.padding(horizontal = ShirohaSpacing.Xl),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         LazyColumn(
             modifier = Modifier
                 .padding(horizontal = ShirohaSpacing.Xl, vertical = ShirohaSpacing.Sm),
@@ -269,19 +299,50 @@ fun RecordsScreen(
                         }
                     }
                 } else {
-                    items(
-                        items = visibleRecords,
-                        key = { record -> record.id }
-                    ) { record ->
-                        RecordCard(
-                            record = record,
-                            selected = if (selecting) record.id in chosen else null,
-                            onClick = {
-                                if (!selecting) onOpenRecord(record.id)
-                                else chosen = if (record.id in chosen) chosen - record.id else chosen + record.id
-                            },
-                            onDelete = { pendingDeleteRecord = record }
-                        )
+                    rows.forEach { first ->
+                        val groupId = first.practiceGroupId
+                        val group = groups[groupId].orEmpty()
+                        if (groupId != null && group.size > 1) {
+                            item(key = "merged:$groupId") {
+                                val ids = group.map { it.id }.toSet()
+                                val checked = chosen.containsAll(ids)
+                                val seconds = group.mapNotNull { it.effectiveDurationSeconds }
+                                val time = if (seconds.size == group.size) " · 用时 ${formatDuration(seconds.sum())}" else ""
+                                GlassCard(modifier = Modifier.shirohaNoRippleClickable {
+                                    if (selecting) chosen = if (checked) chosen - ids else chosen + ids
+                                    else expanded = if (expanded == groupId) null else groupId
+                                }) {
+                                    Text(first.bankName, style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    val attempts = group.sumOf { r -> r.questionResults.count { it.hasAnswer() } }
+                                    Text("最近一次 · ${formatRecordTime(group.maxOf { it.timestamp })}",
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("已合并 ${group.size} 次练习 · 累计作答 $attempts 题$time",
+                                        style = MaterialTheme.typography.bodyMedium)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(if (selecting) (if (checked) "已选整组" else "选择整组")
+                                             else if (expanded == groupId) "收起明细" else "查看每次作答 ›",
+                                             Modifier.weight(1f), color = MaterialTheme.colorScheme.primary)
+                                        if (!selecting) TextButton(onClick = {
+                                            report(QuizRepository.splitPracticeRecords(groupId), "已解除合并")
+                                        }) { Text("解除合并") }
+                                    }
+                                }
+                            }
+                        }
+                        if (group.size <= 1 || (!selecting && expanded == groupId)) {
+                            items(if (group.size > 1) group else listOf(first), key = { "record:${it.id}" }) { record ->
+                                RecordCard(
+                                    record = record,
+                                    selected = if (selecting) record.id in chosen else null,
+                                    onClick = {
+                                        if (!selecting) onOpenRecord(record.id)
+                                        else chosen = if (record.id in chosen) chosen - record.id else chosen + record.id
+                                    },
+                                    onDelete = { pendingDeleteRecord = record }
+                                )
+                            }
+                        }
                     }
                 }
             }

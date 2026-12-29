@@ -165,7 +165,9 @@ data class StudyRecord(
     val totalScore: Double? = null,
     val questionResults: List<StudyQuestionResult> = emptyList(),
     val scopeType: String? = null,
-    val scopeName: String? = null
+    val scopeName: String? = null,
+    val practiceConfig: String? = null,
+    val practiceGroupId: String? = null
 )
 
 data class QuestionCheckResult(
@@ -1282,7 +1284,36 @@ object QuizRepository {
         return if (rating == 1) "10 分钟" else "${(next.due - next.last) / DAY_MILLIS} 天"
     }
 
+    internal fun recallPaused(bankId: String, id: String) = recallFor(bankId, id).paused
+
+    internal fun setRecallPaused(keys: Set<Pair<String, String>>, paused: Boolean): Boolean {
+        val context = appContext ?: return false
+        if (keys.isEmpty()) return false
+        val changes = keys.groupBy({ it.first }, { it.second })
+        val updated = banks.map { bank ->
+            val ids = changes[bank.id] ?: return@map bank
+            val entries = bank.recall.toMutableMap()
+            for (id in ids) {
+                val old = entries[id]?.takeIf { it.reviews.isNotEmpty() } ?: return false
+                entries[id] = old.copy(paused = paused)
+            }
+            bank.copy(recall = entries)
+        }
+        if (!changes.keys.all { id -> updated.any { it.id == id } }) return false
+        if (!commitBankValues(context, mapOf(KEY_RECALL to recallStorage(updated)))) return false
+        updated.forEachIndexed { index, bank -> if (bank !== banks[index]) banks[index] = bank }
+        return true
+    }
+
+    internal fun resetRecall(bankId: String, id: String): Boolean {
+        val old = recallFor(bankId, id)
+        if (!updateRecall(bankId, id, old.copy(reviews = emptyList(), paused = false))) return false
+        if (isCurrentRecite(bankId, id)) reciteRatedAt.remove(practiceIndex)
+        return true
+    }
+
     fun rateRecall(bankId: String, questionId: String, rating: Int): Boolean {
+        if (recallPaused(bankId, questionId)) return false
         if (rating !in 1..4) return false
         val old = recallFor(bankId, questionId)
         val isCurrent = isCurrentRecite(bankId, questionId)
@@ -1313,7 +1344,8 @@ object QuizRepository {
 
     internal fun startDueRecall(items: List<PracticeQuestionSource>): Boolean {
         if (items.isEmpty() || practiceQuestions.isNotEmpty()) return false
-        val batch = items.take(20)
+        val batch = items.filterNot { recallPaused(it.bankId, it.question.id) }.take(20)
+        if (batch.isEmpty()) return false
         return startPracticeSession(batch.size, batch.map { it.question.type }.toSet(), sourceItems = batch,
             sourceLabel = "到期背诵", randomize = false, reciteMode = true, dueRecall = true,
             sessionScopeType = if (batch.any { it.bankId != batch.first().bankId }) MULTI else PRACTICE_SCOPE_BANK,
@@ -2141,6 +2173,7 @@ object QuizRepository {
             filteredItems.take(count)
         }
         if (activeTrailKey != null) finishPracticeSessionIfNeeded()
+        practiceConfig = null
         activeTrailKey = null
         carriedAnswers = emptySet()
         practiceQuestions = selectedItems.map { it.question }
@@ -2212,6 +2245,32 @@ object QuizRepository {
             val added = byBank[bank.id] ?: return@forEachIndexed
             if (!bank.practicedIds.containsAll(added)) banks[index] = bank.copy(practicedIds = bank.practicedIds + added)
         }
+    }
+
+    // Group membership affects presentation only. Each record remains an independent attempt.
+    internal var practiceConfig: String? = null
+
+    internal fun mergePracticeRecords(ids: Set<String>): String? {
+        val selected = studyRecords.filter { it.id in ids }
+        if (ids.size < 2 || selected.size != ids.size) return "请至少选择两条完整的练习记录。"
+        if (selected.any { it.isExamRecord }) return "考试记录不能合并，请只选择练习。"
+        if (selected.any { it.practiceConfig.isNullOrBlank() }) return "缺少完整的练习配置，无法核对这些记录。"
+        if (selected.any { it.practiceConfig != selected.first().practiceConfig }) return "练习配置不同，请检查范围、题型、题量和练习方式。"
+        val existing = selected.mapNotNull { it.practiceGroupId }.toSet()
+        if (studyRecords.any { it.practiceGroupId in existing && it.id !in ids }) return "请选中原组的全部记录，或先解除合并。"
+        return savePracticeGroup(ids, UUID.randomUUID().toString())
+    }
+
+    internal fun splitPracticeRecords(group: String): String? =
+        savePracticeGroup(studyRecords.filter { it.practiceGroupId == group }.map { it.id }.toSet(), null)
+
+    private fun savePracticeGroup(ids: Set<String>, group: String?): String? {
+        val failure = "保存失败，已保留原记录。"
+        val context = appContext ?: return failure
+        val updated = studyRecords.map { if (it.id in ids) it.copy(practiceGroupId = group) else it }
+        if (!commitBankValues(context, mapOf(KEY_STUDY_RECORDS to studyRecordsToJson(updated)))) return failure
+        updated.forEachIndexed { index, record -> if (record !== studyRecords[index]) studyRecords[index] = record }
+        return null
     }
 
     fun deleteRecords(ids: Set<String>) {
@@ -2609,6 +2668,7 @@ object QuizRepository {
             .put("drafts", drafts).put("selection", JSONArray(selectedAnswer)).put("times", times)
             .put("index", practiceIndex).put("label", practiceSourceLabel)
             .put("scope", practiceSessionScopeType).put("scopeName", practiceSessionScopeName)
+            .put("practiceConfig", practiceConfig)
             .put("searchRound", isSearchRound)
             .put("dueRecall", recallDueSession)
             .put("reciteRatedAt", JSONObject().apply {
@@ -2659,6 +2719,7 @@ object QuizRepository {
                 dueRecall = round.optBoolean("dueRecall")
             )) return false
         continuedRecordId = record?.id
+        practiceConfig = round.optString("practiceConfig").ifBlank { null }
         practiceSequentialBankId = round.optString("progressKey").ifBlank { null }
         practiceSequentialStartIndex = round.optInt("offset", -1).takeIf { it >= 0 }
         practiceSequentialUsesReciteProgress = practiceSessionReciteMode
@@ -3505,9 +3566,15 @@ object QuizRepository {
         return result
     }
 
-    internal fun canGradePractice(key: String, item: StudyQuestionResult): Boolean =
-        key == currentPracticeSessionKey() && key !in carriedAnswers && practiceAnswerResults[key] === item &&
+    internal fun pendingPracticeGrade(index: Int): Boolean {
+        val key = practiceSessionKeyAt(index) ?: return false
+        val item = practiceAnswerResults[key] ?: return false
+        return key !in carriedAnswers &&
             item.question.type == QuestionType.SHORT && !item.autoScored && item.userAnswer.any { it.isNotBlank() }
+    }
+
+    internal fun canGradePractice(key: String, item: StudyQuestionResult): Boolean =
+        key == currentPracticeSessionKey() && practiceAnswerResults[key] === item && pendingPracticeGrade(practiceIndex)
 
     // Only a confirmed mark changes the current attempt. Carried answers belong to earlier records.
     internal fun confirmPracticeGrade(key: String, item: StudyQuestionResult, score: Double,
@@ -5570,9 +5637,29 @@ object QuizRepository {
         return fallback
     }
 
+    private fun importedPracticeConfig(raw: String?, idMap: Map<String, String>): String? {
+        if (raw.isNullOrBlank()) return null
+        val config = try { JSONArray(raw) } catch (_: org.json.JSONException) { return null }
+        val platform = config.optString(0)
+        if (platform != "android-1" && platform != "web-1") return null
+        val banks = config.optJSONArray(1) ?: return null
+        val mapped = (0 until banks.length()).map { i ->
+            val id = banks.opt(i) as? String ?: return null
+            idMap[id] ?: id
+        }
+        // Web compares a sorted set. Android also uses these positions for search results.
+        config.put(1, JSONArray(if (platform == "web-1") mapped.sorted() else mapped))
+        return config.toString()
+    }
+
     private fun uniqueRecordIds(records: List<StudyRecord>): List<StudyRecord> {
         val ids = studyRecords.mapTo(mutableSetOf()) { it.id }
-        return records.map { record ->
+        val existingGroups = studyRecords.mapNotNullTo(mutableSetOf()) { it.practiceGroupId }
+        val groups = mutableMapOf<String, String>()
+        return records.map { source ->
+            val record = source.practiceGroupId?.takeIf { it in existingGroups }?.let { id ->
+                source.copy(practiceGroupId = groups.getOrPut(id) { UUID.randomUUID().toString() })
+            } ?: source
             if (record.id.isNotBlank() && ids.add(record.id)) record
             else record.copy(id = UUID.randomUUID().toString().also { ids.add(it) })
         }
@@ -5817,7 +5904,9 @@ object QuizRepository {
                             totalScore = if (rec.has("totalScore") && !rec.isNull("totalScore")) rec.optDouble("totalScore") else null,
                             questionResults = questionResults,
                             scopeType = rec.optString("scopeType").ifBlank { null },
-                            scopeName = rec.optString("scopeName").ifBlank { null }
+                            scopeName = rec.optString("scopeName").ifBlank { null },
+                        practiceConfig = importedPracticeConfig(rec.opt("practiceConfig") as? String, idMap),
+                        practiceGroupId = (rec.opt("practiceGroupId") as? String)?.takeIf { it.isNotBlank() }
                         )
                     )
                 }
@@ -5904,6 +5993,7 @@ object QuizRepository {
             record.copy(
                 bankId = mappedBankId,
                 bankName = mappedBankName,
+                practiceConfig = importedPracticeConfig(record.practiceConfig, idMap),
                 questionResults = record.questionResults.map { result ->
                     val mappedSourceBankId = result.sourceBankId?.let { originalId -> idMap[originalId] ?: originalId }
                         ?: mappedBankId
@@ -6260,7 +6350,9 @@ object QuizRepository {
                 startedAt = prior?.startedAt ?: startedAt,
                 questionResults = orderedResults,
                 scopeType = practiceSessionScopeType,
-                scopeName = practiceSessionScopeName
+                scopeName = practiceSessionScopeName,
+                practiceConfig = practiceConfig,
+                practiceGroupId = prior?.practiceGroupId
             )
         )
         rememberAttempts(listOf(studyRecords.first()))
@@ -6302,6 +6394,7 @@ object QuizRepository {
         practiceStartedAt = null
         continuedRecordId = null
         practiceSessionScopeType = null
+        practiceConfig = null
         isSearchRound = false
         practiceSessionScopeName = null
         practiceSequentialBankId = null
@@ -7490,6 +7583,8 @@ object QuizRepository {
             item.put("totalScore", record.totalScore)
             item.put("scopeType", record.scopeType)
             item.put("scopeName", record.scopeName)
+            item.put("practiceConfig", record.practiceConfig)
+            item.put("practiceGroupId", record.practiceGroupId)
             item.put("questionResults", studyQuestionResultsToJson(record.questionResults, assetMapping))
             array.put(item)
         }
@@ -7690,7 +7785,9 @@ object QuizRepository {
                         totalScore = if (item.has("totalScore") && !item.isNull("totalScore")) item.optDouble("totalScore") else null,
                         questionResults = parseStudyQuestionResults(item.optJSONArray("questionResults")),
                         scopeType = item.optString("scopeType").ifBlank { null },
-                        scopeName = item.optString("scopeName").ifBlank { null }
+                        scopeName = item.optString("scopeName").ifBlank { null },
+                        practiceConfig = item.opt("practiceConfig") as? String,
+                        practiceGroupId = (item.opt("practiceGroupId") as? String)?.takeIf { it.isNotBlank() }
                     )
                 )
             }

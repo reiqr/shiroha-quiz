@@ -92,6 +92,37 @@ class RecallTest {
         }
     }
 
+    @Test fun pausedReviewsSurviveRestoreAndResetDoesNotRemoveMasks() {
+        val q = QuizRepository
+        val context = RuntimeEnvironment.getApplication()
+        q.resetForTesting()
+        try {
+            val item = Question(id = "same", type = QuestionType.SHORT, question = "说明理由", answer = listOf("第一点"))
+            for (id in listOf("a","b")) q.banks.add(QuizBank(id, id, listOf(item)))
+            q.setActiveBank(context,"a")
+            assertTrue(q.rateRecall("a","same",2))
+            assertTrue(q.rateRecall("b","same",4))
+            assertTrue(q.saveRecallMasks("a","same","answer","第一点",listOf(0..1)))
+            val ids = setOf("a" to "same")
+            assertTrue(q.setRecallPaused(ids,true))
+            assertFalse(q.recallPaused("b","same"))
+            assertFalse(q.rateRecall("a","same",3))
+            assertFalse(q.startDueRecall(q.activePracticePoolSources(q.banks[0])))
+            val full = q.exportFullBackupJson()
+            q.resetForTesting()
+            q.init(context)
+            assertTrue(q.recallPaused("a","same"))
+            assertFalse(q.replaceContentFromBackupBytes(full.toByteArray()).contains("失败"))
+            assertTrue(q.recallPaused("a","same"))
+            assertTrue(q.setRecallPaused(ids,false))
+            assertEquals(1,q.banks.single { it.id=="a" }.recall.getValue("same").reviews.size)
+            assertTrue(q.resetRecall("a","same"))
+            assertEquals(listOf(0..1),q.recallMasks("a","same","answer","第一点"))
+            assertTrue(q.banks.single { it.id=="a" }.recall.getValue("same").reviews.isEmpty())
+            assertEquals(2,q.banks.size)
+        } finally { q.resetForTesting() }
+    }
+
     @Test fun sameDayAndLongTermReviewsUseIndependentMemoryState() {
         val day = 86_400_000L
         var card = scheduleRecall(null, 3, day)

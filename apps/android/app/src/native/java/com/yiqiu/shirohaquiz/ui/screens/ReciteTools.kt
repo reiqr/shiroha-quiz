@@ -3,6 +3,9 @@ package com.yiqiu.shirohaquiz.ui.screens
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import com.yiqiu.shirohaquiz.state.PracticeQuestionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.ClickableText
@@ -23,6 +26,74 @@ import com.yiqiu.shirohaquiz.importer.model.OptionPictures
 import com.yiqiu.shirohaquiz.importer.model.Question
 import com.yiqiu.shirohaquiz.importer.model.QuestionType
 import com.yiqiu.shirohaquiz.state.QuizRepository as Quiz
+
+@Composable
+internal fun RecallManager(items: List<PracticeQuestionSource>, close: () -> Unit) {
+    val context = LocalContext.current
+    var paused by remember { mutableStateOf(false) }
+    var selection by remember(paused) { mutableStateOf(emptySet<Pair<String, String>>()) }
+    var reset by remember { mutableStateOf<PracticeQuestionSource?>(null) }
+    val visible = items.filter { Quiz.recallPaused(it.bankId, it.question.id) == paused }
+    fun failed() = Toast.makeText(context, "未能保存，请重试", Toast.LENGTH_SHORT).show()
+    StudyPickerDialog(close) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("管理背诵", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            TextButton(onClick = close) { Text("完成") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val tab = Modifier.sizeIn(minWidth = 96.dp, minHeight = 48.dp)
+            FilterChip(!paused, { paused = false }, { Text("复习中") }, modifier = tab)
+            FilterChip(paused, { paused = true }, { Text("已移出") }, modifier = tab)
+        }
+        key(paused) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                if (visible.isEmpty()) item {
+                    Text(if (paused) "还没有移出的题目" else "暂无复习中的题目，可在「已移出」中恢复。",
+                        Modifier.padding(vertical = 12.dp))
+                }
+                item {
+                    Text(if (paused) "恢复后沿用原复习计划。" else "移出后停止到期提醒，保留历次评价。",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                items(visible) { row ->
+                    val key = row.bankId to row.question.id
+                    Row(Modifier.fillMaxWidth().clickable {
+                        selection = if (key in selection) selection - key else selection + key
+                    }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(key in selection, null)
+                        Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                            Text(row.bankName, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(row.question.question, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                        TextButton(onClick = { reset = row }) { Text("重置") }
+                    }
+                }
+            }
+        }
+        Button(modifier = Modifier.padding(vertical = 12.dp).fillMaxWidth().heightIn(min = 48.dp),
+            enabled = selection.isNotEmpty(), onClick = {
+            if (Quiz.setRecallPaused(selection, !paused)) {
+                selection = emptySet()
+                Toast.makeText(context, if (paused) "已恢复复习" else "已移出，记忆记录已保留", Toast.LENGTH_SHORT).show()
+            } else failed()
+        }) { Text((if (paused) "恢复复习" else "移出复习") + " · " + selection.size) }
+    }
+    reset?.let { row ->
+        AlertDialog(onDismissRequest = { reset = null }, title = { Text("重置这道题的记忆进度？") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(row.bankName, style = MaterialTheme.typography.labelMedium)
+                Text(row.question.question, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text("清除历次记忆评价并停止提醒。原题、遮罩、笔记和作答历史会保留。")
+            } },
+            confirmButton = { TextButton(onClick = {
+                if (Quiz.resetRecall(row.bankId, row.question.id)) selection = selection - (row.bankId to row.question.id)
+                else failed()
+                reset = null
+            }) { Text("确认重置", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { reset = null }) { Text("取消") } })
+    }
+}
 
 private val revealLabels = linkedMapOf("direct" to "直接显示", "tap" to "点击揭晓", "mask" to "局部遮罩")
 private val ratings = listOf("忘记", "困难", "记得", "轻松")
@@ -175,6 +246,14 @@ internal fun ReciteReviewActions(
                 } else failed()
             }
         }
+    }
+    val entry = Quiz.banks.firstOrNull { it.id == bankId }?.recall?.get(question.id)
+    if (entry != null && entry.reviews.isNotEmpty()) {
+        TextButton(onClick = {
+            if (!Quiz.setRecallPaused(setOf(bankId to question.id), !entry.paused)) failed()
+            else Toast.makeText(context, if (entry.paused) "已恢复复习" else "已移出到期复习，记忆记录已保留", Toast.LENGTH_SHORT).show()
+        }) { Text(if (entry.paused) "恢复复习" else "移出记忆复习") }
+        if (entry.paused) return
     }
     if (!memory) return
     val rating = Quiz.currentReciteRating(bankId, question.id)

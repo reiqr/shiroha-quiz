@@ -92,9 +92,15 @@ internal fun PracticeGrade(sessionKey: String, item: StudyQuestionResult) {
         if (item.reviewNote.isNotBlank()) Text(item.reviewNote)
         return
     }
-    if (!Quiz.canGradePractice(sessionKey, item)) return
+    if (!Quiz.canGradePractice(sessionKey, item)) {
+        Text(if (item.userAnswer.none { it.isNotBlank() }) "未填写答案，无法评分。"
+             else "这是以前提交的作答，仅供回看。", style = MaterialTheme.typography.bodySmall)
+        return
+    }
     var open by remember(item) { mutableStateOf(false) }
-    TextButton(onClick = { open = true }) { Text("自行给分 / AI 评分") }
+    FilledTonalButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+        Text("自行给分 / AI 评分")
+    }
     if (!open) return
     val max = item.practiceMaximum
     val q = item.question
@@ -110,6 +116,10 @@ internal fun PracticeGrade(sessionKey: String, item: StudyQuestionResult) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("你的作答", style = MaterialTheme.typography.titleSmall)
                 Text(item.userAnswer.joinToString("\n"))
+                if (q.answer.any { it.isNotBlank() }) {
+                    Text("参考答案", style = MaterialTheme.typography.titleSmall)
+                    Text(q.answer.joinToString("\n"))
+                }
                 val grade = suggestion
                 when {
                     grade != null -> {

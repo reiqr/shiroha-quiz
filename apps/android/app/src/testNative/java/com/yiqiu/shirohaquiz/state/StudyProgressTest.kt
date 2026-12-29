@@ -34,6 +34,50 @@ class StudyProgressTest {
         quiz.selectBanks(listOf("a", "b"))
     }
 
+    @Test fun recordMergeRefusesUnknownOrDifferentSettingsAndKeepsAllAttempts() {
+        seed()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val bank = quiz.banks.first()
+        val ids = setOf("first", "second")
+        val detail = StudyQuestionResult(bank.questions.first(), listOf("A"), emptyList(), true, "A",
+            earnedScore = 3.0, maxScore = 3.0, sourceBankId = bank.id, elapsedMs = 3100)
+        val first = StudyRecord("first", bank.id, bank.name, "练习", "首次", 1, 1, 1000L,
+            questionResults = listOf(detail), practiceConfig = """["android-1",["${bank.id}"],"BANK",[],"ordered"]""")
+        val second = first.copy(id = "second", title = "再次", timestamp = 2000L, correct = 0,
+            questionResults = listOf(detail.copy(correct = false, userAnswer = listOf("B"), earnedScore = 0.0, elapsedMs = 6200)))
+        quiz.studyRecords.addAll(listOf(first, second.copy(practiceConfig = null)))
+        assertNotNull(quiz.mergePracticeRecords(ids))
+        quiz.studyRecords[1] = second.copy(practiceConfig = "random")
+        assertNotNull(quiz.mergePracticeRecords(ids))
+        quiz.studyRecords[1] = second.copy(source = "考试")
+        assertNotNull(quiz.mergePracticeRecords(ids))
+        quiz.studyRecords[1] = second
+        assertNull(quiz.mergePracticeRecords(ids))
+        val group = requireNotNull(quiz.studyRecords.first().practiceGroupId)
+        val full = quiz.exportFullBackupJson()
+        quiz.resetForTesting()
+        quiz.init(context)
+        assertTrue(quiz.studyRecords.all { it.practiceGroupId == group })
+        assertFalse(quiz.replaceContentFromBackupBytes(full.toByteArray()).contains("失败"))
+        assertEquals(2, quiz.studyRecords.size)
+        assertTrue(quiz.studyRecords.all { it.practiceGroupId == group })
+        assertNull(quiz.splitPracticeRecords(group))
+        assertTrue(quiz.studyRecords.all { it.practiceGroupId == null })
+        val attempts = quiz.studyRecords.sortedBy { it.id }.map { it.questionResults.single() }
+        assertEquals(listOf(3100L,6200L), attempts.map { it.elapsedMs })
+        assertEquals(listOf(3.0,0.0), attempts.map { it.earnedScore })
+        assertEquals(listOf("A","B"), attempts.map { it.userAnswer.single() })
+        assertFalse(quiz.importBackupJson(context, full).contains("失败"))
+        val copies = quiz.studyRecords.filter { it.id !in ids }
+        assertEquals(2, copies.size)
+        val copied = copies.first()
+        assertNotEquals(bank.id, copied.bankId)
+        assertEquals("""["android-1",["${copied.bankId}"],"BANK",[],"ordered"]""", copied.practiceConfig)
+        assertNull(quiz.splitPracticeRecords(requireNotNull(copied.practiceGroupId)))
+        assertNotNull(quiz.mergePracticeRecords(setOf("first", copied.id)))
+        assertNull(quiz.mergePracticeRecords(copies.map { it.id }.toSet()))
+    }
+
     @Test fun deletingLastBankKeepsPracticeAndExamDetailsAcrossRestartAndBackup() {
         seed()
         val context = org.robolectric.RuntimeEnvironment.getApplication()
