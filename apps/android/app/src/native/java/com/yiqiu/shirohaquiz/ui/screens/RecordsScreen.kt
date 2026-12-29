@@ -68,6 +68,7 @@ private const val RECORD_SCOPE_BANK_PREFIX = "bank:"
 @Composable
 fun RecordsScreen(
     onBack: () -> Unit,
+    onGoPractice: () -> Unit = {},
     onOpenRecord: (String) -> Unit = {}
 ) {
     val records = QuizRepository.studyRecords.toList()
@@ -102,6 +103,11 @@ fun RecordsScreen(
     fun cancelSelection() { selecting = false; chosen = emptySet() }
     androidx.activity.compose.BackHandler(selecting) { cancelSelection() }
     val scopeIds = selectedBank?.let { setOf(it.id) } ?: if (inRange) rangeBanks.map { it.id }.toSet() else null
+    var byBank by rememberSaveable { mutableStateOf(false) }
+    if (byBank) {
+        RecordProgress(banks.filter { scopeIds == null || it.id in scopeIds }, records, onGoPractice) { byBank = false }
+        return
+    }
     fun warning(items: List<StudyRecord>): String {
         val mixed = if (scopeIds == null) 0 else items.count { r ->
             r.questionResults.any { (it.sourceBankId ?: r.bankId) !in scopeIds }
@@ -144,14 +150,15 @@ fun RecordsScreen(
     }
 
     Column(Modifier.fillMaxWidth()) {
-        if (visibleRecords.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (visibleRecords.isNotEmpty() || banks.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (selecting) "已选 ${chosen.size}" else "共 ${visibleRecords.size} 条", Modifier.weight(1f))
+            if (!selecting && banks.isNotEmpty()) TextButton(onClick = { byBank = true }) { Text("按题库") }
             if (selecting) {
                 val all = chosen.size == visibleRecords.size
                 androidx.compose.material3.TextButton(onClick = { chosen = if (all) emptySet() else visibleRecords.map { it.id }.toSet() }) { Text(if (all) "全不选" else "全选") }
                 androidx.compose.material3.TextButton(enabled = chosen.isNotEmpty(), onClick = { confirm = true }) { Text("删除", color = MaterialTheme.colorScheme.error) }
             }
-            androidx.compose.material3.TextButton(onClick = { if (selecting) cancelSelection() else selecting = true }) { Text(if (selecting) "取消" else "选择") }
+            if (visibleRecords.isNotEmpty()) TextButton(onClick = { if (selecting) cancelSelection() else selecting = true }) { Text(if (selecting) "取消" else "选择") }
         }
         LazyColumn(
             modifier = Modifier

@@ -3,6 +3,7 @@ const APP_VERSION='V47：题库整理与学习记录修复';
 const RICH_CONTENT_VERSION_V57='shiroha-web-rich-v1';
 const BANK_DEFAULT_GROUP_V58='未分组';
 const CURRENT_SCHEMA_VERSION=1;
+let examAllocation=null;
 const KEY='shiroha_quiz_state_v28_4_c1';
 const LEGACY_KEYS=[];
 const CLEAR_STORAGE_KEYS=['shiroha_quiz_state','uquiz_state_v8_c1'];
@@ -144,6 +145,7 @@ function renderPracticeScopeUiV8916(){
     const name=bank?bank.name:label;
     box.innerHTML=`<button type="button" class="scope-link ghost"><span>${bank?'单独练习':'练习范围'}</span><strong title="${esc(name)}">${esc(name)}</strong><small>${bank?availableCount(bank)+' 题':summary}</small><span>${bank?'恢复范围':state.banks.length?'更改 ›':'导入题库 ›'}</span></button>`;
     box.firstElementChild.onclick=bank?()=>setSoloBank(null):chooseScope;
+    if(id==='exam-bank-summary-v8916')renderExamAllocation(box,practiceScopeBanksV8916(scope));
   }
 }
 
@@ -10443,8 +10445,70 @@ function renderRecordAnswerCellV58914(detail,kind){
 }
 /* SHIROHA_WEB_V38_5_RECORD_WRONG_ONLY_FILTER_START
    记录页“只看错题”同时作用于记录列表与展开明细；不修改历史记录数据。 */
+function renderBankRecords(list,banks){
+  const seen=seenKeys();
+  const hits=groupStudy(reportHits(state.records).filter(h=>h.answered).sort((a,b)=>new Date(b.r.date)-new Date(a.r.date)),h=>h.key);
+  const byBank=groupStudy(activeItems(banks).map(item=>{
+    const key=practiceItemKeyV8916(item), history=hits.get(key)||[];
+    return {item,key,history,seen:history.length>0||seen.has(key),wrong:history.filter(h=>h.graded&&!h.d.correct).length,
+      ms:history.reduce((sum,h)=>sum+(h.ms||0),0)};
+  }),q=>q.item.bankId);
+  function line(title,rows,idx){
+    const done=rows.filter(q=>q.seen).length,acc=hitAccuracy(rows.flatMap(q=>q.history));
+    const ms=rows.reduce((sum,q)=>sum+q.ms,0);
+    return `<button class="study-task" data-progress="${idx}"><span>${esc(title)}
+      <small>已练 ${done} / ${rows.length} · 正确率 ${pct(acc)}${ms?' · '+timeLabel(ms/1000):''}</small></span>
+      <progress value="${done}" max="${rows.length||1}"></progress><b>›</b></button>`;
+  }
+  const back=(name,fn)=>{
+    const btn=document.createElement('button');
+    btn.className='ghost';btn.textContent='‹ '+name;btn.onclick=fn;
+    list.prepend(btn);
+  };
+  function overview(){
+    list.innerHTML='<p class="muted">按当前可练题目去重统计。正确率和用时来自保留的逐题记录。</p>'+
+      (banks.map((bank,i)=>line(bankPathLabelV58(bank),byBank.get(bank.id)||[],i)).join('')||'暂无题库。');
+    list.querySelectorAll('[data-progress]').forEach((btn,i)=>btn.onclick=()=>chapters(banks[i]));
+  }
+  function chapters(bank){
+    const names=new Map((bank.chapters||[]).map(c=>[c.id,c.title]));
+    const groups=[...groupStudy(byBank.get(bank.id)||[],q=>names.has(q.item.question.chapterId)?q.item.question.chapterId:null)];
+    list.innerHTML=`<h3>${esc(bankPathLabelV58(bank))}</h3>`+
+      (groups.map(([id,rows],i)=>line(names.get(id)||'未分章节',rows,i)).join('')||'该题库暂无可练题目。');
+    back('题库列表',overview);
+    list.querySelectorAll('[data-progress]').forEach((btn,i)=>btn.onclick=()=>{
+      const [id,rows]=groups[i];questions(bank,names.get(id)||'未分章节',rows);
+    });
+  }
+  function questions(bank,title,rows,filter=0,page=0){
+    const selected=rows.filter(q=>filter===1?!q.seen:filter===2?q.wrong>0:true),size=50;
+    const chunk=selected.slice(page*size,(page+1)*size);
+    list.innerHTML=`<h3>${esc(bank.name)} · ${esc(title)}</h3>
+      <div class="study-row">${['全部','未做','错题'].map((s,i)=>`<button class="${filter===i?'primary':'ghost'}" data-kind="${i}" aria-pressed="${i===filter}">${s}</button>`).join('')}
+      <button data-train class="ghost" ${selected.length?'':'disabled'}>练习这 ${selected.length} 题</button></div>
+      ${chunk.map(q=>`<button class="study-task" data-question><span>${esc(short(q.item.question.question,100))}<small>
+        ${q.history.length?'上次'+hitLabel(q.history[0]):q.seen?'已练':'未做'} · 作答 ${q.history.length} 次 · 错 ${q.wrong} 次${q.ms?' · '+timeLabel(q.ms/1000):''}
+      </small></span><b>›</b></button>`).join('')||'当前条件下没有题目。'}
+      ${selected.length>size?`<div class="study-pages"><button class="ghost" data-prev ${page?'':'disabled'}>上一页</button>
+        ${page+1} / ${Math.ceil(selected.length/size)}<button class="ghost" data-next ${(page+1)*size<selected.length?'':'disabled'}>下一页</button></div>`:''}`;
+    back('章节',()=>chapters(bank));
+    list.querySelectorAll('[data-kind]').forEach((btn,i)=>btn.onclick=()=>questions(bank,title,rows,i));
+    list.querySelectorAll('[data-question]').forEach((btn,i)=>btn.onclick=()=>showProfile(chunk[i].key,chunk[i].item));
+    list.querySelector('[data-train]').onclick=()=>reportTrain(selected.map(q=>q.item),title);
+    for(const [attr,step] of [['prev',-1],['next',1]])list.querySelector('[data-'+attr+']')?.addEventListener('click',()=>{
+      questions(bank,title,rows,filter,page+step);list.scrollIntoView({block:'start'});
+    });
+  }
+  overview();
+}
 function renderRecords(){
   const list=$('#records-list');
+  const byBank=$('#record-view')?.value==='bank';
+  $('#records').classList.toggle('bank-summary',byBank);
+  if(byBank){
+    $('#record-actions').replaceChildren();
+    return renderBankRecords(list,rangeBanks('records'));
+  }
   let rows=scopedRecords(rangeBanks('records'),$('#range-records')?.value==='all');
   const mode=$('#record-mode-filter')?.value||'all';
   const detailFilter=$('#record-detail-filter-v385')?.value||'all';
@@ -12185,10 +12249,157 @@ function exitExamFocus(){
   const setup=$('#exam-setup');
   if(setup)setup.style.display='';
 }
+function distributeExamTotal(total,weights){
+  const sum=weights.reduce((a,b)=>a+b,0);
+  if(!sum)return weights.map(()=>0);
+  const scaled=weights.map(n=>n*total),counts=scaled.map(n=>Math.floor(n/sum));
+  const rest=total-counts.reduce((a,b)=>a+b,0);
+  scaled.map((v,i)=>i).sort((a,b)=>scaled[b]%sum-scaled[a]%sum).slice(0,rest).forEach(i=>counts[i]++);
+  return counts;
+}
+function renderExamAllocation(box,banks){
+  if(examAllocation?.scope!==JSON.stringify(banks.map(b=>b.id)))examAllocation=null;
+  if(banks.length<2)return;
+  let button=box.querySelector('#exam-allocation');
+  if(!button){
+    button=document.createElement('button');button.id='exam-allocation';button.className='ghost';
+    button.onclick=()=>openExamAllocation();box.append(button);
+  }
+  const total=Number($('#exam-count').value);
+  let label='自动';
+  if(examAllocation){
+    const counts=examAllocation.percent?distributeExamTotal(total,examAllocation.values):examAllocation.values;
+    label=counts.reduce((a,b)=>a+b,0)===total&&total>0?
+      (examAllocation.percent?'按比例':'按题数')+' · '+total+' 题':'请重新分配';
+    button.title=banks.map((b,i)=>b.name+' '+counts[i]+' 题').join('、');
+  }else button.removeAttribute('title');
+  button.textContent='题库分配 · '+label+' ›';
+}
+function examBankPools(banks){
+  const type=$('#exam-type').value;
+  const items=activeItems(banks).filter(it=>type==='all'||it.question.type===type);
+  const byBank=groupStudy(items,it=>it.bankId);
+  return banks.map(b=>byBank.get(b.id)||[]);
+}
+// 没有配伍题时直接截取。否则先求可用的整组题数，普通题补差。
+function exactExamItems(pool,count,random){
+  if(count<0||count>pool.length)return null;
+  if(!count)return [];
+  const group=it=>it.question.matchingGroupId;
+  const singles=pool.filter(it=>!group(it));
+  if(singles.length===pool.length)return (random?shuffle(pool):pool).slice(0,count);
+  let blocks=[...groupStudy(pool.filter(group),it=>JSON.stringify([it.bankId,group(it)])).values()];
+  if(random)blocks=shuffle(blocks);
+  const last=new Int32Array(count+1).fill(-1);last[0]=-2;
+  let reached=0;
+  for(const [i,block] of blocks.entries()){
+    const n=block.length;
+    for(let j=Math.min(reached,count-n);j>=0;j--){
+      if(last[j]!==-1&&last[j+n]===-1)last[j+n]=i;
+    }
+    reached=Math.min(count,reached+n);
+    if(last[count]!==-1&&!singles.length)break;
+  }
+  const valid=[];
+  for(let n=Math.max(0,count-singles.length);n<=count;n++)if(last[n]!==-1)valid.push(n);
+  if(!valid.length)return null;
+  const ideal=count*(pool.length-singles.length)/pool.length;
+  let n=random?valid[Math.floor(Math.random()*valid.length)]:valid.reduce((a,b)=>Math.abs(a-ideal)<=Math.abs(b-ideal)?a:b);
+  const chosen=(random?shuffle(singles):singles).slice(0,count-n).map(x=>[x]);
+  while(n){const b=blocks[last[n]];chosen.push(b);n-=b.length}
+  if(random)return shuffle(chosen).flat();
+  const include=new Set(chosen.flat());
+  return pool.filter(it=>include.has(it));
+}
+function allocationCheck(plan,banks,pools,count,random){
+  if(plan.scope!==JSON.stringify(banks.map(b=>b.id)))return {error:'考试范围已变化，请重新分配。'};
+  if(!Number.isSafeInteger(count)||count<1)return {error:'请先填写有效的考试题量。'};
+  const values=plan.values;
+  if(values.some(n=>!Number.isSafeInteger(n)||n<0))return {error:'请填写非负整数。'};
+  const sum=values.reduce((a,b)=>a+b,0);
+  if(sum!==(plan.percent?100:count))return {error:plan.percent?'比例合计应为 100%。':'合计应为 '+count+' 题。'};
+  const counts=plan.percent?distributeExamTotal(count,values):values;
+  const items=[];
+  for(const [i,pool] of pools.entries()){
+    const chosen=exactExamItems(pool,counts[i],random);
+    if(!chosen)return {counts,error:banks[i].name+(counts[i]>pool.length?' 可用题量不足。':' 无法按此数量整组抽取配伍题。')};
+    items.push(...chosen);
+  }
+  return {counts,items};
+}
+function openExamAllocation(){
+  const banks=practiceScopeBanksV8916(),scope=JSON.stringify(banks.map(b=>b.id)),pools=examBankPools(banks);
+  const count=Number($('#exam-count').value);
+  const prior=examAllocation?.scope===scope?examAllocation:null;
+  const dialog=document.createElement('dialog');dialog.className='study-dialog';dialog.id='exam-allocation-dialog';
+  dialog.innerHTML=`<div class="section-head"><h2>题库分配</h2><button class="ghost" data-cancel>取消</button></div>
+    <label>分配方式<select><option value="auto">自动</option><option value="percent">按比例</option><option value="count">按题数</option></select></label>
+    <p class="muted">共 ${count} 题 · 已按题型筛选，配伍题整组抽取。</p>
+    <div data-fields></div><footer class="study-row"><b role="status"></b><button data-ok class="primary">确定</button></footer>`;
+  document.body.append(dialog);
+  const mode=dialog.querySelector('select'),fields=dialog.querySelector('[data-fields]'),ok=dialog.querySelector('[data-ok]');
+  const status=dialog.querySelector('[role=status]');
+  mode.value=prior?(prior.percent?'percent':'count'):'auto';
+  function read(){
+    if(mode.value==='auto'){status.textContent='不限定各题库数量';ok.disabled=false;return null}
+    const values=[...fields.querySelectorAll('input')].map(el=>el.validity.valid?Number(el.value):NaN);
+    const plan={scope,percent:mode.value==='percent',values};
+    const sum=values.reduce((a,b)=>a+b,0);
+    const valid=Number.isSafeInteger(count)&&count>0&&sum===(plan.percent?100:count);
+    const counts=valid?(plan.percent?distributeExamTotal(count,values):values):null;
+    let shortage=false;
+    fields.querySelectorAll('small').forEach((el,i)=>{
+      el.textContent='可用 '+pools[i].length+' 题'+(valid?' · 抽 '+counts[i]+' 题':'');
+      if(valid&&counts[i]>pools[i].length)shortage=true;
+    });
+    status.textContent=(!Number.isFinite(sum)?'请填写非负整数':plan.percent?'比例合计 '+sum+' / 100%':'总计 '+sum+' / '+count+' 题')+(shortage?' · 题量不足':'');
+    ok.disabled=!valid||shortage;
+    return plan;
+  }
+  function draw(values){
+    const percent=mode.value==='percent';
+    let initial=values||distributeExamTotal(percent?100:count,pools.map(pool=>pool.length));
+    if(!values&&mode.value==='count'&&Number.isSafeInteger(count)&&count>0&&
+        pools.some((pool,i)=>!exactExamItems(pool,initial[i],false))){
+      const sample=exactExamItems(pools.flat(),count,false);
+      if(sample){
+        const picked=groupStudy(sample,it=>it.bankId);
+        initial=banks.map(b=>picked.get(b.id)?.length||0);
+      }
+    }
+    fields.innerHTML=mode.value==='auto'?'':banks.map((b,i)=>`<label><span>${esc(bankPathLabelV58(b))}<small></small></span>
+      <input type="number" min="0" max="${percent?100:count}" required step="1" value="${initial[i]}">${percent?'%':'题'}</label>`).join('')+
+      '<button class="ghost" data-suggest>按可用题量分配</button>';
+    fields.querySelector('[data-suggest]')?.addEventListener('click',()=>{mode.value='count';draw()});
+    read();
+  }
+  fields.oninput=read;
+  mode.onchange=()=>draw();
+  ok.onclick=()=>{
+    const plan=read();
+    if(plan){
+      const {error}=allocationCheck(plan,banks,pools,count,false);
+      if(error){status.textContent=error;return}
+    }
+    examAllocation=plan;
+    renderExamAllocation($('#exam-bank-summary-v8916'),banks);
+    dialog.close();
+  };
+  dialog.querySelector('[data-cancel]').onclick=()=>dialog.close();
+  dialog.onclose=()=>dialog.remove();
+  draw(prior?.values);dialog.showModal();
+}
 function startExam(replay){
   let count=Number($('#exam-count').value)||50;
   const scope=practiceScopeV8916();const scopeLabel=practiceScopeLabelV8916(scope);const scopeSummary=practiceScopeSummaryV8916(scope);
-  const items=Array.isArray(replay)?replay:filteredExamItemsV113($('#exam-type').value,$('#exam-order').value,count);
+  let items;
+  if(Array.isArray(replay))items=replay;
+  else if(examAllocation){
+    const banks=practiceScopeBanksV8916(scope);
+    const selected=allocationCheck(examAllocation,banks,examBankPools(banks),Number($('#exam-count').value),$('#exam-order').value==='random');
+    if(selected.error){showNotice('请检查题库分配',selected.error,'warn');return}
+    items=selected.items;
+  }else items=filteredExamItemsV113($('#exam-type').value,$('#exam-order').value,count);
   const full=items.reduce((sum,item)=>sum+scoreOf(examQuestionV113(item)),0);
   const unit=$('#exam-pass-unit').value;
   const passScore=examPassScore(full,unit,$('#exam-pass-score').value);
@@ -13334,6 +13545,7 @@ function refreshStudy(){
   if($('#study-mode'))applyStudyTheme();
 }
 function bindStudy(){
+  $('#exam-count').addEventListener('input',()=>renderExamAllocation($('#exam-bank-summary-v8916'),practiceScopeBanksV8916()));
   const grading=$('#exam-grading');
   if(grading)grading.onchange=()=>{$('#exam-grade-hint').hidden=grading.value==='self'};
   setupAskPreferences();
@@ -13345,6 +13557,10 @@ function bindStudy(){
     $(target).insertAdjacentHTML('beforebegin',rangeControl(page,initial));
     const selector=$('#range-'+page);
     selector.onchange=render;
+    if(page==='records'){
+      selector.closest('.study-row').insertAdjacentHTML('beforeend','<label>查看方式 <select id="record-view"><option value="time">按时间</option><option value="bank">按题库</option></select></label>');
+      $('#record-view').onchange=render;
+    }
     if(page!=='records'){
       selector.closest('.study-row').insertAdjacentHTML('beforeend',`<button class="ghost" id="${page}-chapters" hidden>全部章节</button><label><input type="checkbox" id="${page}-notes">仅看有笔记</label>`);
       const chapter=$('#'+page+'-chapters');

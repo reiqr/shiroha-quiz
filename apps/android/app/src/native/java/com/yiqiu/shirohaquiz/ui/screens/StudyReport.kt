@@ -152,7 +152,8 @@ private fun Trend(sessions: List<StudySession>, exams: Boolean, picked: String, 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 internal fun StudyReport(entry: Int, pool: List<PracticeQuestionSource>, groups: List<Set<StudyKey>>,
-    ids: Set<String>, keys: Set<StudyKey>?, all: Boolean, practice: () -> Unit, exam: () -> Unit, close: () -> Unit) {
+    ids: Set<String>, keys: Set<StudyKey>?, all: Boolean, practice: () -> Unit, exam: () -> Unit, close: () -> Unit,
+    profileEntry: StudyKey? = null) {
     val records = Quiz.studyRecords.toList()
     val sessions = remember(records,ids,keys,all) { studySessions(records,ids,keys,all) }
     val sources = remember(pool) { pool.associateBy { it.bankId to it.question.id } }
@@ -190,7 +191,7 @@ internal fun StudyReport(entry: Int, pool: List<PracticeQuestionSource>, groups:
     val list = rememberLazyListState()
     val nested = rememberLazyListState()
     val profileList = rememberLazyListState()
-    val key = profile
+    val key = profileEntry ?: profile
     fun original(id: String, pos: Int = 0) { focusId = id; position = pos }
     fun back() {
         when {

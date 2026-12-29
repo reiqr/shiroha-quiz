@@ -535,6 +535,7 @@ fun ShirohaAppShell() {
                         )
                         MainTab.Records -> RecordsScreen(
                             onBack = { navigateBack() },
+                            onGoPractice = { navigateRoot(MainTab.Practice) },
                             onOpenRecord = { recordId ->
                                 navigateTo(MainTab.RecordDetail, recordId = recordId)
                             }

@@ -3302,6 +3302,12 @@ object QuizRepository {
         return beginExam(pickedItems, durationMinutes, typeScores)
     }
 
+    internal fun startAllocatedExam(bankCounts: Map<String, Int>, typeCounts: Map<QuestionType, Int>?,
+                                   minutes: Int, scores: Map<QuestionType, Double>): Boolean {
+        val picked = allocatedExamItems(activePracticePoolSources(), bankCounts, typeCounts) ?: return false
+        return beginExam(picked, minutes, scores)
+    }
+
     internal fun repeatExam(items: List<PracticeQuestionSource>, minutes: Int): Boolean {
         if (examQuestions.isNotEmpty() && !examFinished) return false
         if (!beginExam(items, minutes, defaultExamTypeScores())) return false

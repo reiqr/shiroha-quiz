@@ -42,6 +42,19 @@ html[data-study-mode=dark] .exam-review .section-head span {color:#bfcee2}
 #insights h3 {margin:0 0 10px}
 .study-task {border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;color:var(--ink);width:100%;justify-content:space-between;padding:13px 6px;text-align:left;box-shadow:none}
 .study-task b {color:var(--blue);white-space:nowrap}
+#records.bank-summary :is(.form-grid,#record-actions,.records-art-strip){display:none!important}
+#records.bank-summary #records-list {display:block}
+#records.bank-summary .study-task span{min-width:0;overflow-wrap:anywhere;flex:1}
+#records.bank-summary .study-task small{display:block;margin-top:5px;color:var(--muted)}
+#records.bank-summary progress{width:clamp(55px,24%,260px);height:9px;accent-color:var(--blue)}
+#records.bank-summary h3{margin:14px 0;overflow-wrap:anywhere}
+@media(max-width:720px){
+  #records.bank-summary #records-list{padding-bottom:132px}
+  #records.bank-summary .study-row{gap:6px}
+  #records.bank-summary .study-row button{padding:8px 10px;min-height:44px}
+  #records.bank-summary .study-pages{position:static}
+  #exam-allocation-dialog .section-head{flex-direction:row;align-items:center}
+}
 .study-task:enabled:hover {background:var(--blue2);border-radius:12px}
 .study-chart {justify-content:center;gap:clamp(12px,3vw,44px);min-height:210px}
 .study-ring {width:45%;max-width:178px;aspect-ratio:1;border-radius:50%;display:grid;place-items:center}
@@ -205,6 +218,16 @@ body .scope-link.ghost {
   border:1px solid var(--line);text-align:left;margin:12px 0
 }
 .scope-link span,.scope-link small {white-space:nowrap;font-size:14px}
+#exam-bank-summary-v8916:has(#exam-allocation){display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#exam-bank-summary-v8916:has(#exam-allocation) .scope-link{flex:1 1 340px;min-width:0}
+#exam-allocation-dialog {width:min(550px,96vw)}
+#exam-allocation-dialog label{padding:10px 0;justify-content:space-between}
+#exam-allocation-dialog [data-fields] label{flex-wrap:nowrap}
+#exam-allocation-dialog label span{flex:1;min-width:0;overflow-wrap:anywhere}
+#exam-allocation-dialog small{display:block;margin-top:4px}
+#exam-allocation-dialog :is(input,select){width:108px;margin:0}
+#exam-allocation-dialog footer{bottom:-24px;overflow-wrap:anywhere}
+#exam-allocation-dialog [role=status]{min-width:0;flex:1;white-space:normal}
 .scope-link span:last-child,.library-row span {color:var(--blue);margin-left:auto}
 .scope-link strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px}
 #banks.view.active {display:block!important}

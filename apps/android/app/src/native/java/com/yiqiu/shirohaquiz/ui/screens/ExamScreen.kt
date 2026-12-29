@@ -294,7 +294,7 @@ fun ExamScreen(
                     typeScoreTexts = updated
                     QuizRepository.rememberExamSettings(context = context, typeScoreTexts = updated)
                 },
-                onStartExam = {
+                onStartExam = { allocation ->
                     QuizRepository.rememberExamSettings(
                         context = context,
                         questionCountMode = selectedQuestionCountMode,
@@ -308,7 +308,9 @@ fun ExamScreen(
                         val finalCount = selectedQuestionCount.coerceIn(1, availableExamCount)
                         val autoScore = 100.0 / finalCount
                         val scoreMap = examTypeOrder.associateWith { autoScore }
-                        QuizRepository.startExam(
+                        if (allocation != null) {
+                            QuizRepository.startAllocatedExam(allocation, null, selectedDurationMinutes, scoreMap)
+                        } else QuizRepository.startExam(
                             questionCount = finalCount,
                             durationMinutes = selectedDurationMinutes,
                             allowedTypes = availableExamTypes,
@@ -323,7 +325,9 @@ fun ExamScreen(
                         val scoreMap = examTypeOrder.associateWith { type ->
                             typeScoreTexts[type].orEmpty().toDoubleOrNull()?.coerceAtLeast(0.0) ?: defaultTypeScore(type)
                         }
-                        QuizRepository.startExamByTypeCounts(
+                        if (allocation != null) {
+                            QuizRepository.startAllocatedExam(allocation, typeCounts, selectedDurationMinutes, scoreMap)
+                        } else QuizRepository.startExamByTypeCounts(
                             typeCounts = typeCounts,
                             durationMinutes = selectedDurationMinutes,
                             typeScores = scoreMap
@@ -376,7 +380,7 @@ private fun ExamSetupPanel(
     onCloseGroupSettings: () -> Unit,
     onUpdateTypeCount: (QuestionType, String) -> Unit,
     onUpdateTypeScore: (QuestionType, String) -> Unit,
-    onStartExam: () -> Unit
+    onStartExam: (Map<String, Int>?) -> Boolean
 ) {
     var customDurationText by remember(selectedDurationMinutes) {
         mutableStateOf(selectedDurationMinutes.toString())
@@ -395,6 +399,17 @@ private fun ExamSetupPanel(
         typeCountTexts[type].orEmpty().toIntOrNull()?.coerceIn(0, max) ?: 0
     }
     val customQuestionCount = customCounts.values.sum()
+    val banks = QuizRepository.currentPracticeScopeBanks()
+    val scopeIds = banks.map { it.id }
+    var plan by rememberSaveable(scopeIds) { mutableStateOf(emptyList<String>()) }
+    var editingPlan by rememberSaveable(scopeIds) { mutableStateOf(false) }
+    var conflict by remember { mutableStateOf(false) }
+    val total = if (groupMode == ExamGroupMode.RANDOM) selectedQuestionCount else customQuestionCount
+    val bankCounts = if (scopeIds.size > 1) examBankCounts(plan, scopeIds, total) else null
+    if (editingPlan && banks.size > 1) {
+        ExamAllocationDialog(banks, total, customCounts.takeIf { groupMode == ExamGroupMode.CUSTOM },
+            plan, conflict, { editingPlan = false }, { plan = it; editingPlan = false })
+    }
     val customTotalScore = customCounts.entries.sumOf { (type, count) ->
         count * (typeScoreTexts[type].orEmpty().toDoubleOrNull() ?: defaultTypeScore(type))
     }
@@ -436,7 +451,15 @@ private fun ExamSetupPanel(
                 text = "开始考试",
                 primary = true,
                 modifier = Modifier.height(46.dp),
-                onClick = onStartExam
+                onClick = {
+                    if (banks.size > 1 && plan.isNotEmpty() && bankCounts == null) {
+                        conflict = false
+                        editingPlan = true
+                    } else if (!onStartExam(bankCounts) && bankCounts != null) {
+                        conflict = true
+                        editingPlan = true
+                    }
+                }
             )
         }
 
@@ -553,6 +576,17 @@ private fun ExamSetupPanel(
                     modifier = Modifier.height(44.dp),
                     onClick = onOpenGroupSettings
                 )
+            }
+        }
+        if (banks.size > 1) {
+            TextButton(onClick = { conflict = false; editingPlan = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("题库分配", Modifier.weight(1f))
+                Text(when {
+                    plan.isEmpty() -> "自动"
+                    bankCounts == null -> "请重新分配"
+                    plan.first() == "%" -> "按比例 · $total 题"
+                    else -> "按题数 · $total 题"
+                } + "  ›")
             }
         }
     }
