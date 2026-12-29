@@ -4216,8 +4216,13 @@ object QuizRepository {
     }
 
     private fun validateBackupQuestion(question: JSONObject) {
+        // Web exports auto-numbered questions as integers. Explicit labels such as "01-A" stay strings.
+        val number = question.opt("number")
+        require(question.isNull("number") || number is String || number is Int || number is Long) {
+            "Invalid question number"
+        }
         validateBackupFields(question,
-            strings = listOf("id", "number", "type", "question", "analysis", "category", "group", "volume", "subject", "grade",
+            strings = listOf("id", "type", "question", "analysis", "category", "group", "volume", "subject", "grade",
                 "difficulty", "source", "sourceFileId", "reviewStatus"),
             integers = listOf("version"), numbers = listOf("score", "aiConfidence"),
             stringArrays = listOf("knowledgePoints", "tags", "warnings"))
