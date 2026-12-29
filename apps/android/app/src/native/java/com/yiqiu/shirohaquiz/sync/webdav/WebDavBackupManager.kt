@@ -47,6 +47,17 @@ class WebDavBackupManager private constructor(
     private val mutableDelete = MutableStateFlow<WebDavDeleteResult?>(null)
     private var preparedFile: File? = null
     private var active: ActiveTask? = null
+    private val syncPreferences = appContext.getSharedPreferences("shiroha_webdav_sync", Context.MODE_PRIVATE)
+    private val mutableSyncEnabled = MutableStateFlow(syncPreferences.getBoolean("enabled", false))
+    private val mutableSyncRows = MutableStateFlow<List<SyncRow>>(emptyList())
+    private val mutableSyncResults = MutableStateFlow<List<SyncResult>>(emptyList())
+    private val mutableSyncLastSuccess = MutableStateFlow(0L)
+    private var syncPreview: WebDavBankSync? = null
+    private var retryRows = emptyList<SyncRow>()
+    internal val syncEnabled = mutableSyncEnabled.asStateFlow()
+    internal val syncRows = mutableSyncRows.asStateFlow()
+    internal val syncResults = mutableSyncResults.asStateFlow()
+    internal val syncLastSuccess = mutableSyncLastSuccess.asStateFlow()
 
     val settings: StateFlow<WebDavSettings> = mutableSettings.asStateFlow()
     val task: StateFlow<WebDavTaskState?> = mutableTask.asStateFlow()
@@ -63,7 +74,12 @@ class WebDavBackupManager private constructor(
     /** Settings cannot change the origin/account of an in-flight request or prepared restore. */
     @Synchronized fun saveSettings(value: WebDavSettings, password: String? = null): Boolean {
         if (active != null) return false
-        mutableSettings.value = settingsStore.save(value, password)
+        val previous = mutableSettings.value
+        val saved = settingsStore.save(value, password)
+        mutableSettings.value = saved
+        if (previous.baseUrl.isNotBlank() && (previous.baseUrl != saved.baseUrl || previous.username != saved.username)) {
+            setSyncEnabled(false)
+        }
         invalidatePrepared()
         mutableBackups.value = emptyList()
         return true
@@ -72,11 +88,88 @@ class WebDavBackupManager private constructor(
     @Synchronized fun clearSettings(): Boolean {
         if (active != null) return false
         settingsStore.clear()
+        setSyncEnabled(false)
         mutableSettings.value = settingsStore.load()
         invalidatePrepared()
         mutableBackups.value = emptyList()
         mutableUpload.value = null
         mutableDelete.value = null
+        return true
+    }
+
+    @Synchronized internal fun setSyncEnabled(enabled: Boolean): Boolean {
+        if (active != null) return false
+        syncPreferences.edit().putBoolean("enabled", enabled).apply()
+        mutableSyncEnabled.value = enabled
+        if (!enabled) resetSyncPreview()
+        return true
+    }
+
+    private fun resetSyncPreview() {
+        syncPreview = null
+        retryRows = emptyList()
+        mutableSyncRows.value = emptyList()
+        mutableSyncResults.value = emptyList()
+        mutableSyncLastSuccess.value = 0
+    }
+
+    private fun syncSettings() = settingsStore.load().copy(remoteDirectory = WebDavClient.BANK_SYNC_DIRECTORY).validated()
+
+    internal fun previewSync(): Boolean = checkSync(null)
+
+    @Synchronized internal fun retrySync(): Boolean = retryRows.isNotEmpty() && checkSync(retryRows)
+
+    @Synchronized private fun checkSync(retry: List<SyncRow>?): Boolean {
+        if (!mutableSyncEnabled.value || active != null) return false
+        if (retry == null) resetSyncPreview()
+        syncPreview = null
+        mutableSyncRows.value = emptyList()
+        return start(WebDavTaskKind.SYNC_PREVIEW) { work ->
+            val settings = syncSettings()
+            val owner = listOf(settings.baseUrl, settings.username, settings.remoteDirectory)
+                .joinToString("\n").toByteArray().syncHash()
+            val rows = withContext(Dispatchers.IO) {
+                val plan = WebDavBankSync(appContext, owner)
+                val client = clientFactory(settings, settingsStore.credentials())
+                val rows = plan.preview(client, work.cancellation, retry)
+                work.cancellation.throwIfCancelled()
+                syncPreview = plan
+                mutableSyncRows.value = rows
+                mutableSyncLastSuccess.value = plan.lastSuccess
+                rows
+            }
+            if (rows.isEmpty()) "未找到可同步的题库。" else "已检查 ${rows.size} 个题库，尚未写入。"
+        }
+    }
+
+    @Synchronized internal fun applySync(actions: Map<String, SyncAction>): Boolean {
+        val plan = syncPreview ?: return false
+        if (!mutableSyncEnabled.value || active != null || actions.isEmpty()) return false
+        val choices = actions.toMap()
+        val pending = mutableSyncRows.value.filter { it.id in choices }
+        retryRows = pending
+        mutableSyncResults.value = pending.map { SyncResult(it.id, it.name, false, "未完成，请重新检查。") }
+        syncPreview = null
+        mutableSyncRows.value = emptyList()
+        return start(WebDavTaskKind.SYNC_APPLY) { work ->
+            val results = withContext(Dispatchers.IO) {
+                val client = clientFactory(syncSettings(), settingsStore.credentials())
+                plan.apply(client, work.cancellation, choices) {
+                    val complete = it.filter { result -> result.success }.mapTo(hashSetOf()) { result -> result.id }
+                    retryRows = pending.filterNot { row -> row.id in complete }
+                    mutableSyncResults.value = it
+                    mutableSyncLastSuccess.value = plan.lastSuccess
+                }
+            }
+            val failures = results.count { !it.success }
+            if (failures > 0) throw WebDavException("已同步 ${results.size - failures} 个题库，另有 $failures 个未完成，请查看各库结果。")
+            "已完成 ${results.size} 个题库的同步检查。"
+        }
+    }
+
+    @Synchronized internal fun unlinkSync(id: String): Boolean {
+        if (active != null || syncPreview?.unlink(id) != true) return false
+        resetSyncPreview()
         return true
     }
 
@@ -255,6 +348,7 @@ class WebDavBackupManager private constructor(
                 if (result.startsWith("导入失败") || result.startsWith("恢复失败") || result.startsWith("覆盖失败")) {
                     throw WebDavException(result.take(300))
                 }
+                resetSyncPreview()
                 result
             } finally {
                 invalidatePrepared()
@@ -408,6 +502,8 @@ class WebDavBackupManager private constructor(
                 failure = if (work.timedOut) WebDavException("WebDAV 任务超时。") else cancelled
                 finish(work, if (work.timedOut) WebDavTaskStage.FAILED else WebDavTaskStage.CANCELLED,
                     if (work.timedOut) "WebDAV 任务超时，请刷新云端列表后再重试。"
+                    else if (kind == WebDavTaskKind.SYNC_APPLY || kind == WebDavTaskKind.SYNC_PREVIEW)
+                        "同步任务已取消，已完成的操作会保留，请重新检查。"
                     else "任务已取消。上传或删除可能已在服务器生效，请刷新列表后再重试。")
             } catch (error: WebDavException) {
                 failure = error

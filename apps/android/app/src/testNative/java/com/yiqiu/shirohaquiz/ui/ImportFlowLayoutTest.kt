@@ -28,6 +28,10 @@ import okio.source
 import com.yiqiu.shirohaquiz.state.QuizRepository as Quiz
 import com.yiqiu.shirohaquiz.ai.PromptTask
 import com.yiqiu.shirohaquiz.ui.app.ShirohaAppShell
+import com.yiqiu.shirohaquiz.ui.screens.SyncBankPicker
+import com.yiqiu.shirohaquiz.sync.webdav.SyncRow
+import com.yiqiu.shirohaquiz.sync.webdav.SyncAction
+import com.yiqiu.shirohaquiz.sync.webdav.SyncDirection
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaQuizTheme
 import java.io.File
 import java.net.InetAddress
@@ -678,6 +682,44 @@ class ImportFlowLayoutTest {
         val saved = Quiz.activeBank()!!.questions
         check(saved.map { it.answer } == listOf(listOf("B"), listOf("A")))
         check(saved.all { it.isMatching } && saved.distinctBy { it.matchingGroupId }.size == 1)
+    }
+
+    @Test fun syncPreviewRequiresASelectionAndKeepsBothByDefault() {
+        val conflict = SyncRow("sync","local","高等数学 · 第一章","专业课",120,122,
+            "高等数学 · 修订版","专业课",SyncDirection.CONFLICT, false,true,"")
+        var submitted = emptyMap<String, SyncAction>()
+        view.setContent {
+            ShirohaQuizTheme(darkTheme = true) {
+                CompositionLocalProvider(LocalDensity provides Density(2f, 1.3f)) {
+                    SyncBankPicker(listOf(conflict), {}, { error("意外解除关联") }, { submitted = it })
+                }
+            }
+        }
+        waitFor("选择同步题库")
+        check(requireNotNull(find("确认同步")).config.contains(SemanticsProperties.Disabled))
+        click("专业课 / 高等数学")
+        waitFor("保留两份")
+        shot("sync-conflict", "保留两份")
+        click("确认同步")
+        check(submitted == mapOf("sync" to SyncAction.KEEP_BOTH))
+    }
+
+    @Test fun syncOverwriteShowsTargetBeforeApplying() {
+        val row = SyncRow("sync","local","物理","理科",10,11,"物理","理科",
+            SyncDirection.DOWNLOAD, true,true,"")
+        var submitted = emptyMap<String, SyncAction>()
+        view.setContent {
+            ShirohaQuizTheme(darkTheme = false) {
+                SyncBankPicker(listOf(row), {}, { error("意外解除关联") }, { submitted = it })
+            }
+        }
+        waitFor("选择同步题库")
+        shot("sync-download", "下载到本机")
+        click("确认同步")
+        waitFor("确认更新已有题库")
+        check(submitted.isEmpty())
+        click("确认更新")
+        check(submitted == mapOf("sync" to SyncAction.DOWNLOAD))
     }
 
     @Test fun overwriteConfirmationBelongsToOneBankOnly() {

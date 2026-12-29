@@ -84,7 +84,7 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(ShirohaSpacing.Xl),
         verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)) {
-        ShirohaHeader(kicker = "Cloud", title = "云端备份", subtitle = "通过自己的 WebDAV 保存与恢复完整备份。")
+        ShirohaHeader(kicker = "Cloud", title = "云端备份", subtitle = "通过 WebDAV 同步选中的题库，或保存与恢复完整备份。")
         GlassCard {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("连接配置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
@@ -94,7 +94,7 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(password, { password = it }, label = { Text(if (manager.hasPassword()) "应用密码（留空保留已保存密码）" else "应用密码") },
                     enabled = !busy, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(directory, { directory = it }, label = { Text("远程目录") }, enabled = !busy,
+                OutlinedTextField(directory, { directory = it }, label = { Text("备份目录") }, enabled = !busy,
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(rememberPassword, { rememberPassword = it }, enabled = !busy)
@@ -126,7 +126,7 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
                     }
                     cleared
                 } }) { Text("清除云端配置") }
-                Text("建议使用服务商应用专用密码。请先保存配置；未勾选保存密码时，仅本次应用运行可用。",
+                Text("建议使用服务商的应用专用密码。请先保存配置。未勾选保存密码时，仅本次应用运行可用。",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -142,6 +142,10 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
                 else TextButton(onClick = { manager.dismissFinishedTask() }) { Text("收起任务提示") }
             }
         }
+        WebDavSyncCard(manager, busy,
+            saved = settings.baseUrl.isNotBlank() && endpoint.trim().trimEnd('/') == settings.baseUrl.trimEnd('/') &&
+                username == settings.username && password.isEmpty() && manager.hasPassword(),
+            runAction = ::run)
         GlassCard {
             Text("完整备份", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Text("包含已保存的题库、图片、错题、收藏和学习记录。OCR 草稿与服务密钥不上传。",
@@ -202,6 +206,8 @@ fun WebDavBackupScreen(onBack: () -> Unit) {
 }
 
 internal fun webDavActionLabel(kind: WebDavTaskKind): String = when (kind) {
+    WebDavTaskKind.SYNC_PREVIEW -> "检查题库变化"
+    WebDavTaskKind.SYNC_APPLY -> "同步选中的题库"
     WebDavTaskKind.TEST_CONNECTION -> "测试连接"
     WebDavTaskKind.CREATE_DIRECTORY -> "创建远程目录"
     WebDavTaskKind.LIST -> "读取云端备份"

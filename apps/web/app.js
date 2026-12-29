@@ -2729,7 +2729,7 @@ function setupChoiceEditor(field,options,readImage){
   refresh();
 }
 
-function normalizeQuestion(q,i=0){
+function normalizeQuestion(q,i=0,{preserveAnalysis=false}={}){
   if(normalizeType(q.type||q.questionType||q.kind||'')==='cloze')return normalizeClozeQuestion(q,i);
   const recruitmentOptionsV58915=getRecruitmentOptionsV58915(q);
   let type=normalizeType(q.type||q.questionType||q.kind||'');
@@ -2796,11 +2796,11 @@ function normalizeQuestion(q,i=0){
   }
   let analysisText=trimMultilineBoundaryV5910(pickRichTextFieldV57(q,'analysis',q.analysis||q.explanation||q.explain||''));
   const analysisImageOptionsV589=extractInlineImageTokensV589(analysisText);
-  if(!options.length && !analysisText.includes("![解析图](") && analysisImageOptionsV589.length>=2 && (answer||[]).some(a=>/^[A-H1-9]$/.test(String(a||'').trim()))){
+  if(!preserveAnalysis && !options.length && !analysisText.includes("![解析图](") && analysisImageOptionsV589.length>=2 && (answer||[]).some(a=>/^[A-H1-9]$/.test(String(a||'').trim()))){
     options=imageTokensToChoiceOptionsV589(analysisImageOptionsV589);
     analysisText=stripAnswerPrefix(stripInlineImageTokensV589(analysisText)).replace(/^[A-H]{1,8}[。．.、，,；;：:\s]*$/i,'').trim();
   }
-  if(analysisText&&answer.length&&!isTextType(type)&&!/^\s*(?:答案|【\s*答案\s*】|正确答案|参考答案)/.test(analysisText)){
+  if(!preserveAnalysis&&analysisText&&answer.length&&!isTextType(type)&&!/^\s*(?:答案|【\s*答案\s*】|正确答案|参考答案)/.test(analysisText)){
     const ansLabel=answer.join('');
     if(ansLabel&&!new RegExp('^\\s*(?:【?答案】?\\s*[:：]?\\s*)?'+ansLabel.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?:[。．.、，,：:；;]|\\s)').test(analysisText)){
       analysisText='答案：'+ansLabel+'。'+analysisText.replace(/^[。．.、，,：:；;\s]+/,'');
@@ -9394,7 +9394,7 @@ function saveEditQuestion(){
   if(practiceEditSessionV120){savePracticeEditQuestionV120();return}
   const i=Number($('#edit-index').value);if(!importCache[i])return false;
   const read=readEditQuestionRawV120(importCache[i]);if(read.error){$('#edit-status').textContent=read.error;$('#edit-status').className='notice warn';return false}
-  const oldQuestion=importCache[i];const q=normalizeQuestion(read.raw,i);
+  const oldQuestion=importCache[i];const q=normalizeQuestion(read.raw,i,{preserveAnalysis:true});
   removeAiSuggestionsForQuestionV991(oldQuestion,i);
   importCache[i]=q;
   const status=validateQuestion(q);
@@ -9481,7 +9481,7 @@ function savePracticeEditQuestionV120(){
   if(reset){
     const read=readEditQuestionRawV120(oldQuestion);
     if(read.error){$('#edit-status').textContent=read.error;$('#edit-status').className='notice warn';return}
-    next=cleanImportedQuestion(normalizeQuestion(read.raw,index));
+    next=cleanImportedQuestion(normalizeQuestion(read.raw,index,{preserveAnalysis:true}));
   }else{
     const analysis=$('#edit-analysis').readPictures?.()??$('#edit-analysis').value;
     const updated=analysis===oldQuestion.analysis?oldQuestion:aiSingleWithAnalysisV613(oldQuestion,analysis,false);
@@ -10828,6 +10828,14 @@ function ensureSettingsBackupPanelV23(){
   const oldAll=$('#export-all-btn');if(oldAll){$('.settings-backup-actions-v39').prepend(oldAll);oldAll.onclick=exportAllBackupV23;}
   bindWebdavPanelV378();
   renderWebdavPanelV378(true);
+  const sync=webdavSyncAdapter();
+  const resetSync=window.ShirohaSync.mount(sync,$('#webdav-last-summary-v378'));
+  $('#webdav-clear-v378').addEventListener('click',resetSync);
+  for(const input of [$('#webdav-endpoint-v378'),$('#webdav-username-v378')]){
+    input.addEventListener('input',()=>{
+      if(sync.enabled()){sync.enable(false);resetSync()}
+    });
+  }
 }
 function injectDataToolsStyleV23(){
   if($('#data-tools-style-v23'))return;
@@ -10991,7 +10999,7 @@ function upgradeState(){
   state.crossPlatformMeta.favoriteQuestions=state.crossPlatformMeta.favoriteQuestions&&typeof state.crossPlatformMeta.favoriteQuestions==='object'?state.crossPlatformMeta.favoriteQuestions:{};
   for(const b of state.banks){
     b.groupName=pickBankGroupNameFromJsonV58(b);
-    b.questions=(b.questions||[]).map((q,i)=>({...normalizeQuestion(q,i),id:q.id||makeId('q',i),number:q.number||i+1}));
+    b.questions=(b.questions||[]).map((q,i)=>({...normalizeQuestion(q,i,{preserveAnalysis:true}),id:q.id||makeId('q',i),number:q.number||i+1}));
     b.updatedAt=b.updatedAt||b.createdAt||now();
   }
   for(const bid of Object.keys(state.wrongBook)){
@@ -12081,6 +12089,7 @@ function convertNativeRecordsToWebV24(nativeEntries){
 function mergeBackupBanksV23(normalized){
   const existingKeys=new Set(state.banks.map(b=>bankNameKeyV58(b.groupName,b.name)));
   const existingIds=new Set(state.banks.map(b=>b.id));
+  for(const link of state.webdavSync1?.links||[])existingIds.add(link.localId);
   const idMap={},bankMap={};const importedFavoriteMeta=normalized.crossPlatformMeta&&normalized.crossPlatformMeta.favoriteQuestions||{};state.crossPlatformMeta=state.crossPlatformMeta&&typeof state.crossPlatformMeta==='object'?state.crossPlatformMeta:{favoriteQuestions:{}};state.crossPlatformMeta.favoriteQuestions=state.crossPlatformMeta.favoriteQuestions&&typeof state.crossPlatformMeta.favoriteQuestions==='object'?state.crossPlatformMeta.favoriteQuestions:{};
   normalized.banks.forEach((bank,idx)=>{
     const oldId=bank.id;
@@ -12309,7 +12318,7 @@ async function webdavRequestV378(config,password,relativePath,options={}){
     if(timeoutMs>=120000)headers['X-WebDAV-Long-Request']='1';
   }
   let response;
-  try{response=await fetch(localLauncher?'/__shiroha/webdav':url,{method:localLauncher?'POST':method,headers,body:options.body,signal:controller.signal,credentials:'omit',cache:'no-store',...(localLauncher?{redirect:'error'}:{})})}
+  try{response=await fetch(localLauncher?'/__shiroha/webdav':url,{method:localLauncher?'POST':method,headers,body:options.body,signal:controller.signal,credentials:'omit',cache:'no-store',...(localLauncher||options.redirect==='error'?{redirect:'error'}:{})})}
   catch(error){
     if(error&&error.name==='AbortError')throw webdavErrorV378(`请求超时（${Math.round(timeoutMs/1000)} 秒）。`,{code:'timeout',method,url,cause:error});
     // Fetch failures do not distinguish mixed content from CORS or network errors.
@@ -12383,9 +12392,37 @@ async function testWebdavConnectionV378(){
   const config=webdavConfigFromFormV378(),password=webdavPasswordFromFormV378();const response=await webdavRequestV378(config,password,'',{method:'PROPFIND',headers:{Depth:'0','Content-Type':'application/xml; charset=utf-8'},body:'<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>',acceptStatuses:[207]});
   setWebdavDiagnosticV378('测试连接',null,{method:'PROPFIND',url:config.endpoint,status:response.status,summary:'WebDAV 根地址可访问。'});setWebdavStatusV378(`连接成功（HTTP ${response.status}）。可上传备份或刷新远程列表。`,'ok');toast('WebDAV 连接成功。','ok');
 }
-async function ensureWebdavDirectoryV378(config,password){
+function webdavSyncAdapter(){
+  let stale=false;
+  window.addEventListener('storage',e=>{if(e.key===KEY||e.key==null)stale=true});
+  return {
+    state,esc,normalize:(q,i)=>normalizeQuestion(q,i,{preserveAnalysis:true}),sha:sha256HexV378,request:webdavRequestV378,
+    recall:readRecallData,signature:roundQuestionSignature,
+    mkdir:(config,password)=>ensureWebdavDirectoryV378(config,password,'error'),
+    connection(){
+      if(webdavRuntimeV378.busy)throw new Error('请等待当前备份操作完成。');
+      return {config:webdavConfigFromFormV378(),password:webdavPasswordFromFormV378()};
+    },
+    stale:()=>stale,
+    busy:bid=>bankEditSessionV45?.bankId===bid||state.savedRound?.refs?.some(ref=>ref.bankId===bid)||
+      (!practice.completed&&practice.items?.some(item=>item.bankId===bid))||
+      (!exam.submitted&&exam.items?.some(item=>item.bankId===bid)),
+    enabled:()=>readWebdavConfigV378().syncEnabled===true,
+    enable:syncEnabled=>storeWebdavConfigV378({...readWebdavConfigV378(),syncEnabled},'',false),
+    confirm:message=>confirm(message),
+    warn:message=>toast(message,'warn'),
+    commit(changes){
+      // 一个存储键同时提交题库与本机基线，写入失败时保持内存和原始记录不变。
+      try{localStorage.setItem(KEY,JSON.stringify({...state,...changes}))}
+      catch{throw new Error('无法写入浏览器本地存储，请检查剩余空间后重新检查云端版本。')}
+      Object.assign(state,changes);
+    },
+    refresh(){ensurePracticeScopeV8916();renderAll();renderExportBankSummaryV23()}
+  };
+}
+async function ensureWebdavDirectoryV378(config,password,redirect){
   const parts=normalizeWebdavRemoteDirV378(config.remoteDir).split('/');let path='';
-  for(const part of parts){path=path?path+'/'+part:part;await webdavRequestV378(config,password,path,{method:'MKCOL',acceptStatuses:[200,201,204,405]})}
+  for(const part of parts){path=path?path+'/'+part:part;await webdavRequestV378(config,password,path,{method:'MKCOL',redirect,acceptStatuses:[200,201,204,405]})}
 }
 async function sha256HexV378(bytes){
   if(!globalThis.crypto||!globalThis.crypto.subtle)throw webdavErrorV378('当前浏览器环境不支持 SHA-256 校验。请使用较新的浏览器并通过 HTTPS 或 localhost 打开。',{code:'crypto_unavailable'});
@@ -12456,6 +12493,7 @@ function applyNormalizedBackupV378(normalized,mode){
   try{
     if(mode==='overwrite'){
       delete state.sequenceTrails;
+      delete state.webdavSync1;
       const previousWebSettings=state.settings&&typeof state.settings==='object'?state.settings:{};delete state.savedRound;state.schemaVersion=CURRENT_SCHEMA_VERSION;state.banks=normalized.banks.map(b=>({...b,groupName:normalizeBankGroupNameV58(b.groupName)}));state.activeBankId=normalized.activeBankId||state.banks[0]?.id||'';state.wrongBook=normalized.wrongBook||{};state.favorites=normalized.favorites||{};state.records=Array.isArray(normalized.records)?normalized.records:[];state.settings=normalized.hasWebSettings&&normalized.settings&&typeof normalized.settings==='object'?normalized.settings:previousWebSettings;state.crossPlatformMeta=normalized.crossPlatformMeta&&typeof normalized.crossPlatformMeta==='object'?normalized.crossPlatformMeta:{favoriteQuestions:{}};
       if(!normalized.hasWebSettings)delete state.settings.practiceProgressV58916;
     }else mergeBackupBanksV23(normalized);
@@ -13006,7 +13044,7 @@ function editBankByIdV45(id){
   readingImports.clear();
   invalidateImportPreview();
   bankEditSessionV45={bankId:id,name:bank.name||'题库',startedAt:now(),insertedIds:new Set()};
-  importCache=(bank.questions||[]).map((q,i)=>normalizeQuestion(JSON.parse(JSON.stringify(q)),i));
+  importCache=(bank.questions||[]).map((q,i)=>normalizeQuestion(JSON.parse(JSON.stringify(q)),i,{preserveAnalysis:true}));
   importSelected.clear();
   importWarnings=[];
   importReport='从题库管理进入二次编辑：可逐题查看题型、答案、状态提示，并修改后保存回原题库。';

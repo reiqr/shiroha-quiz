@@ -357,6 +357,80 @@ class WebDavClient(
             }
         }
 
+    private fun syncUrl(name: String): HttpUrl {
+        require(directoryParts == BANK_SYNC_DIRECTORY.trim('/').split('/'))
+        require(name == "index.json" || SYNC_BANK.matches(name) || SYNC_PROBE.matches(name))
+        return fileUrl(name)
+    }
+
+    internal fun readSync(name: String, token: WebDavCancellation): SyncDocument? {
+        val get = request(syncUrl(name), "GET").newBuilder().header("Accept-Encoding", "identity").build()
+        return withResponse(get, token) { response ->
+            if (response.code == 404) return@withResponse null
+            if (response.code != 200) failHttp(response.code)
+            if (response.header("Content-Encoding")?.let { !it.equals("identity", true) } == true) {
+                throw WebDavIntegrityException("同步文件经过额外编码，无法校验。")
+            }
+            val bytes = boundedBytes(response, if (SYNC_BANK.matches(name)) MAX_SYNC_BANK_BYTES else MAX_METADATA_BYTES, token)
+            val etag = response.headers("ETag").singleOrNull()?.takeIf { STRONG_ETAG.matches(it) }
+            SyncDocument(bytes, etag)
+        }
+    }
+
+    /** An absent tag always means create-only. Versioned bank bodies are immutable. */
+    internal fun putSync(name: String, bytes: ByteArray, tag: String?, token: WebDavCancellation) {
+        val limit = if (SYNC_BANK.matches(name)) MAX_SYNC_BANK_BYTES else MAX_METADATA_BYTES
+        if (bytes.isEmpty() || bytes.size > limit) throw WebDavException("同步文件为空或超过大小限制。")
+        val put = request(syncUrl(name), "PUT", bytes.toRequestBody(JSON)).newBuilder()
+        if (tag == null) put.header("If-None-Match", "*") else {
+            require(!SYNC_BANK.matches(name) && STRONG_ETAG.matches(tag))
+            put.header("If-Match", tag)
+        }
+        withResponse(put.build(), token) { response ->
+            if (response.code !in setOf(200, 201, 204)) failHttp(response.code)
+        }
+    }
+
+    /** Only a confirmed upload may create the sync path or this throw-away probe. */
+    internal fun verifySyncWrites(token: WebDavCancellation) {
+        createDirectoryByUserRequest(token)
+        val name = "probe-${java.util.UUID.randomUUID().toString().replace("-", "")}.json"
+        val first = """{"probe":1}""".toByteArray()
+        val second = """{"probe":2}""".toByteArray()
+        fun unsupported(): Nothing = throw WebDavException(UNSAFE_SYNC)
+        fun rejected(tag: String?) {
+            try {
+                putSync(name, if (tag == null) second else first, tag, token)
+            } catch (failure: WebDavException) {
+                if (failure.httpCode == 412) return
+                if (failure.httpCode in setOf(400, 405, 409, 428, 501)) unsupported()
+                throw failure
+            }
+            unsupported()
+        }
+        putSync(name, first, null, token)
+        try {
+            val old = readSync(name, token)?.takeIf { it.bytes.contentEquals(first) }?.tag ?: unsupported()
+            rejected(null)
+            try {
+                putSync(name, second, old, token)
+            } catch (failure: WebDavException) {
+                if (failure.httpCode in setOf(400, 405, 409, 412, 428, 501)) unsupported()
+                throw failure
+            }
+            rejected(old)
+            val latest = readSync(name, token) ?: unsupported()
+            if (latest.tag == null || latest.tag == old || !latest.bytes.contentEquals(second)) unsupported()
+        } finally {
+            // Only this random probe belongs to this request. Never delete a bank or index.
+            if (!token.isCancelled) try {
+                withResponse(request(syncUrl(name), "DELETE"), token) { }
+            } catch (_: WebDavException) {
+                // The server may forbid DELETE. A leftover probe is never part of the index.
+            }
+        }
+    }
+
     private fun boundedBytes(response: Response, maximum: Long, cancellation: WebDavCancellation): ByteArray {
         val body = response.body ?: throw WebDavException("WebDAV 返回的内容为空。")
         if (body.contentLength() > maximum) throw WebDavException("WebDAV 返回的元数据超过安全大小限制。")
@@ -519,8 +593,15 @@ class WebDavClient(
     }.getOrNull()
 
     companion object {
+        internal const val BANK_SYNC_DIRECTORY = "/ShirohaQuiz/Sync/v1/"
+        internal const val MAX_SYNC_BANK_BYTES = 24L * 1024 * 1024
+        internal const val UNSAFE_SYNC = "此服务不支持安全的条件写入，已停止同步上传。仍可使用完整备份。"
+        private val SYNC_BANK = Regex("bank-[a-f0-9]{32}-[a-f0-9]{64}\\.json")
+        private val SYNC_PROBE = Regex("probe-[a-f0-9]{32}\\.json")
+        private val STRONG_ETAG = Regex("\"[!#-~]{1,510}\"")
+        private val JSON = "application/json; charset=utf-8".toMediaType()
         const val DEFAULT_MAX_BACKUP_BYTES = 150L * 1024 * 1024
-        private const val MAX_METADATA_BYTES = 2L * 1024 * 1024
+        internal const val MAX_METADATA_BYTES = 2L * 1024 * 1024
         private const val MAX_REDIRECTS = 5
         private const val DAV = "DAV:"
         private val BINARY = "application/octet-stream".toMediaType()

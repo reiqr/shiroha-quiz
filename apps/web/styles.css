@@ -7916,3 +7916,16 @@ body.practice-focus.practice-rail-collapsed-v34 #practice-card > .practice-side-
  #settings .study-setting-row-v39 input{appearance:auto}
  #settings .study-setting-row-v39 input::after{display:none}
 }
+.dav-sync{padding:14px;border-radius:16px;border:1px solid var(--line);background:var(--bg);overflow-wrap:anywhere}
+.dav-sync-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.dav-sync label,#webdav-sync-items label{display:flex;align-items:center;gap:10px;font-weight:600;min-width:0}
+.dav-sync label input,#webdav-sync-items label input{width:18px;height:18px;flex:none;margin:0;accent-color:var(--blue)}
+.dav-sync p,#webdav-sync-dialog p{margin:6px 0;font-size:.91rem;line-height:1.55}
+#webdav-sync-dialog{width:min(640px,94vw);max-height:90vh;border:none;border-radius:22px;padding:22px;color:var(--ink);background:var(--card);box-shadow:var(--shadow);overflow-wrap:anywhere}
+#webdav-sync-dialog[open]{display:flex;flex-direction:column}
+#webdav-sync-dialog::backdrop{background:rgba(12,25,47,.5)}
+#webdav-sync-dialog h2{margin:0;font-size:1.2rem}
+#webdav-sync-items{overflow:auto;min-height:0;overscroll-behavior:contain;padding:3px}
+#webdav-sync-items article{padding:12px;background:var(--bg);border:1px solid var(--line);border-radius:14px;margin:6px 0}
+#webdav-sync-items select{width:auto;max-width:100%;padding:7px}
+#webdav-sync-dialog footer{margin-top:14px}

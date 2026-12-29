@@ -53,12 +53,17 @@ function Invoke-WebdavRequest($context) {
     $depth = $request.Headers['Depth']
     $authorization = $request.Headers['Authorization']
     $target = $null
-    if ($method -cnotin @('PROPFIND', 'MKCOL', 'GET', 'PUT') -or
+    $match = $request.Headers['If-Match']
+    $none = $request.Headers['If-None-Match']
+    if ($method -cnotin @('PROPFIND', 'MKCOL', 'GET', 'PUT', 'DELETE') -or
+        ($match -and ($none -or $match -cnotmatch '^"[\x21\x23-\x7e]*"$')) -or
+        ($none -and $none -cne '*') -or
         ($method -ceq 'PROPFIND' -and $depth -cnotin @('0', '1')) -or
         ($authorization -and $authorization -cnotmatch '^Basic [A-Za-z0-9+/]+={0,2}$') -or
         -not [uri]::TryCreate($request.Headers['X-WebDAV-URL'], [UriKind]::Absolute, [ref]$target) -or
         $target.Scheme -notin @('http', 'https') -or $target.UserInfo -or $target.Query -or $target.Fragment -or
-        $target.GetLeftPart([UriPartial]::Authority) -eq $origin) {
+        $target.GetLeftPart([UriPartial]::Authority) -eq $origin -or
+        ($method -ceq 'DELETE' -and $target.AbsolutePath -cnotmatch '/ShirohaQuiz/Sync/v1/probe-[0-9a-f]{32}\.json$')) {
         $response.StatusCode = 400
         $response.Headers['X-WebDAV-Error'] = 'invalid'
         return
@@ -79,6 +84,8 @@ function Invoke-WebdavRequest($context) {
     $cancel = [System.Threading.CancellationTokenSource]::new($timeoutMs)
     try {
         if ($authorization) { $forward.Headers.Add('Authorization', $authorization) }
+        if ($match) { $forward.Headers.Add('If-Match', $match) }
+        if ($none) { $forward.Headers.Add('If-None-Match', $none) }
         if ($method -ceq 'PROPFIND') { $forward.Headers.Add('Depth', $depth) }
         if ($hasBody) {
             $forward.Content = [System.Net.Http.StreamContent]::new($request.InputStream)
@@ -90,6 +97,7 @@ function Invoke-WebdavRequest($context) {
 
         $upstream = $webdavClient.SendAsync($forward, $cancel.Token).GetAwaiter().GetResult()
         $response.StatusCode = [int]$upstream.StatusCode
+        if ($null -ne $upstream.Headers.ETag) { $response.Headers['ETag'] = $upstream.Headers.ETag.ToString() }
         if ($response.StatusCode -in @(200, 207)) {
             $bytes = $upstream.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
             $response.ContentLength64 = $bytes.Length

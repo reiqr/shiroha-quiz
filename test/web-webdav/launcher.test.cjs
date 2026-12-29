@@ -32,9 +32,18 @@ test('Windows launcher supports WebDAV without upstream CORS', { skip: process.p
     } else if (request.method === 'MKCOL') {
       response.writeHead(201).end();
     } else if (request.method === 'PUT') {
+      if ((request.headers['if-none-match']==='*' && files.has(request.url)) ||
+          (request.headers['if-match'] && request.headers['if-match']!=='"v1"')) {
+        response.writeHead(412).end();
+        return;
+      }
       files.set(request.url, body);
       response.writeHead(201).end();
+    } else if (request.method === 'DELETE') {
+      files.delete(request.url);
+      response.writeHead(204).end();
     } else {
+      response.setHeader('ETag', '"v1"');
       response.writeHead(200).end(files.get(request.url));
     }
   });
@@ -99,4 +108,18 @@ test('Windows launcher supports WebDAV without upstream CORS', { skip: process.p
   assert.equal(redirect.status, 302);
   assert.equal(redirect.headers.get('location'), null);
   assert.deepEqual(requests.map(request => request.method), ['PROPFIND', 'MKCOL', 'PUT', 'GET', 'GET', 'GET']);
+  const sync='/dav/ShirohaQuiz/Sync/v1/';
+  const probe=sync+'probe-'+'a'.repeat(32)+'.json';
+  assert.equal((await relay('PUT',probe,'first',{'If-None-Match':'*'})).status,201);
+  const checked=await relay('GET',probe);
+  assert.equal(checked.headers.get('etag'),'"v1"');
+  assert.equal((await relay('PUT',probe,'changed',{'If-None-Match':'*'})).status,412);
+  assert.equal((await relay('PUT',probe,'changed',{'If-Match':'"stale"'})).status,412);
+  assert.equal((await relay('GET',probe)).status,200);
+  assert.equal(files.get(probe).toString(),'first');
+  assert.equal((await relay('PUT',probe,'ok',{'If-Match':'"v1"'})).status,201);
+  assert.equal(requests.at(-1).headers['if-match'],'"v1"');
+  assert.equal((await relay('DELETE',sync+'index.json')).status,400);
+  assert.equal((await relay('DELETE',probe)).status,204);
+  assert.equal(files.has(probe),false);
 });

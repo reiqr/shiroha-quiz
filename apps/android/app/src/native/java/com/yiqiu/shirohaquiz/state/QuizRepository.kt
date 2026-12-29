@@ -26,6 +26,9 @@ import com.yiqiu.shirohaquiz.util.SafeZipReader
 import com.yiqiu.shirohaquiz.security.AiApiKeyStore
 import com.yiqiu.shirohaquiz.security.AiKeyConfiguration
 import com.yiqiu.shirohaquiz.security.SecureSecretStore
+import com.yiqiu.shirohaquiz.sync.webdav.WebDavClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -202,6 +205,7 @@ object QuizRepository {
     private const val KEY_BANKS = "banks"
     private const val KEY_RECALL = "recallV1"
     private const val KEY_ACTIVE_BANK_ID = "active_bank_id"
+    private const val KEY_BANK_SYNC = "webdav_bank_sync_v1"
     private const val KEY_PRACTICE_SCOPE_TYPE = "practice_scope_type"
     private const val KEY_PRACTICE_SCOPE_VALUE = "practice_scope_value"
     private const val KEY_WRONG_BOOK = "wrong_book"
@@ -4096,6 +4100,218 @@ object QuizRepository {
 
 
 
+    internal fun readBankSyncState(): String? =
+        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.getString(KEY_BANK_SYNC, null)
+
+    internal fun saveBankSyncState(state: String?): Boolean =
+        commitBankValues(checkNotNull(appContext), mapOf(KEY_BANK_SYNC to state))
+
+    internal fun syncBankBusy(bankId: String): Boolean =
+        bankId in practiceQuestionBankIds.values || (!examFinished && bankId in examQuestionBankIds.values)
+
+    private fun syncQuestionJson(q: Question): JSONObject {
+        val json = questionToJson(BankSyncContent.publicFields(q))
+        val images = json.getJSONArray("images")
+        for (i in 0 until images.length()) images.getJSONObject(i).remove("sourceName")
+        return json
+    }
+
+    private fun syncImageData(uri: String): ParsedDataImage {
+        val data = backupDataImage(uri)
+        require(uri.startsWith("data:" + BankSyncContent.mime(data.bytes) + ";base64,")) {
+            "同步图片的格式与内容不符。"
+        }
+        return data
+    }
+
+    private fun validateSyncPictures(q: Question) {
+        fun checkText(text: String) {
+            require("[[DOCX_IMAGE_" !in text) { "题目含有未绑定的图片，请重新添加图片。" }
+            if ("![" !in text && !text.contains("data:image/", true)) return
+            val pictures = backupMarkdownImageRegex.findAll(text).toList()
+            require(pictures.size == Regex("data:image/", RegexOption.IGNORE_CASE).findAll(text).count()) {
+                "题目中的图片未完整嵌入，无法同步。"
+            }
+            pictures.forEach { syncImageData(it.groupValues[1]) }
+        }
+        checkText(q.question)
+        checkText(q.analysis)
+        checkText(q.commonAnalysis)
+        q.answer.forEach(::checkText)
+        q.options.forEach { checkText(it.text) }
+        q.clozeItems.forEach { item ->
+            item.options.forEach { checkText(it.text) }
+            checkText(item.analysis)
+        }
+    }
+
+    internal fun encodeSyncBank(bank: QuizBank, syncId: String): ByteArray =
+        BankSyncContent.encode(bank, syncId, checkNotNull(appContext).filesDir, { syncImageData(it).bytes.size }) { question ->
+            validateSyncPictures(question)
+            syncQuestionJson(question)
+        }
+
+    private fun decodeSyncBank(bytes: ByteArray, syncId: String): QuizBank {
+        val root = strictBackupJson(bytes, WebDavClient.MAX_SYNC_BANK_BYTES.toInt()) as? JSONObject
+        require(root != null && root.length() == 2 && root.get("schemaVersion") == 1) { "同步文件版本不支持。" }
+        val body = root.getJSONObject("bank")
+        require(body.length() == 5 && body.get("id") == syncId && body.get("name") is String &&
+            body.get("groupName") is String) { "同步题库信息与清单不符。" }
+        val chapters = readBankChapters(body)
+        require(chapters.size == body.getJSONArray("chapters").length()) { "章节标识重复或章节名称为空。" }
+        chapters.forEachIndexed { index, chapter ->
+            val item = body.getJSONArray("chapters").getJSONObject(index)
+            require(item.length() == 2 && item.get("id") == chapter.id && item.get("title") == chapter.title) {
+                "同步章节含无法保留的内容。"
+            }
+        }
+        val rows = body.getJSONArray("questions")
+        val questions = List(rows.length()) { i ->
+            val row = rows.getJSONObject(i)
+            val q = validateBackupQuestion(row)
+            require(row.has("type") && row.has("answer") && BankSyncContent.preserved(row, syncQuestionJson(q))) {
+                "第 ${i + 1} 题含有无法完整保留的字段，请检查题目格式。"
+            }
+            validateSyncPictures(q)
+            q
+        }
+        return QuizBank(syncId, body.getString("name"), questions,
+            normalizeBankGroupName(body.getString("groupName")), chapters).also { BankSyncContent.validate(it, syncId) }
+    }
+
+    // Only locally generated paths are used for incoming images, even when multiple questions reuse one image ID.
+    private fun materializeSyncImages(q: Question, old: Question?, filesDir: File, folder: File): Question {
+        if (q.images.isEmpty()) return q
+        val images = q.images.mapIndexed { index, image ->
+            val data = syncImageData(image.localPath)
+            require(image.sizeBytes == data.bytes.size.toLong()) { "同步图片的大小不正确。" }
+            // Reuse identical images in display order. A new private path alone must not invalidate recall.
+            val previous = old?.images?.getOrNull(index)
+            if (previous != null) {
+                if (previous.localPath == image.localPath) return@mapIndexed previous
+                if (!previous.localPath.startsWith("data:")) {
+                    val local = BankSyncContent.localImage(filesDir, previous.localPath)
+                    if (local != null && local.length() == image.sizeBytes &&
+                        local.readBytes().contentEquals(data.bytes)) return@mapIndexed previous
+                }
+            }
+            check(folder.isDirectory || folder.mkdirs()) { "无法创建同步图片目录。" }
+            val file = File(folder, "${UUID.randomUUID()}.${data.extension}")
+            writeSyncedFile(file, data.bytes)
+            image.copy(localPath = file.absolutePath, sizeBytes = data.bytes.size.toLong())
+        }
+        return q.copy(images = images)
+    }
+
+    internal suspend fun applySyncBank(
+        context: Context, bytes: ByteArray, syncId: String, expected: QuizBank?,
+        syncState: ((QuizBank) -> String)? = null
+    ): QuizBank = withContext(Dispatchers.IO) {
+        val folder = File(context.filesDir, "question_assets/sync_${UUID.randomUUID()}")
+        var committed = false
+        try {
+            val originalState = readBankSyncState()
+            val remote = decodeSyncBank(bytes, syncId)
+            val id = expected?.id ?: UUID.randomUUID().toString()
+            val old = expected?.questions?.associateBy { it.id }.orEmpty()
+            val rows = remote.questions.map { q ->
+                val original = old[q.id]
+                val imported = materializeSyncImages(q, original, context.filesDir, folder)
+                if (original == null) imported else imported.copy(inkStrokes = original.inkStrokes)
+            }
+            val bank = remote.copy(
+                id = id, name = uniqueBankNameForRename(remote.name, remote.groupName, id), questions = rows,
+                practicedIds = expected?.practicedIds.orEmpty(), studyNotes = expected?.studyNotes.orEmpty(),
+                recall = expected?.withRecallQuestions(rows)?.recall.orEmpty()
+            )
+            val state = syncState?.invoke(bank)
+            withContext(Dispatchers.Main.immediate) {
+                check(readBankSyncState() == originalState) { "本机同步关联已经变化，请重新检查。" }
+                commitSyncBank(context, bank, expected, state)
+                committed = true
+            }
+            bank
+        } finally {
+            if (!committed && folder.exists()) folder.deleteRecursively()
+        }
+    }
+
+    private fun checkSyncLearningData(old: QuizBank, next: QuizBank) {
+        val id = old.id
+        check(savedRound?.referencesBank(id) != true) { "本库有未完成的练习，请先完成本轮或选择「保留两份」。" }
+        val previous = old.questions.mapTo(hashSetOf()) { it.id }
+        val incoming = next.questions.mapTo(hashSetOf()) { it.id }
+        if (previous == incoming) return
+        // Also guard orphan snapshots: a reintroduced ID must not inherit an unrelated old attempt.
+        fun changed(key: String) = (key in previous) != (key in incoming)
+        val affected = old.practicedIds.any(::changed) || old.studyNotes.keys.any(::changed) ||
+            old.recall.keys.any(::changed) || old.questions.any { it.inkStrokes.isNotEmpty() && changed(it.id) } ||
+            wrongBook.any { it.bankId == id && changed(it.question.id) } ||
+            favoriteQuestions.any { it.bankId == id && changed(it.question.id) } ||
+            slashedQuestions.any { it.bankId == id && changed(it.questionKey) } ||
+            studyRecords.any { record -> record.questionResults.any { (it.sourceBankId ?: record.bankId) == id && changed(it.question.id) } } ||
+            sequenceTrails.values.any { trail -> listOf(trail.cursor, trail.draftKey).any {
+                it.startsWith("$id#") && changed(it.removePrefix("$id#"))
+            } }
+        check(!affected) { "云端增删的题目涉及本机学习数据，请选择「保留两份」。" }
+    }
+
+    private fun commitSyncBank(context: Context, bank: QuizBank, expected: QuizBank?, syncState: String?) {
+        val id = bank.id
+        val before = banks.toList()
+        val index = before.indexOfFirst { it.id == id }
+        check(before.getOrNull(index) == expected && uniqueBankNameForRename(bank.name, bank.groupName, id) == bank.name) {
+            "预览后本机题库已变化，请重新检查。"
+        }
+        check(!syncBankBusy(id)) { "此题库正在练习或考试中，请退出后再同步。" }
+        if (expected != null) checkSyncLearningData(expected, bank)
+        val after = before.toMutableList().apply { if (index < 0) add(bank) else set(index, bank) }
+        val byId = bank.questions.associateBy { it.id }
+        val wrong = wrongBook.map { entry ->
+            if (entry.bankId != id) entry
+            else entry.copy(bankName = bank.name, question = byId[entry.question.id] ?: entry.question)
+        }
+        val favorites = favoriteQuestions.map { entry ->
+            if (entry.bankId != id) entry
+            else entry.copy(bankName = bank.name, question = byId[entry.question.id] ?: entry.question)
+        }
+        val keys = overwriteKeys(bank) + expected?.let(::overwriteKeys).orEmpty()
+        val progress = remapOverwriteProgress(before, after, id, keys, practiceSequentialProgress)
+        val recite = remapOverwriteProgress(before, after, id, keys, practiceReciteSequentialProgress)
+        val obsolete = overwriteInfo?.takeIf { it.getString("bankId") == id }
+        val changes = buildMap<String, String?> {
+            put(KEY_BANKS, banksToJson(after))
+            if (syncState != null) put(KEY_BANK_SYNC, syncState)
+            if (activeBankId == null) put(KEY_ACTIVE_BANK_ID, id)
+            if (obsolete != null) put(KEY_OVERWRITE, null)
+            if (expected != null) {
+                put(KEY_RECALL, recallStorage(after))
+                put(KEY_WRONG_BOOK, wrongBookToJson(wrong))
+                put(KEY_FAVORITE_QUESTIONS, favoriteQuestionsToJson(favorites))
+                put(KEY_PRACTICE_SEQUENTIAL_PROGRESS, sequentialProgressToJson(progress))
+                put(KEY_PRACTICE_RECITE_SEQUENTIAL_PROGRESS, sequentialProgressToJson(recite))
+            }
+        }
+        check(commitBankValues(context, changes)) { "本机题库写入失败，已保留原题库与学习记录。" }
+        Snapshot.withMutableSnapshot {
+            if (index < 0) banks.add(bank) else banks[index] = bank
+            if (activeBankId == null) activeBankId = id
+            ensureValidPracticeScope()
+            if (obsolete != null) overwriteInfo = null
+            if (expected != null) {
+                wrongBook.clear()
+                wrongBook.addAll(wrong)
+                favoriteQuestions.clear()
+                favoriteQuestions.addAll(favorites)
+                practiceSequentialProgress.clear()
+                practiceSequentialProgress.putAll(progress)
+                practiceReciteSequentialProgress.clear()
+                practiceReciteSequentialProgress.putAll(recite)
+            }
+        }
+        if (obsolete != null) overwriteFile(context, obsolete.getBoolean("second")).delete()
+    }
+
     fun exportBanksBackupJson(bankIds: Set<String>): String {
         val selectedBanks = banks.filter { bankIds.contains(it.id) }
         return buildBackupJson(
@@ -4249,7 +4465,7 @@ object QuizRepository {
     )
     // Bookmarks stay local. Include them in the local rollback journal, never in a shared backup.
     private val restorePreferenceKeys = contentPreferenceKeys + listOf(
-        KEY_RECALL,
+        KEY_RECALL, KEY_BANK_SYNC,
         KEY_SEQUENCE_TRAILS, KEY_SAVED_ROUND, KEY_PRACTICE_SEQUENTIAL_PROGRESS, KEY_PRACTICE_RECITE_SEQUENTIAL_PROGRESS
     )
 
@@ -4299,6 +4515,7 @@ object QuizRepository {
 
     private fun contentPreferences(content: BackupContent): Map<String, String?> = linkedMapOf(
         KEY_BANKS to banksToJson(content.banks), KEY_ACTIVE_BANK_ID to content.activeBankId,
+        KEY_BANK_SYNC to null,
         KEY_RECALL to recallStorage(content.banks),
         KEY_WRONG_BOOK to wrongBookToJson(content.wrong),
         KEY_SLASHED_QUESTIONS to slashedQuestionsToJson(content.slashed),
@@ -4337,8 +4554,9 @@ object QuizRepository {
         val root = strictBackupJson(pending.readBytes(), BACKUP_TOTAL_LIMIT) as? JSONObject
             ?: error("Invalid cloud restore rollback journal")
         val journalKeys = when {
-            root.has(KEY_RECALL) -> restorePreferenceKeys
-            root.has(KEY_SEQUENCE_TRAILS) -> restorePreferenceKeys - KEY_RECALL
+            root.has(KEY_BANK_SYNC) -> restorePreferenceKeys
+            root.has(KEY_RECALL) -> restorePreferenceKeys - KEY_BANK_SYNC
+            root.has(KEY_SEQUENCE_TRAILS) -> restorePreferenceKeys - KEY_RECALL - KEY_BANK_SYNC
             else -> contentPreferenceKeys
         }
         check(root.length() == journalKeys.size + 1 && journalKeys.all(root::has)) {
@@ -4486,7 +4704,7 @@ object QuizRepository {
         .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
         .decode(ByteBuffer.wrap(bytes)).toString()
 
-    private fun strictBackupJson(bytes: ByteArray, limit: Int = BACKUP_JSON_LIMIT): Any {
+    internal fun strictBackupJson(bytes: ByteArray, limit: Int = BACKUP_JSON_LIMIT): Any {
         require(bytes.isNotEmpty() && bytes.size <= limit) { "JSON empty or size limit exceeded" }
         val text = decodeBackupUtf8(bytes).removePrefix("\uFEFF")
         StrictBackupJsonSyntax(text).validate()
@@ -4733,7 +4951,7 @@ object QuizRepository {
         require(parseQuestionsArray(array).size == array.length()) { "Question parsing would discard content" }
     }
 
-    private fun validateBackupQuestion(question: JSONObject) {
+    private fun validateBackupQuestion(question: JSONObject): Question {
         // Web exports auto-numbered questions as integers. Explicit labels such as "01-A" stay strings.
         val number = question.opt("number")
         require(question.isNull("number") || number is String || number is Int || number is Long) {
@@ -4818,6 +5036,7 @@ object QuizRepository {
         require(parsed.question.isNotBlank() || parsed.images.isNotEmpty()) { "Empty question snapshot" }
         if (options is JSONArray) require(parsed.options.size == options.length()) { "Option parsing would discard content" }
         if (options is JSONObject) require(parsed.options.size == options.length()) { "Option parsing would discard content" }
+        return parsed
     }
 
     private fun validateBackupEntries(wrong: JSONArray, favorites: JSONArray, records: JSONArray, slashed: JSONArray) {
@@ -5926,7 +6145,7 @@ object QuizRepository {
         activeBankId = null
         resetPracticeState()
         resetExam()
-        persist()
+        persist(clearSyncState = true)
     }
 
     internal fun resetForTesting() {
@@ -7075,12 +7294,13 @@ object QuizRepository {
         return if (this % 1.0 == 0.0) this.toInt().toString() else this.toString().trimEnd('0').trimEnd('.')
     }
 
-    private fun persist() {
+    private fun persist(clearSyncState: Boolean = false) {
         val context = appContext ?: return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val savedId = savedRound?.optString("record")
         if (!savedId.isNullOrBlank() && findStudyRecord(savedId) == null) savedRound = null
         prefs.edit()
+            .also { if (clearSyncState) it.remove(KEY_BANK_SYNC) }
             .putString(KEY_SAVED_ROUND, savedRound?.toString())
             .putString(KEY_SEQUENCE_TRAILS, JSONObject().also { obj ->
                 sequenceTrails.forEach { (key, trail) -> obj.put(key, trail.encode()) }
