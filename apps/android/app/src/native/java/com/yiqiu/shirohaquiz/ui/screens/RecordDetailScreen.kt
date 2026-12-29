@@ -332,6 +332,10 @@ private fun QuestionResultCard(
                 text = "得分：${result.earnedScore.trimScore()} / ${result.maxScore.trimScore()} 分",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (result.reviewNote.isNotBlank()) {
+                Text(result.reviewNote, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         if (question.analysis.isNotBlank()) {
             Spacer(Modifier.height(8.dp))

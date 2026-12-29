@@ -70,6 +70,16 @@ html[data-study-mode=dark] .exam-review .section-head span {color:#bfcee2}
 .study-dialog form {float:right}
 .study-dialog details,.study-dialog article {border-bottom:1px solid var(--line);padding:14px 8px}
 .study-dialog summary {cursor:pointer;font-weight:650}
+.feedback.practice-subjective {background:var(--card);color:var(--ink);border:1px solid var(--line);font-weight:400;line-height:1.6}
+.practice-subjective>.q-multiline-text {margin:2px 0 10px}
+.practice-grade {margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.practice-grade p {font-size:14px;color:var(--muted);margin:8px 0}
+.practice-grade summary {cursor:pointer;font-weight:650}
+.practice-grade [role=status] {white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px}
+.practice-grade .actions {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.practice-grade .actions label {display:flex;align-items:center;gap:6px}
+#p-grade-value {width:6em;min-width:0}
+.practice-grade small {color:var(--muted)}
 .study-dialog label {display:flex;gap:10px;padding:9px 20px;align-items:center}
 .study-dialog footer,.study-pages {position:sticky;bottom:0;background:var(--card);padding:12px 0;justify-content:flex-end}
 .study-pages {bottom:auto;top:0}
@@ -288,6 +298,8 @@ select[data-study-range] {max-width:min(440px,50vw)}
 #range-dialog footer {margin:0;padding:18px 0 0}
 /* Desktop chapter assignment, notebooks and round controls */
 #library-dialog {width:min(940px,94vw);max-height:90vh;padding-bottom:14px}
+#library-dialog:has(#p-copy-field) {width:min(680px,94vw)}
+#p-copy-field {width:100%;max-height:44vh;font-family:inherit;line-height:1.6;resize:vertical}
 :is(#library-dialog,#note-dialog) :is(h2,p) {margin:0 0 12px}
 :is(#library-dialog,#note-dialog) label {color:var(--ink)!important}
 :is(#library-dialog,#note-dialog) input[type=checkbox] {width:18px;height:18px;accent-color:var(--blue);flex:none;margin:0}

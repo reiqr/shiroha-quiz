@@ -3167,6 +3167,30 @@ object QuizRepository {
         return result
     }
 
+    internal fun canGradePractice(key: String, item: StudyQuestionResult): Boolean =
+        key == currentPracticeSessionKey() && key !in carriedAnswers && practiceAnswerResults[key] === item &&
+            item.question.type == QuestionType.SHORT && !item.autoScored && item.userAnswer.any { it.isNotBlank() }
+
+    // Only a confirmed mark changes the current attempt. Carried answers belong to earlier records.
+    internal fun confirmPracticeGrade(key: String, item: StudyQuestionResult, score: Double,
+                                      suggestion: Double?, note: String, points: List<ReviewPoint>): Boolean {
+        if (!canGradePractice(key, item)) return false
+        val maximum = item.practiceMaximum
+        if (score !in 0.0..maximum || (suggestion != null && suggestion !in 0.0..maximum)) return false
+        val correct = score == maximum
+        practiceAnswerResults[key] = item.copy(earnedScore = score, maxScore = maximum,
+            autoScored = true, correct = correct, suggestedScore = suggestion, reviewNote = note,
+            reviewedBy = if (suggestion == score) "AI 建议已确认" else "自评", reviewPoints = points)
+        practiceLastResult = practiceLastResult?.copy(correct = correct, autoScored = true)
+        practiceSessionResults[key] = correct
+        val bank = currentPracticeSourceBank()
+        if (correct) markWrongQuestionRight(bank, item.question)
+        else addWrongQuestion(bank, item.question, item.userAnswer, currentPracticeWrongSource())
+        if (isWholeSequence) finishPracticeSessionIfNeeded(saveNow = false)
+        persist()
+        return true
+    }
+
     fun submitPracticeBatch(
         temporaryReferenceAnswers: Map<String, List<String>> = emptyMap(),
         temporaryReferenceAnswerTexts: Map<String, String> = emptyMap()

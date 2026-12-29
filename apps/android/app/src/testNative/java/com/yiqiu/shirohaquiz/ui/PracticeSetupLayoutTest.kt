@@ -212,6 +212,11 @@ class PracticeSetupLayoutTest {
 
     private enum class ScrollScreen { PRACTICE, EXAM }
 
+    @Test fun compactPracticeCopyAndConfirmedGradeAreReachable() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
+            QuizRepository.PRACTICE_MODE_INSTANT, width = 360, height = 720, practiceTools = true)
+    }
+
     @Test fun scopeConfirmFitsTabletAndShortLandscapeAtLargeFont() {
         for ((width, height) in listOf(1280 to 752, 800 to 1200, 740 to 310, 360 to 600)) {
             assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
@@ -248,6 +253,7 @@ class PracticeSetupLayoutTest {
         search: Boolean = false,
         fontScale: Float = 1f,
         scopePicker: Boolean = false,
+        practiceTools: Boolean = false,
         recall: Boolean = false,
         matching: Boolean = false,
         customRangeEntry: String? = null,
@@ -289,6 +295,12 @@ class PracticeSetupLayoutTest {
             QuizRepository.setShirohaModeEnabled(context, true)
             QuizRepository.setCardAnimationEnabled(context, false)
             QuizRepository.setPracticeBatchAutoNextEnabled(context, false)
+            if (practiceTools) {
+                val question = Question(id = "short", type = QuestionType.SHORT, question = "请写出一个要点",
+                    score = 10.0, answer = listOf("示例答案"), analysis = "评分依据")
+                QuizRepository.banks[0] = QuizRepository.banks.first().copy(questions = listOf(question))
+                assertTrue(QuizRepository.startPracticeSession(1, setOf(QuestionType.SHORT), sourceQuestions = listOf(question)))
+            }
             if (recall) {
                 val questions = listOf(
                     Question(id = "a", type = QuestionType.SHORT, question = "简述", answer = listOf("雪山与雪山"), analysis = "解析示例"),
@@ -640,7 +652,7 @@ class PracticeSetupLayoutTest {
                 assertTrue(practiceTab.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() == true)
                 repeat(25) { frame() }
             }
-            if (customRangeEntry != null || wholeSequence) {
+            if (customRangeEntry != null || wholeSequence || practiceTools) {
                 fun SemanticsNode.hasLabel(prefix: String) =
                     (config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
                         config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()).any { it.startsWith(prefix) }
@@ -656,6 +668,40 @@ class PracticeSetupLayoutTest {
                     val dialogRoot = requireNotNull(root(decor))
                     dialogRoot.measureAndLayoutForTest()
                     return nodes(dialogRoot.semanticsOwner.rootSemanticsNode)
+                }
+                if (practiceTools) {
+                    fun visible(scope: List<SemanticsNode>, label: String) {
+                        val node = scope.first { it.hasLabel(label) && it.config.getOrNull(SemanticsActions.OnClick) != null }
+                        val rect = node.boundsInRoot
+                        assertTrue("$label $rect / ${node.size}", rect.width >= node.size.width - 1 &&
+                            rect.height >= node.size.height - 1 && rect.height >= 39 && rect.bottom <= height)
+                    }
+                    visible(currentNodes(), "选取和复制题目")
+                    click(currentNodes(), "选取和复制题目")
+                    repeat(10) { frame() }
+                    visible(dialogNodes(), "复制全部")
+                    assertTrue(dialogNodes().none { node ->
+                        node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.contains("示例答案") }
+                    })
+                    click(dialogNodes(), "关闭")
+                    repeat(8) { frame() }
+                    QuizRepository.updatePracticeTextAnswer("我的回答")
+                    QuizRepository.submitPracticeQuestion()
+                    repeat(10) { frame() }
+                    val scroll = currentNodes().first { it.config.getOrNull(SemanticsActions.ScrollBy) != null }
+                    scroll.config[SemanticsActions.ScrollBy].action!!.invoke(0f, 900f)
+                    repeat(44) { frame() }
+                    visible(currentNodes(), "自行给分")
+                    click(currentNodes(), "自行给分")
+                    repeat(10) { frame() }
+                    val field = dialogNodes().single { it.config.getOrNull(SemanticsActions.SetText) != null }
+                    assertTrue(field.config[SemanticsActions.SetText].action!!.invoke(AnnotatedString("7")))
+                    repeat(8) { frame() }
+                    visible(dialogNodes(), "确认评分")
+                    click(dialogNodes(), "确认评分")
+                    repeat(8) { frame() }
+                    assertEquals(7.0, QuizRepository.practiceAnswerResults.values.single().earnedScore)
+                    return 0 to 0f
                 }
                 fun sheetNodes(): List<SemanticsNode> {
                     val content = android.view.inspector.WindowInspector.getGlobalWindowViews()

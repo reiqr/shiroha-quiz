@@ -22,6 +22,9 @@ internal fun JSONArray?.readReviewPoints(): List<ReviewPoint> = buildList {
     }
 }
 
+internal val StudyQuestionResult.practiceMaximum: Double
+    get() = question.score?.takeIf { it.isFinite() && it > 0.0 } ?: 5.0
+
 internal val StudyQuestionResult.reviewable: Boolean
     get() = question.type == QuestionType.SHORT && maxScore != null && userAnswer.any { it.isNotBlank() }
 

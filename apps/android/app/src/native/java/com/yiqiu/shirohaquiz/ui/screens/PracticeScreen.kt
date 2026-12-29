@@ -767,6 +767,7 @@ fun PracticeScreen(
         val timeKey = QuizRepository.currentPracticeSessionKey()
         var asking by rememberSaveable(timeKey) { mutableStateOf(false) }
         var editingNote by rememberSaveable(timeKey) { mutableStateOf(false) }
+        var copyingText by rememberSaveable(timeKey) { mutableStateOf(false) }
         val noteBank = QuizRepository.currentPracticeSourceBank()
         val canTakeNotes = remember(noteBank?.questions, question.id) {
             noteBank?.questions?.any { it.id == question.id } == true
@@ -860,7 +861,7 @@ fun PracticeScreen(
         val goToNextUnsubmittedQuestion = {
             nextUnsubmittedIndex?.let(QuizRepository::goToPracticeQuestion)
         }
-        val reviewing = showPracticeAnswerSheet || editingNote || asking || showExitPracticeConfirm ||
+        val reviewing = showPracticeAnswerSheet || editingNote || copyingText || asking || showExitPracticeConfirm ||
             showBatchSubmitConfirm || batchMissingAnswerAiRunning ||
             showUnsubmittedCompleteConfirm || screenScrollState.isScrollInProgress || reviewScrollState.isScrollInProgress
         LaunchedEffect(reviewing) { if (reviewing) nextTimer.cancel() }
@@ -908,7 +909,7 @@ fun PracticeScreen(
             currentMissingAnswerAiState.status == MissingAnswerAiReferenceStatus.LOADING
         TrackTime(QuizRepository.practiceTime, timeKey?.takeUnless {
             isSubmitted || isReciteMode || QuizRepository.practiceBatchSubmitted || waitingForReference ||
-                asking || editingNote || showPracticeAnswerSheet || showExitPracticeConfirm ||
+                asking || editingNote || copyingText || showPracticeAnswerSheet || showExitPracticeConfirm ||
                 showBatchSubmitConfirm || showUnsubmittedCompleteConfirm
         })
         val currentTemporaryAiDisplayAnswer = currentMissingAnswerAiState
@@ -921,6 +922,13 @@ fun PracticeScreen(
                 }
             }
             .orEmpty()
+        if (copyingText) {
+            val displayed = practiceQuestionForDisplay(question, displayOptions)
+            val hideShared = displayed.isMatching && !reciteRevealed && QuizRepository.matchingIndexes(false)
+                .any { QuizRepository.practiceResultCorrectAt(it) == null }
+            PracticeTextDialog(if (hideShared) displayed.copy(commonAnalysis = "") else displayed,
+                if (isReciteMode) reciteRevealed else isSubmitted, currentTemporaryAiDisplayAnswer) { copyingText = false }
+        }
         val effectiveCorrectAnswersForDisplay = currentMissingAnswerAiState
             .takeIf { it.status == MissingAnswerAiReferenceStatus.READY && it.referenceAnswer.isNotEmpty() }
             ?.let { state -> optionCorrectAnswersForDisplay(question.copy(answer = state.referenceAnswer)) }
@@ -1398,7 +1406,7 @@ fun PracticeScreen(
         }
         val questionBody: @Composable ColumnScope.() -> Unit = {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val stackActions = maxWidth.value / LocalDensity.current.fontScale < (if (isBatchPractice) 360f else 294f)
+                val stackActions = maxWidth.value / LocalDensity.current.fontScale < (if (isBatchPractice) 404f else 338f)
                 @Composable fun Labels(modifier: Modifier) {
                     FlowRow(
                         modifier = modifier,
@@ -1428,6 +1436,7 @@ fun PracticeScreen(
                         onClick = { QuizRepository.toggleCurrentPracticeFavorite(context) }
                     )
                     if (canTakeNotes) NoteButton(noteBank?.studyNotes?.containsKey(question.id) == true) { editingNote = true }
+                    PracticeCopyButton { nextTimer.cancel(); copyingText = true }
                     if (QuizRepository.practiceQuickEditEnabled && question.type != QuestionType.CLOZE) {
                         QuickEditQuestionIconButton(onClick = onOpenQuickEdit)
                     }
@@ -1440,8 +1449,7 @@ fun PracticeScreen(
                 if (stackActions) {
                     Column {
                         Labels(Modifier.fillMaxWidth())
-                        Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)) { Tools() }
+                        FlowRow(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(4.dp)) { Tools() }
                     }
                 } else {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1818,6 +1826,9 @@ fun PracticeScreen(
                     else -> "正确答案"
                 }
                 NoticeCard("$answerLabel：\n$answerText", warning = false, renderMath = true)
+                if (!isReciteMode && savedResult != null && question.type == QuestionType.SHORT) {
+                    key(currentSessionKey, round.seed) { PracticeGrade(currentSessionKey, savedResult) }
+                }
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = "解析",
