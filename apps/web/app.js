@@ -10617,13 +10617,13 @@ function filteredExamItemsV113(type,order,count){return filteredPracticeItemsV89
 function collectExamTextAnswers(){if(!exam.items)return;exam.items.forEach(item=>{const q=examQuestionV113(item),key=examItemKeyV113(item);if(!isTextType(q.type))return;const box=$(`#exam-card [data-qid="${CSS.escape(key)}"]`);if(box)exam.answers[key]=collectTextAnswerFromElementV58914(box,q)})}
 function addWrongOnExam(item,isWrong){const q=examQuestionV113(item),bid=practiceItemBankIdV8916(item);if(isWrong)addWrong(q.id,bid,hasAnswerValueV58914(exam.answers[examItemKeyV113(item)]));else markRight(q.id,bid)}
 function renderRecordAnswerCellV58914(detail,kind){
-  if(normalizeWebQuestionType(detail?.type)==='cloze'){
+  if(normalizeWebQuestionType(detail?.type)==='cloze'&&detail.nativeQuestion?.clozeItems?.length){
     const items=detail.nativeQuestion?.clozeItems||[];
-    const values=kind==='user'?(detail.chosen||detail.userAnswer||[]):(detail.answer||items.map(item=>item.answer));
+    const values=kind==='user'?(detail.chosen?.length?detail.chosen:detail.userAnswer||[]):(detail.answer?.length?detail.answer:items.map(item=>item.answer));
     return `<div class="multi-blank-record-v58914">${items.map((item,index)=>`<span><b>第${esc(item.number)}空：</b>${esc(values[index]||(kind==='user'?'未答':'未提供'))}</span>`).join('')}</div>`;
   }
   const groups=blankAnswersFromDetailV58914(detail);if(groups.length){const users=blankUserAnswersFromDetailV58914(detail);return kind==='user'?`<div class="multi-blank-record-v58914">${groups.map((_,i)=>`<span><b>第${i+1}空：</b>${esc(users[i]||'未答')}</span>`).join('')}</div>`:`<div class="multi-blank-record-v58914">${groups.map((accepted,i)=>`<span><b>第${i+1}空：</b>${esc(accepted.join(' / ')||'未提供')}</span>`).join('')}</div>`}
-  const value=kind==='user'?((detail.chosen||[]).join('；')||'未答'):((detail.answer||[]).join('；')||'未提供');
+  const value=kind==='user'?((detail.chosen?.length?detail.chosen:detail.userAnswer||[]).join('；')||'未答'):((detail.answer||[]).join('；')||'未提供');
   if(normalizeWebQuestionType(detail&&detail.type)!=='short')return esc(value);
   const mark=kind==='user'&&detail.reviewedBy&&Number.isFinite(detail.score)&&Number.isFinite(detail.fullScore)
     ?'<small>简答得分 '+detail.score+' / '+detail.fullScore+(detail.reviewNote?' · '+esc(detail.reviewNote):'')+'</small>':'';
@@ -10863,7 +10863,7 @@ function deleteBanksV32(ids){
   const targets=state.banks.filter(b=>unique.includes(b.id));
   if(!targets.length){toast('请先选择要删除的题库。','warn');return}
   const preview=targets.slice(0,4).map(b=>'“'+b.name+'”').join('、')+(targets.length>4?' 等':'');
-  if(!confirm(`确定删除 ${targets.length} 个题库：${preview}？删除后不会影响已导出的备份，但本机数据不可恢复。`))return;
+  if(!confirm(`确定删除 ${targets.length} 个题库：${preview}？题库、错题、收藏和练习进度将被清除，无法撤销。已提交的练习和考试记录会保留，可在「学习记录」中另行删除。已导出的备份不受影响。`))return;
   const delIds=new Set(targets.map(b=>b.id));
   for(const [key,trail] of Object.entries(state.sequenceTrails||{})){
     if(trail.bankIds.some(id=>delIds.has(id)))delete state.sequenceTrails[key];
@@ -12211,6 +12211,11 @@ function applyBackupAssetsV24(value,assets,seen=new Set()){
 }
 function countUnresolvedBackupImagesV24(value,seen=new Set()){if(!value||typeof value!=='object'||seen.has(value))return 0;seen.add(value);if(Array.isArray(value))return value.reduce((n,x)=>n+countUnresolvedBackupImagesV24(x,seen),0);let count=0;if(Array.isArray(value.images))count+=value.images.filter(img=>{const src=String(img&& (img.dataUrl||img.localPath)||'');return src&&!/^data:image\//i.test(src)}).length;for(const [k,x] of Object.entries(value)){if(k!=='images')count+=countUnresolvedBackupImagesV24(x,seen)}return count}
 
+function hasBackupContent(data,normalized){
+  if(normalized.banks.length)return true;
+  return ['shiroha_quiz_full_backup','shiroha_quiz_web_full_backup'].includes(data.kind)&&
+    normalized.records.length>0&&normalized.records.every(r=>r.id&&(r.details?.length||Number(r.total)>0));
+}
 function importBackupJsonFileV23(e){
   const file=e.target.files&&e.target.files[0];if(!file)return;
   (async()=>{
@@ -12218,13 +12223,13 @@ function importBackupJsonFileV23(e){
       const loaded=await readBackupFileV24(file);const text=loaded.text;
       setBackupPreviewV23(text);
       const data=JSON.parse(text);applyBackupAssetsV24(data,loaded.assets||{});const unresolvedImageCount=countUnresolvedBackupImagesV24(data);const normalized=normalizeBackupPayloadV23(data,file.name);
-      if(!normalized.banks.length){toast('没有在 JSON 中找到可导入的题库。','warn');return}
+      if(!hasBackupContent(data,normalized)){toast('备份中没有可导入的题库或学习记录。','warn');return}
       const mode=backupImportModeV23||'merge';
-      if(mode==='overwrite'&&!confirm(`覆盖恢复会清空当前本地数据，并导入 ${normalized.banks.length} 个题库，共 ${normalized.banks.reduce((n,b)=>n+b.questions.length,0)} 道题。确定继续？`))return;
+      if(mode==='overwrite'&&!confirm(`覆盖恢复会清空当前本地数据，并导入 ${normalized.banks.length} 个题库、${normalized.banks.reduce((n,b)=>n+b.questions.length,0)} 道题、${normalized.records.length} 条学习记录。确定继续？`))return;
       applyNormalizedBackupV378(normalized,mode);
       renderAll();setupEnhancedDataToolsV23();
       const total=normalized.banks.reduce((n,b)=>n+(b.questions||[]).length,0);
-      toast(`导入完成：${normalized.banks.length} 个题库，${total} 道题。${unresolvedImageCount?` 另有 ${unresolvedImageCount} 张图片未包含在备份文件中，Web 端无法显示。`:''}`,unresolvedImageCount?'warn':'ok');
+      toast(`导入完成：${normalized.banks.length} 个题库，${total} 道题，${normalized.records.length} 条学习记录。${unresolvedImageCount?` 另有 ${unresolvedImageCount} 张图片未包含在备份文件中，Web 端无法显示。`:''}`,unresolvedImageCount?'warn':'ok');
     }catch(err){toast('导入备份失败：'+err.message,'danger')}
     finally{e.target.value=''}
   })();
@@ -12436,12 +12441,12 @@ async function prepareWebdavRestoreV378(fileName){
   const manifest=webdavRuntimeV378.latestManifest;if(manifest&&manifest.fileName===fileName&&manifest.sha256&&String(manifest.sha256).toLowerCase()!==sha)throw webdavErrorV378('备份文件 SHA-256 与 latest.json 不一致，已停止恢复。',{code:'sha_mismatch',method:'GET',url:webdavUrlV378(config,remoteDir+'/'+fileName)});
   let data;try{data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))}catch(_){throw webdavErrorV378('远程备份不是有效的 UTF-8 JSON。',{code:'json_invalid'})}
   if(data.kind!=='shiroha_quiz_web_full_backup'&&data.exportType!=='all_data')throw webdavErrorV378('该文件不是 Web 完整备份，不能从云备份入口恢复。',{code:'backup_kind'});
-  const normalized=normalizeBackupPayloadV23(data,fileName);if(!normalized.banks.length)throw webdavErrorV378('远程备份中没有可恢复的题库。',{code:'backup_empty'});
+  const normalized=normalizeBackupPayloadV23(data,fileName);if(!hasBackupContent(data,normalized))throw webdavErrorV378('远程备份中没有可恢复的题库或学习记录。',{code:'backup_empty'});
   webdavRuntimeV378.pendingRestore={fileName,bytes:bytes.byteLength,sha,data,normalized,exportedAt:data.exportedAt||'',questionCount:normalized.banks.reduce((n,b)=>n+(b.questions||[]).length,0)};openWebdavRestoreModalV378();setWebdavDiagnosticV378('下载备份',null,{method:'GET',url:webdavUrlV378(config,remoteDir+'/'+fileName),status:response.status,summary:'下载和 SHA-256 校验通过，等待用户确认恢复。'});setWebdavStatusV378('备份下载并校验完成，请在确认框选择恢复方式。','ok');
 }
 function openWebdavRestoreModalV378(){
   const pending=webdavRuntimeV378.pendingRestore,modal=$('#webdav-restore-modal-v378'),meta=$('#webdav-restore-meta-v378');if(!pending||!modal)return;
-  if(meta)meta.textContent=`文件：${pending.fileName}｜导出时间：${pending.exportedAt?fmt(pending.exportedAt):'未知'}｜${pending.normalized.banks.length} 个题库｜${pending.questionCount} 道题｜${formatBytesV376(pending.bytes)}｜SHA-256 ${pending.sha.slice(0,12)}…`;
+  if(meta)meta.textContent=`文件：${pending.fileName}｜导出时间：${pending.exportedAt?fmt(pending.exportedAt):'未知'}｜${pending.normalized.banks.length} 个题库｜${pending.questionCount} 道题｜${pending.normalized.records.length} 条学习记录｜${formatBytesV376(pending.bytes)}｜SHA-256 ${pending.sha.slice(0,12)}…`;
   const mode=$('#webdav-restore-mode-v378');if(mode)mode.value='merge';syncWebdavRestoreWarningV378();modal.hidden=false;
 }
 function syncWebdavRestoreWarningV378(){const overwrite=$('#webdav-restore-mode-v378')?.value==='overwrite',warning=$('#webdav-restore-warning-v378');if(warning){warning.textContent=overwrite?'覆盖恢复会替换当前全部题库、错题、收藏、记录和设置；写入失败会自动回滚。':'合并恢复会保留当前数据，并追加备份题库；同名题库会自动改名。';warning.className=overwrite?'notice warn':'muted'}}
@@ -12454,6 +12459,7 @@ function applyNormalizedBackupV378(normalized,mode){
       const previousWebSettings=state.settings&&typeof state.settings==='object'?state.settings:{};delete state.savedRound;state.schemaVersion=CURRENT_SCHEMA_VERSION;state.banks=normalized.banks.map(b=>({...b,groupName:normalizeBankGroupNameV58(b.groupName)}));state.activeBankId=normalized.activeBankId||state.banks[0]?.id||'';state.wrongBook=normalized.wrongBook||{};state.favorites=normalized.favorites||{};state.records=Array.isArray(normalized.records)?normalized.records:[];state.settings=normalized.hasWebSettings&&normalized.settings&&typeof normalized.settings==='object'?normalized.settings:previousWebSettings;state.crossPlatformMeta=normalized.crossPlatformMeta&&typeof normalized.crossPlatformMeta==='object'?normalized.crossPlatformMeta:{favoriteQuestions:{}};
       if(!normalized.hasWebSettings)delete state.settings.practiceProgressV58916;
     }else mergeBackupBanksV23(normalized);
+    if(!state.banks.length&&state.records.length)state.settings.suppressDefaultBank=true;
     upgradeState();ensureDefaultBank();saveSilent();
   }catch(error){const previous=JSON.parse(previousStateJson);Object.keys(state).forEach(k=>delete state[k]);Object.assign(state,previous);upgradeState();throw new Error('恢复内容未能写入浏览器本地存储，已回滚到恢复前数据。请检查本地存储空间，或减少备份中的大图片。')}
   if(mode==='overwrite'&&typeof practice!=='undefined'&&practice.items.length)resetRoundUi();
@@ -13653,12 +13659,13 @@ function recordQuestionHtml(record,d,number){
     if(!item?.options?.length)return '';
     return reviewOptions(item)||item.options.map(o=>`<div><b>${esc(o.key)}.</b> ${choiceContent(o.text)}</div>`).join('');
   }
-  const cloze=(q?.clozeItems||[]).map(item=>`<div><b>第${esc(item.number)}空</b>${options(item)}</div>`).join('');
+  const cloze=(q?.clozeItems||[]).map(item=>`<div><b>第${esc(item.number)}空</b>${options(item)}${item.analysis?`<div class="muted q-multiline-text">${choiceContent(item.analysis)}</div>`:''}</div>`).join('');
   return `<article><b>第 ${number} 题 · ${esc(d.sourceBankName||record.bankName)} · ${secondsText(d.elapsedMs)}</b>
     ${notices.length?`<div><small>${notices.join(' · ')}</small></div>`:''}
     <div class="q-multiline-text">${renderQuestionBodyV83({question:q?.question||d.question,images:q?.images})}</div>
     ${options(q)}${cloze}
     <p>作答　${renderRecordAnswerCellV58914(d,'user')}　参考　${renderRecordAnswerCellV58914(d,'answer')}</p>
+    ${q?.commonAnalysis&&q.commonAnalysis!==q.analysis?`<div class="muted q-multiline-text">共用解析：${choiceContent(q.commonAnalysis)}</div>`:''}
     ${q?.analysis?`<div class="muted q-multiline-text">${choiceContent(q.analysis)}</div>`:''}</article>`;
 }
 function showRecord(row,target){

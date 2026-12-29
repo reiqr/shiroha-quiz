@@ -257,10 +257,14 @@ private fun QuestionResultCard(
             StatusChip(typeLabelForRecord(question.type))
             StatusChip(when { !result.hasAnswer() -> "未答"; !result.autoScored -> "待评"; result.correct -> "正确"; (result.earnedScore ?: 0.0) > 0 -> "部分得分"; else -> "错误" }, selected = result.correct)
         }
-        result.sourceBankName?.takeIf { it.isNotBlank() }?.let { sourceBankName ->
+        val unavailable = !bank.isNullOrBlank() && QuizRepository.banks.none { it.id == bank }
+        if (unavailable || !result.sourceBankName.isNullOrBlank()) {
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "来源：$sourceBankName",
+                text = listOfNotNull(
+                    result.sourceBankName?.takeIf { it.isNotBlank() }?.let { "来源：$it" },
+                    if (unavailable) "原题库已删除或不可用，显示作答时的题目" else null
+                ).joinToString(" · "),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -305,27 +309,28 @@ private fun QuestionResultCard(
             )
         }
         Spacer(Modifier.height(8.dp))
-        val structuredBlank = MultiBlankSupport.hasStructuredAnswers(question)
-        val shownUserBlankAnswers = result.userBlankAnswers.ifEmpty {
-            if (structuredBlank) result.userAnswer else emptyList()
+        if (question.clozeItems.isNotEmpty()) {
+            question.clozeItems.forEachIndexed { position, item ->
+                Text("第 ${item.number} 空", fontWeight = FontWeight.SemiBold)
+                com.yiqiu.shirohaquiz.ui.components.OptionPreviewList(item.options)
+                val answer = result.userAnswer.getOrNull(position).orEmpty().ifBlank { "未作答" }
+                Text("你的答案：$answer · 正确答案：${item.answer.ifBlank { "未识别" }}")
+                if (item.analysis.isNotBlank()) {
+                    com.yiqiu.shirohaquiz.ui.components.OptionRichText("解析：${item.analysis}",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+        } else {
+            val structured = MultiBlankSupport.hasStructuredAnswers(question)
+            val user = if (structured) "\n" + MultiBlankSupport.userAnswerText(result.userBlankAnswers.ifEmpty { result.userAnswer })
+                else result.userAnswer.joinToString(" / ").ifBlank { "未作答" }
+            val expected = if (structured) "\n" + result.answerText.ifBlank { MultiBlankSupport.expectedAnswerText(question.blankAnswers) }
+                else result.answerText.ifBlank { question.answer.joinToString(" / ").ifBlank { "未识别答案" } }
+            Text("你的答案：$user", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+            Text("正确答案：$expected", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text(
-            text = if (structuredBlank) {
-                "你的答案：\n${MultiBlankSupport.userAnswerText(shownUserBlankAnswers)}"
-            } else {
-                "你的答案：${result.userAnswer.joinToString(" / ").ifBlank { "未作答" }}"
-            },
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = if (structuredBlank) {
-                "正确答案：\n${result.answerText.ifBlank { MultiBlankSupport.expectedAnswerText(question.blankAnswers) }}"
-            } else {
-                "正确答案：${result.answerText.ifBlank { question.answer.joinToString(" / ").ifBlank { "未识别答案" } }}"
-            },
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         if (result.maxScore != null && result.earnedScore != null) {
             Spacer(Modifier.height(4.dp))
             Text(
@@ -336,6 +341,10 @@ private fun QuestionResultCard(
                 Text(result.reviewNote, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+        if (question.commonAnalysis.isNotBlank() && question.commonAnalysis != question.analysis) {
+            com.yiqiu.shirohaquiz.ui.components.OptionRichText("共用解析：${question.commonAnalysis}",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (question.analysis.isNotBlank()) {
             Spacer(Modifier.height(8.dp))

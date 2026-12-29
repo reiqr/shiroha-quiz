@@ -19,6 +19,7 @@ import com.yiqiu.shirohaquiz.state.*
 import com.yiqiu.shirohaquiz.state.QuizRepository as Quiz
 import com.yiqiu.shirohaquiz.ui.screens.ExamScreen
 import com.yiqiu.shirohaquiz.ui.screens.RecordsScreen
+import com.yiqiu.shirohaquiz.ui.screens.RecordDetailScreen
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaQuizTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -41,13 +42,15 @@ class RecordPaperLayoutTest {
 
     @Test fun splitStartsExamWithExactCounts() = verify(true, 360, 800)
 
+    @Test fun deletedBankStillShowsClozeOptionsAndAnswers() = verify(false, 360, 800, history = true)
+
     private fun root(view: View): RootForTest? {
         if (view is RootForTest) return view
         if (view is ViewGroup) for (i in 0 until view.childCount) root(view.getChildAt(i))?.let { return it }
         return null
     }
 
-    private fun verify(exam: Boolean, width: Int, height: Int) {
+    private fun verify(exam: Boolean, width: Int, height: Int, history: Boolean = false) {
         Quiz.resetForTesting()
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val view = ComposeView(activity.get())
@@ -95,13 +98,26 @@ class RecordPaperLayoutTest {
             val hit = StudyQuestionResult(Quiz.banks.first().questions.first(), listOf("B"), emptyList(),
                 false, "A", sourceBankId = "民法", elapsedMs = 2000L)
             Quiz.studyRecords += StudyRecord("one","民法","民法","练习","专项",1,0,1L,questionResults = listOf(hit))
+            if (history) {
+                val question = hit.question.copy(type = QuestionType.CLOZE, question = "历史题干 ____",
+                    options = emptyList(), clozeItems = listOf(com.yiqiu.shirohaquiz.importer.model.ClozeItem(
+                        1, hit.question.options, "A", "旧解析")))
+                Quiz.studyRecords[0] = Quiz.studyRecords.first().copy(questionResults = listOf(hit.copy(question = question)))
+                Quiz.deleteBank(activity.get(), "民法")
+            }
             view.setParentCompositionContext(recomposer)
             activity.get().setContentView(view)
             view.setContent { ShirohaQuizTheme(darkTheme = exam) {
-                if (exam) ExamScreen({}, {}, {}) else RecordsScreen({})
+                if (history) RecordDetailScreen(focusQuestion = 1, recordId = "one", onBack = {})
+                else if (exam) ExamScreen({}, {}, {}) else RecordsScreen({})
             } }
             repeat(8) { frame() }
-            if (exam) {
+            if (history) {
+                val labels = current().flatMap { it.labels() }.joinToString(" ")
+                for (part in listOf("原题库已删除", "历史题干", "A. 甲", "B. 乙", "你的答案：B", "正确答案：A", "旧解析")) {
+                    assertTrue("缺少 $part，实际为 $labels", labels.contains(part))
+                }
+            } else if (exam) {
                 click("题库分配")
                 click("比例")
                 assertTrue(current().any { n -> n.labels().any { "抽 3 题" in it } })

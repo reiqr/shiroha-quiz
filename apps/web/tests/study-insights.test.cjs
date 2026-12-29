@@ -4,7 +4,7 @@ const path=require('node:path');
 const vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'..','app.js'),'utf8');
 const test=source.replace(/\ninit\(\);\s*\n\}\)\(\);/,
-  'globalThis.api={recordQuestionHtml,makeAnswerDetail,roundQuestionSignature,applyNormalizedBackupV378,applyExamScore,normalizeQuestion,state,practiceScopeV8916,filteredExamItemsV113,rangeBanks,normalizeBackupPayloadV23,buildBackupPayloadV23,hydrateStudyState,scopedRecords,studySummary,progressPool,focusStudy,timedDetail,reportRows,reportHits,repeatHits,hitAccuracy,sortQuestionEntries,medianTime,bandOf,mergeQuestions,chapterRangeRows,shareBank,restoreRound,studyMarkdown,practiceProgressKeyV58916};})();');
+  'globalThis.api={hasBackupContent,deleteForReview(ids){renderAll=()=>{};toast=()=>{};deleteBanksV32(ids)},recordQuestionHtml,makeAnswerDetail,roundQuestionSignature,applyNormalizedBackupV378,applyExamScore,normalizeQuestion,state,practiceScopeV8916,filteredExamItemsV113,rangeBanks,normalizeBackupPayloadV23,buildBackupPayloadV23,hydrateStudyState,scopedRecords,studySummary,progressPool,focusStudy,timedDetail,reportRows,reportHits,repeatHits,hitAccuracy,sortQuestionEntries,medianTime,bandOf,mergeQuestions,chapterRangeRows,shareBank,restoreRound,studyMarkdown,practiceProgressKeyV58916};})();');
 const filter={value:'new'};
 let clock=0;
 const context={console,window:{},document:{querySelector:s=>s==='#done-filter'?filter:null},
@@ -222,3 +222,34 @@ const mixed={...detail,sourceBankId:record.bankId,nativeQuestion:{...question,op
 const rendered=api.recordQuestionHtml(record,mixed,3);
 assert.ok(!rendered.includes('原题库已删除'));
 assert.ok(rendered.includes('文字')&&rendered.includes('放大选项图片')&&rendered.includes(picture));
+
+// 删除最后一个题库后按时间回看，重载与完整备份恢复都应沿用当时的题目。
+let persisted;
+context.localStorage.setItem=(_,text)=>{persisted=text};
+context.confirm=()=>true;
+overwrite({banks:[banks[0],banks[1]]});
+const first=api.makeAnswerDetail({bankId:'a',bankName:'甲',question:{...question,question:'甲库旧题'}},['B'],false,1,1);
+const second=api.makeAnswerDetail({bankId:'b',bankName:'乙',question:{...question,question:'乙库旧题'}},['A'],true,1,1);
+api.state.records=[{id:'one',mode:'练习',bankId:'a',bankName:'甲',details:[first],total:1},
+  {id:'mix',mode:'考试',scopeType:'GROUP',bankId:'',details:[first,second],total:2}];
+api.deleteForReview(['a']);
+assert.equal(api.scopedRecords(api.state.banks).length,1);
+assert.equal(api.scopedRecords(api.state.banks)[0].details[0].nativeQuestion.question,'乙库旧题');
+api.deleteForReview(['b']);
+const reloaded=JSON.parse(persisted);
+assert.equal(reloaded.banks.length,0);
+assert.equal(reloaded.records.length,2);
+Object.assign(api.state,reloaded);
+const payload176=JSON.parse(JSON.stringify(api.buildBackupPayloadV23([],'all_data',true)));
+assert.ok(api.hasBackupContent(payload176,api.normalizeBackupPayloadV23(payload176,'history.json')));
+assert.ok(!api.hasBackupContent({kind:'shiroha_quiz_full_backup'},{banks:[],records:[]}));
+overwrite(payload176);
+assert.equal(api.state.banks.length,0);
+const history176=api.scopedRecords([],true);
+assert.equal(history176.length,2);
+assert.match(api.recordQuestionHtml(history176[0],history176[0].details[0],1),/甲库旧题/);
+assert.match(api.recordQuestionHtml(history176[1],history176[1].details[1],2),/乙库旧题/);
+const cloze176=api.recordQuestionHtml(record,{...detail,type:'cloze',answer:[],chosen:['B'],
+  nativeQuestion:{question:'选择合适单词',clozeItems:[{number:1,options:question.options,answer:'A',analysis:'每空解析'}]}},1);
+for(const part of ['第1空','每空解析','</b>A','</b>B'])assert.ok(cloze176.includes(part),part);
+console.log('Deleted bank history: single-bank and mixed attempts, restart, records-only backup and cloze passed');

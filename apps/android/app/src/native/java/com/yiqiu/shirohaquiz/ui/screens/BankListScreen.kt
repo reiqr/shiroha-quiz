@@ -161,7 +161,7 @@ fun BankListScreen(
     deleteTarget?.let { bank ->
         ShirohaDangerConfirmDialog(
             title = "确认删除题库？",
-            message = "将删除“${bankDisplayPath(bank)}”，并清理这份题库关联的错题、斩题和学习记录。操作不可撤销。",
+            message = bankDeletionMessage(bankDisplayPath(bank)),
             confirmText = "确认删除",
             onDismiss = { deleteTarget = null },
             onConfirm = {

@@ -95,7 +95,7 @@ fun BankDetailScreen(
         bank?.let { targetBank ->
             ShirohaDangerConfirmDialog(
                 title = "确认删除题库？",
-                message = "将删除“${targetBank.name}”，并清理这份题库关联的错题、斩题和学习记录。操作不可撤销。",
+                message = bankDeletionMessage(bankDisplayPath(targetBank)),
                 confirmText = "确认删除",
                 onDismiss = { showDeleteBankConfirm = false },
                 onConfirm = {
@@ -256,7 +256,7 @@ fun BankDetailScreen(
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(12.dp))
-                NoticeCard("删除题库后，会一起清理这份原生题库关联的本地记录。")
+                NoticeCard("删除题库后，仍可在「学习记录 → 全部记录」回看已提交的练习和考试。")
                 Spacer(Modifier.height(12.dp))
                 ActionPillButton(
                     icon = Icons.Rounded.DeleteOutline,
@@ -563,6 +563,9 @@ private fun normalizeBankEditorMultilineText(value: String): String {
     while (rows.isNotEmpty() && rows.last().isBlank()) rows.removeAt(rows.lastIndex)
     return rows.joinToString("\n")
 }
+
+internal fun bankDeletionMessage(name: String) =
+    "将删除“$name”及其错题、收藏、斩题、笔记和练习进度，无法撤销。已提交的练习和考试会保留作答时的题目，可在「学习记录」中另行删除。"
 
 private fun typeLabel(type: QuestionType): String = when (type) {
     QuestionType.SINGLE -> "单选题"

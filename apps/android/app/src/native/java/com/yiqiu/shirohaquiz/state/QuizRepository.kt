@@ -1042,7 +1042,7 @@ object QuizRepository {
         }
         practiceReciteSequentialProgress.remove(bankId)
         practiceReciteSequentialProgress.remove("BANK:$bankId")
-        studyRecords.removeAll { it.bankId == bankId }
+        // 单库和跨库场次均保留作答时的题目，历史记录由记录页单独删除。
         if (rememberedWrongBookScopeKey == "bank:$bankId") {
             rememberedWrongBookScopeKey = "all"
         }
@@ -4925,11 +4925,11 @@ object QuizRepository {
                     numbers = listOf("score", "fullScore"), booleans = listOf("correct"),
                     stringArrays = listOf("chosen", "userBlankAnswers"))
                 val sourceBankId = detail.optString("sourceBankId").ifBlank { bankId }
-                val nested = detail.optJSONObject("question")
+                val nested = detail.optJSONObject("nativeQuestion") ?: detail.optJSONObject("question")
                 val question = when {
                     nested != null -> { validateBackupQuestion(nested); parseQuestion(nested) }
-                    importedBanks.any { it.id == bankId && it.questions.any { q -> q.id == detail.optString("questionId") } } ->
-                        bankQuestion(bankId.orEmpty(), detail.optString("questionId"))
+                    importedBanks.any { it.id == sourceBankId && it.questions.any { q -> q.id == detail.optString("questionId") } } ->
+                        bankQuestion(sourceBankId.orEmpty(), detail.optString("questionId"))
                     else -> {
                         require(detail.opt("question") is String && detail.getString("question").isNotBlank()) { "Legacy record detail has no usable question" }
                         val snapshot = JSONObject(detail.toString()).put("id", detail.optString("questionId").ifBlank { "record_question_${i}_$j" })
@@ -5385,19 +5385,28 @@ object QuizRepository {
             }
         }.getOrElse { return "导入失败：不是有效的 JSON / ZIP 备份文件。" }
 
-        val preview = runCatching { parseStandaloneJsonPreview(text) }
+        // 删掉最后一个题库后，完整备份仍可带有独立的作答记录。
+        val canonicalStateRoot = root.optJSONObject("crossPlatform") ?: root
+        val historyOnly = root.optJSONArray("banks")?.length() == 0 &&
+            root.optString("kind") in setOf("shiroha_quiz_full_backup", "shiroha_quiz_web_full_backup") &&
+            (canonicalStateRoot.optJSONArray("studyRecords")?.length() ?: 0) > 0
+        val sourceBanks = if (historyOnly) {
+            try {
+                validateBackupEntries(JSONArray(), JSONArray(), canonicalStateRoot.getJSONArray("studyRecords"), JSONArray())
+            } catch (error: Exception) {
+                return "导入失败：学习记录无法解析。"
+            }
+            emptyList()
+        } else runCatching { parseStandaloneJsonPreview(text)?.banks }
             .getOrElse { return "导入失败：题库数据无法解析。" }
             ?: return "导入失败：备份中没有可用题库。"
-        val importedBankRepairs = preview.banks
+        val importedBankRepairs = sourceBanks
             .map { bank -> normalizeImportedBankAssets(bank, zipAssets, assetDir) }
             .map(::sanitizeBankWithQuestionIdRepair)
         val importedBanks = importedBankRepairs.map { it.bank }
         val importedRepairByBankId = importedBankRepairs.associateBy { it.bank.id }
-        if (importedBanks.isEmpty()) return "导入失败：备份中没有可用题库。"
-
         val isWebBackup = isWebBackupJson(root)
         val crossPlatformRoot = root.optJSONObject("crossPlatform")
-        val canonicalStateRoot = crossPlatformRoot ?: root
 
         val idMap = mutableMapOf<String, String>()
         val now = System.currentTimeMillis()
@@ -5513,14 +5522,16 @@ object QuizRepository {
                                 val nestedQuestion = (detail.optJSONObject("nativeQuestion") ?: detail.optJSONObject("question"))
                                     ?.let { runCatching { parseQuestion(it) }.getOrNull() }
                                 val questionId = detail.optString("questionId")
-                                val repair = importedRepairByBankId[detail.optString("sourceBankId").ifBlank { originalBankId }]
+                                val sourceId = detail.optString("sourceBankId").ifBlank { originalBankId }
+                                val repair = importedRepairByBankId[sourceId]
+                                val sourceBank = addedBanks.firstOrNull { it.id == idMap[sourceId] }
                                 val resolvedQuestion = nestedQuestion?.let { reference ->
                                     val repaired = resolveRepairedQuestion(reference, repair)
                                     normalizeImportedQuestionAssets(reference.copy(id = repaired?.id ?: reference.id), zipAssets, assetDir)
                                 }
                                     ?: resolveRepairedQuestionByLegacyId(questionId, repair)
-                                        ?.let { repaired -> mappedBank?.questions?.firstOrNull { it.id == repaired.id } }
-                                    ?: mappedBank?.questions?.firstOrNull { it.id == questionId }
+                                        ?.let { repaired -> sourceBank?.questions?.firstOrNull { it.id == repaired.id } }
+                                    ?: sourceBank?.questions?.firstOrNull { it.id == questionId }
                                     ?: Question(
                                         id = questionId.ifBlank { "record_question_${k}_$d" },
                                         type = parseQuestionType(detail.optString("type")),
@@ -5693,6 +5704,10 @@ object QuizRepository {
             )
         }
         studyRecords.addAll(0, uniqueRecordIds(mappedRecords))
+        if (historyOnly) {
+            persist()
+            return "已导入 ${mappedRecords.size} 条学习记录，原题库未包含在备份中。"
+        }
         rememberAttempts(mappedRecords)
 
         resetPracticeState()

@@ -34,6 +34,66 @@ class StudyProgressTest {
         quiz.selectBanks(listOf("a", "b"))
     }
 
+    @Test fun deletingLastBankKeepsPracticeAndExamDetailsAcrossRestartAndBackup() {
+        seed()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        quiz.selectBanks(listOf("a"))
+        assertTrue(quiz.startSequentialPracticeSession(1, setOf(QuestionType.SINGLE)))
+        quiz.toggleAnswer("B", false)
+        quiz.submitPracticeQuestion()
+        quiz.completePracticeSession()
+        assertTrue(quiz.startExam(1, 10))
+        quiz.toggleExamAnswer("A", false)
+        quiz.submitExam()
+        val ids = quiz.studyRecords.map { it.id }
+        assertEquals(2, ids.size)
+        assertTrue(quiz.wrongBook.isNotEmpty())
+        listOf("a", "b", "c").forEach { quiz.deleteBank(context, it) }
+        fun checkRecords() {
+            assertTrue(quiz.banks.isEmpty())
+            assertTrue(quiz.wrongBook.isEmpty())
+            assertEquals(ids, quiz.studyRecords.map { it.id })
+            val results = quiz.studyRecords.map { it.questionResults.single() }
+            assertEquals(setOf("A","B"), results.map { it.userAnswer.single() }.toSet())
+            for (result in results) {
+                assertEquals("题目 a", result.question.question)
+                assertEquals("乙", result.question.options.last().text)
+                assertEquals(listOf("A"), result.question.answer)
+            }
+        }
+        checkRecords()
+        quiz.resetForTesting()
+        quiz.init(context)
+        checkRecords()
+        val backup = quiz.exportFullBackupZip()
+        quiz.clearAllLocalData(context)
+        assertTrue(quiz.studyRecords.isEmpty())
+        val status = quiz.importBackupBytes(context, "history.zip", backup)
+        assertFalse(status, status.contains("失败"))
+        checkRecords()
+        assertTrue(quiz.deleteStudyRecord(ids.first()))
+        assertEquals(ids.last(), quiz.studyRecords.single().id)
+    }
+
+    @Test fun deletingOneBankKeepsBothQuestionsOfAMixedRecordEvenWithSharedIds() {
+        seed()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        assertTrue(quiz.startSequentialPracticeSession(2, setOf(QuestionType.SINGLE)))
+        quiz.toggleAnswer("B", false)
+        quiz.submitPracticeQuestion()
+        quiz.nextQuestion()
+        quiz.toggleAnswer("B", false)
+        quiz.submitPracticeQuestion()
+        quiz.completePracticeSession()
+        quiz.deleteBank(context, "a")
+        quiz.resetForTesting()
+        quiz.init(context)
+        val results = quiz.studyRecords.single().questionResults
+        assertEquals(listOf("题目 a", "题目 b"), results.map { it.question.question })
+        assertEquals(listOf("b"), quiz.wrongBook.map { it.bankId })
+        assertEquals(1, studySessions(quiz.studyRecords, setOf("b"), null, false).single().answers.size)
+    }
+
     @Test fun randomReviewKeepsSelectedOrderAndOnlyIncludesWrongChildren() {
         seed()
         val bank = quiz.banks.first()
