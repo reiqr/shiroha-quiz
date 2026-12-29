@@ -207,6 +207,14 @@ class PracticeSetupLayoutTest {
 
     private enum class ScrollScreen { PRACTICE, EXAM }
 
+    @Test fun scopeConfirmFitsTabletAndShortLandscapeAtLargeFont() {
+        for ((width, height) in listOf(1280 to 752, 800 to 1200, 740 to 310, 360 to 600)) {
+            assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
+                QuizRepository.PRACTICE_MODE_INSTANT, width = width, height = height,
+                fontScale = 1.3f, scopePicker = true)
+        }
+    }
+
     @Test fun practiceRestoresSameQuestionAndResetsAfterSwipe() {
         assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
             QuizRepository.PRACTICE_MODE_INSTANT, scrollScreen = ScrollScreen.PRACTICE)
@@ -234,6 +242,7 @@ class PracticeSetupLayoutTest {
         analysis: Boolean = false,
         search: Boolean = false,
         fontScale: Float = 1f,
+        scopePicker: Boolean = false,
         matching: Boolean = false,
         customRangeEntry: String? = null,
         wholeSequence: Boolean = false,
@@ -261,6 +270,10 @@ class PracticeSetupLayoutTest {
                 }
             )
             QuizRepository.activeBankId = "bank"
+            var scopeClosed = false
+            if (scopePicker) repeat(60) { index ->
+                QuizRepository.banks += QuizRepository.banks.first().copy(id = "b$index", name = "平板长名称题库".repeat(6) + index)
+            }
             val context = controller.get()
             QuizRepository.setPracticeBankScope(context, "bank")
             QuizRepository.setRememberPracticeSettingsEnabled(context, true)
@@ -328,7 +341,11 @@ class PracticeSetupLayoutTest {
             var requested: SearchPracticeScope? = null
             composeView.setContent {
                 ShirohaQuizTheme(darkTheme = !useAppShell) {
-                    if (scrollScreen != null) {
+                    if (scopePicker) CompositionLocalProvider(
+                        LocalDensity provides Density(1f, fontScale)
+                    ) {
+                        com.yiqiu.shirohaquiz.ui.screens.PracticeScopePicker { scopeClosed = true }
+                    } else if (scrollScreen != null) {
                         val holder = rememberSaveableStateHolder()
                         if (showQuestion.value) holder.SaveableStateProvider("round") {
                             if (scrollScreen == ScrollScreen.EXAM) ExamScreen({}, {}, {}) else PracticeScreen()
@@ -361,6 +378,36 @@ class PracticeSetupLayoutTest {
             fun nodes(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::nodes)
             fun currentNodes() = nodes(requireNotNull(root(composeView)).semanticsOwner.rootSemanticsNode)
             repeat(5) { frame() }
+            if (scopePicker) {
+                val decor = requireNotNull(ShadowDialog.getLatestDialog()?.window?.decorView)
+                fun button(): SemanticsNode {
+                    decor.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                    decor.layout(0, 0, width, height)
+                    // Robolectric's separate dialog window keeps its default 320 × 470 size.
+                    // Measure its Compose content with the actual test viewport, after a simulated taskbar.
+                    val owner = requireNotNull(root(decor))
+                    val content = owner as View
+                    val availableHeight = height - 48
+                    content.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(availableHeight, View.MeasureSpec.EXACTLY))
+                    content.layout(0, 0, width, availableHeight)
+                    owner.measureAndLayoutForTest()
+                    return nodes(owner.semanticsOwner.rootSemanticsNode).single { node ->
+                        node.config.getOrNull(SemanticsActions.OnClick) != null &&
+                            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.startsWith("确认选择") }
+                    }
+                }
+                val button = button()
+                val bounds = button.boundsInRoot
+                assertTrue("确认按钮 $width × $height $bounds / ${button.size}",
+                    bounds.top >= 0 && bounds.bottom <= height - 48 && bounds.bottom >= height - 90 &&
+                        bounds.width >= minOf(width, 640) - 64 && bounds.height >= 47f &&
+                        bounds.height >= button.size.height - 1 && bounds.width >= button.size.width - 1)
+                assertTrue(button.config[SemanticsActions.OnClick].action!!.invoke())
+                assertTrue(scopeClosed)
+                return 0 to 0f
+            }
             if (scrollScreen != null) {
                 // 两题都要能滚动，避免短题因内容不足自动归零而掩盖回归。
                 fun page() = currentNodes().first {

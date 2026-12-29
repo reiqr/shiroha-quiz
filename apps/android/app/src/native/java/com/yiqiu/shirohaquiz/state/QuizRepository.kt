@@ -2389,6 +2389,11 @@ object QuizRepository {
         return bank.questions.filter { questionKey(it) in slashedKeys }
     }
 
+    internal fun availablePracticeCount(bank: QuizBank): Int {
+        val keys = slashedKeysByBank[bank.id] ?: return bank.questions.size
+        return bank.questions.count { questionKey(it) !in keys }
+    }
+
     fun isQuestionSlashed(bankId: String, question: Question): Boolean {
         if (slashedQuestions.isEmpty()) return false
         val keys = slashedKeysByBank[bankId] ?: return false
