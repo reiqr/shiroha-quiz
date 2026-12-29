@@ -560,6 +560,19 @@ class PracticeSetupLayoutTest {
                 repeat(4) { frame() }
                 assertTrue(labels("甲").isEmpty())
                 assertEquals(1, labels("已答 1/3").size)
+                QuizRepository.nextQuestion()
+                QuizRepository.toggleAnswer("B", false)
+                QuizRepository.nextQuestion()
+                QuizRepository.toggleAnswer("A", false)
+                assertTrue(QuizRepository.submitPracticeBatch())
+                repeat(4) { frame() }
+                assertTrue(labels("只看错题").single().config[SemanticsActions.OnClick].action!!.invoke())
+                repeat(4) { frame() }
+                assertEquals(1, labels("小题1").size)
+                assertEquals(1, QuizRepository.practiceIndex)
+                assertTrue(labels("看全部").single().config[SemanticsActions.OnClick].action!!.invoke())
+                repeat(4) { frame() }
+                assertEquals(3, labels("小题1").size)
                 return 0 to 0f
             }
             if (analysis) {
@@ -817,7 +830,7 @@ class PracticeSetupLayoutTest {
             }
             val modeLabels = when (practiceMode) {
                 "recite" -> listOf("本轮不计成绩")
-                QuizRepository.PRACTICE_MODE_BATCH -> listOf("每组", "选后自动切题")
+                QuizRepository.PRACTICE_MODE_BATCH -> listOf("每组", "选后自动切题", "提交后默认只看错题")
                 else -> if ("刷题设置" in reachable) listOf("刷题设置")
                     else listOf("选后立即判题", "答对后自动下一题", "提交后才能切到下一题")
             }

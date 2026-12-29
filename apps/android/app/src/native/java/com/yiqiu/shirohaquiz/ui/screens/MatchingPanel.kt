@@ -22,11 +22,15 @@ internal fun MatchingPanel(
     modifier: Modifier,
     recite: Boolean = false,
     revealRecite: Boolean = recite,
+    reviewIndexes: List<Int>? = null,
     onActiveChoice: (String) -> Unit
 ) {
     val active = if (exam) quiz.examIndex else quiz.practiceIndex
     val questions = if (exam) quiz.examQuestions else quiz.practiceQuestions
-    val indexes = remember(questions, active, exam) { quiz.matchingIndexes(exam) }
+    val indexes = remember(questions, active, exam, reviewIndexes) {
+        val group = quiz.matchingIndexes(exam)
+        if (reviewIndexes == null) group else group.filter { it in reviewIndexes }
+    }
     var expanded by remember(current.matchingGroupId) { mutableStateOf(true) }
     // 切到另一小题后再使用新题的提交回调，避免把选择写入上一题。
     var pending by remember(questions, exam, quiz.practiceOptionShuffleSeed) {

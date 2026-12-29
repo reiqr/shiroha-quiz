@@ -384,6 +384,58 @@ class StudyProgressTest {
         assertTrue(quiz.filterProgress(quiz.activePracticePoolSources(), 2).isEmpty())
     }
 
+    @Test fun batchReviewFollowsRoundChoiceAcrossPerfectGroupAndResume() {
+        seed()
+        val bank = quiz.banks.first()
+        val questions = (1..8).map { bank.questions.single().copy(id = "q$it", question = "题目 $it") }
+        quiz.banks[0] = bank.copy(questions = questions)
+        quiz.setActiveBank(org.robolectric.RuntimeEnvironment.getApplication(), bank.id)
+        assertTrue(quiz.startPracticeSession(8, setOf(QuestionType.SINGLE),
+            practiceMode = quiz.PRACTICE_MODE_BATCH, batchGroupSize = 2, randomize = false))
+        fun submit(second: String) {
+            quiz.toggleAnswer("A", false)
+            quiz.nextQuestion()
+            quiz.toggleAnswer(second, false)
+            assertTrue(quiz.submitPracticeBatch())
+        }
+        submit("B")
+        assertEquals(0, quiz.practiceIndex)
+        quiz.toggleBatchReviewWrongOnly()
+        assertEquals(1, quiz.practiceIndex)
+        assertTrue(quiz.startNextPracticeBatchGroup())
+        submit("A")
+        assertTrue(quiz.practiceWrongQuestionIndexes().isEmpty())
+        assertEquals(2, quiz.practiceIndex)
+        assertTrue(quiz.startNextPracticeBatchGroup())
+        quiz.saveAndExitPractice()
+        assertTrue(quiz.resumeSavedRound())
+        submit("B")
+        assertEquals(5, quiz.practiceIndex)
+        quiz.toggleBatchReviewWrongOnly()
+        assertTrue(quiz.startNextPracticeBatchGroup())
+        submit("B")
+        assertEquals(6, quiz.practiceIndex)
+        assertTrue(quiz.isAllPracticeBatchGroupsSubmitted())
+    }
+
+    @Test fun batchWrongOnlyDefaultSurvivesRestartAndIsIndependentOfRoundToggle() {
+        seed()
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        quiz.setBatchWrongOnlyDefault(context, true)
+        quiz.resetForTesting()
+        quiz.init(context)
+        assertTrue(quiz.startPracticeSession(2, setOf(QuestionType.SINGLE),
+            practiceMode = quiz.PRACTICE_MODE_BATCH, batchGroupSize = 2))
+        quiz.toggleAnswer("A", false)
+        quiz.nextQuestion()
+        quiz.toggleAnswer("B", false)
+        assertTrue(quiz.submitPracticeBatch())
+        assertEquals(1, quiz.practiceIndex)
+        quiz.toggleBatchReviewWrongOnly()
+        assertFalse(quiz.batchReviewWrongOnly)
+        assertTrue(quiz.batchWrongOnlyDefault)
+    }
+
     @Test fun groupDraftCanResumeAndDeletedHistoryCannotBeResurrected() {
         seed()
         assertTrue(quiz.startPracticeSession(2, setOf(QuestionType.SINGLE),

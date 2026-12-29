@@ -817,10 +817,8 @@ fun PracticeScreen(
             showExitPracticeConfirm = true
         }
 
-        var batchReviewWrongOnly by rememberSaveable(practiceQuestions.size, QuizRepository.practiceBatchSubmitted, batchGroupStart) { mutableStateOf(false) }
         val batchWrongIndexes = if (isBatchSubmitted) QuizRepository.practiceWrongQuestionIndexes() else emptyList()
-        if (!isBatchSubmitted && batchReviewWrongOnly) batchReviewWrongOnly = false
-        if (batchReviewWrongOnly && batchWrongIndexes.isEmpty()) batchReviewWrongOnly = false
+        val batchReviewWrongOnly = QuizRepository.batchReviewWrongOnly && batchWrongIndexes.isNotEmpty()
         val batchReviewIndexes = if (isBatchSubmitted && batchReviewWrongOnly) batchWrongIndexes else if (isBatchPractice) batchGroupIndexes else practiceQuestions.indices.toList()
         val currentReviewPosition = batchReviewIndexes.indexOf(QuizRepository.practiceIndex)
         val goPreviousPractice = {
@@ -1366,16 +1364,7 @@ fun PracticeScreen(
                     reciteMode = isReciteMode,
                     reciteIndex = QuizRepository.practiceIndex + 1,
                     onToggleWrongOnly = if (isBatchSubmitted && !isReciteMode) {
-                        {
-                            if (batchReviewWrongOnly) {
-                                batchReviewWrongOnly = false
-                            } else if (batchWrongIndexes.isNotEmpty()) {
-                                batchReviewWrongOnly = true
-                                if (QuizRepository.practiceIndex !in batchWrongIndexes) {
-                                    QuizRepository.goToPracticeQuestion(batchWrongIndexes.first())
-                                }
-                            }
-                        }
+                        QuizRepository::toggleBatchReviewWrongOnly
                     } else null,
                     onToggle = { isPracticeProgressExpanded = false }
                 )
@@ -1422,7 +1411,15 @@ fun PracticeScreen(
                         )
                         CompactPracticeChip((if (question.isMatching) "B 型题" else typeLabel(question.type)))
                         if (isReciteMode) CompactPracticeChip("背题模式", selected = true)
-                        if (isBatchSubmitted && batchReviewWrongOnly) CompactPracticeChip("只看错题", selected = true)
+                        if (batchReviewWrongOnly) CompactPracticeChip("只看错题", selected = true)
+                        if (!isPracticeProgressExpanded && batchWrongIndexes.isNotEmpty()) {
+                            PracticePanelCapsule(if (batchReviewWrongOnly) "看全部" else "只看错题") {
+                                QuizRepository.toggleBatchReviewWrongOnly()
+                            }
+                        }
+                        if (isBatchSubmitted && batchWrongIndexes.isEmpty()) {
+                            CompactPracticeChip(if (compactBatchScoredAnswered == batchGroupTotal) "本组无错题" else "本组有待评题")
+                        }
                     }
                 }
                 @Composable fun Tools() {
@@ -1464,7 +1461,8 @@ fun PracticeScreen(
             }
             if (question.isMatching) {
                 MatchingPanel(question, displayOptions.map { MatchingChoice(it.originalKey, it.displayKey, it.text) },
-                    false, Modifier.fillMaxWidth().questionInkLayer(questionInk, "stem"), isReciteMode, reciteRevealed) { key ->
+                    false, Modifier.fillMaxWidth().questionInkLayer(questionInk, "stem"), isReciteMode, reciteRevealed,
+                    reviewIndexes = if (batchReviewWrongOnly) batchWrongIndexes else null) { key ->
                     QuizRepository.toggleAnswer(key, false)
                     if (!isBatchPractice && QuizRepository.practiceAutoSubmitEnabled) submitCurrentPracticeQuestion()
                     else if (isBatchBeforeSubmit && QuizRepository.practiceBatchAutoNextEnabled)
@@ -1739,7 +1737,6 @@ fun PracticeScreen(
                     onClick = {
                         if (canStartNextBatchGroup) {
                             QuizRepository.startNextPracticeBatchGroup()
-                            batchReviewWrongOnly = false
                             isPracticeProgressExpanded = true
                         } else {
                             QuizRepository.completePracticeSession()
@@ -2007,7 +2004,7 @@ fun PracticeScreen(
                     batchGroupCount = batchGroupCount,
                     onJump = { index ->
                         if (isBatchSubmitted && batchReviewWrongOnly && index !in batchWrongIndexes) {
-                            batchReviewWrongOnly = false
+                            QuizRepository.toggleBatchReviewWrongOnly()
                         }
                         QuizRepository.goToPracticeQuestion(index)
                         showPracticeAnswerSheet = false
@@ -2561,10 +2558,16 @@ private fun PracticeSetupPanel(
             inlineRules = {
                 when {
                     reciteMode -> ReciteSetup()
-                    batch -> PracticeSetupSwitch(
-                        "选后自动切题", QuizRepository.practiceBatchAutoNextEnabled,
-                        detail = "单选、判断选后切题。整组提交后判分。"
-                    ) { QuizRepository.setPracticeBatchAutoNextEnabled(context, it) }
+                    batch -> {
+                        PracticeSetupSwitch(
+                            "选后自动切题", QuizRepository.practiceBatchAutoNextEnabled,
+                            detail = "单选、判断选后切题。整组提交后判分。"
+                        ) { QuizRepository.setPracticeBatchAutoNextEnabled(context, it) }
+                        PracticeSetupSwitch(
+                            "提交后默认只看错题", QuizRepository.batchWrongOnlyDefault,
+                            detail = "复盘时切换，后续各组沿用本轮选择。"
+                        ) { QuizRepository.setBatchWrongOnlyDefault(context, it) }
+                    }
                     else -> InstantPracticeSwitches()
                 }
             },

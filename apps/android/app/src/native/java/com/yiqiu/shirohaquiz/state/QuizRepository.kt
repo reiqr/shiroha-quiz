@@ -214,6 +214,7 @@ object QuizRepository {
     private const val KEY_PRACTICE_AUTO_SUBMIT_ENABLED = "practice_auto_submit_enabled"
     private const val KEY_PRACTICE_AUTO_NEXT_ENABLED = "practice_auto_next_enabled"
     private const val KEY_PRACTICE_BATCH_AUTO_NEXT_ENABLED = "practice_batch_auto_next_enabled"
+    private const val KEY_BATCH_WRONG_ONLY_DEFAULT = "practice_batch_wrong_only_default"
     private const val KEY_PRACTICE_RECITE_MODE_ENABLED = "practice_recite_mode_enabled"
     private const val KEY_RECITE_REVEAL = "recite_reveal"
     private const val KEY_RECITE_MEMORY = "recite_memory"
@@ -310,6 +311,8 @@ object QuizRepository {
         private set
     var practiceBatchSubmitted by mutableStateOf(false)
         private set
+    var batchReviewWrongOnly by mutableStateOf(false)
+        private set
     var practiceBatchGroupSize by mutableStateOf(10)
         private set
     var practiceBatchGroupStartIndex by mutableStateOf(0)
@@ -326,6 +329,8 @@ object QuizRepository {
     var practiceAutoNextEnabled by mutableStateOf(false)
         private set
     var practiceBatchAutoNextEnabled by mutableStateOf(false)
+        private set
+    var batchWrongOnlyDefault by mutableStateOf(false)
         private set
     var practiceReciteModeEnabled by mutableStateOf(false)
         private set
@@ -651,6 +656,7 @@ object QuizRepository {
         practiceAutoSubmitEnabled = prefs.getBoolean(KEY_PRACTICE_AUTO_SUBMIT_ENABLED, true)
         practiceAutoNextEnabled = prefs.getBoolean(KEY_PRACTICE_AUTO_NEXT_ENABLED, false)
         practiceBatchAutoNextEnabled = prefs.getBoolean(KEY_PRACTICE_BATCH_AUTO_NEXT_ENABLED, false)
+        batchWrongOnlyDefault = prefs.getBoolean(KEY_BATCH_WRONG_ONLY_DEFAULT, false)
         practiceReciteModeEnabled = prefs.getBoolean(KEY_PRACTICE_RECITE_MODE_ENABLED, false)
         reciteRevealMode = prefs.getString(KEY_RECITE_REVEAL, null)?.takeIf { it == "tap" || it == "mask" } ?: "direct"
         reciteMemoryEnabled = prefs.getBoolean(KEY_RECITE_MEMORY, false)
@@ -1810,6 +1816,7 @@ object QuizRepository {
         recallDueSession = reciteMode && dueRecall
         this.practiceMode = if (reciteMode) PRACTICE_MODE_INSTANT else normalizePracticeMode(practiceMode)
         practiceBatchSubmitted = false
+        batchReviewWrongOnly = this.practiceMode == PRACTICE_MODE_BATCH && batchWrongOnlyDefault
         practiceBatchGroupSize = batchGroupSize.coerceIn(1, selectedItems.size)
         practiceBatchGroupStartIndex = 0
         practiceSessionResults.clear()
@@ -2272,6 +2279,7 @@ object QuizRepository {
             .put("mode", practiceMode).put("recite", practiceSessionReciteMode)
             .put("batchSize", practiceBatchGroupSize).put("batchStart", practiceBatchGroupStartIndex)
             .put("batchSubmitted", practiceBatchSubmitted).put("visited", JSONArray(reciteVisited.keys.toList()))
+            .put("batchWrongOnly", batchReviewWrongOnly)
             .put("seed", practiceOptionShuffleSeed).put("shuffle", sessionShuffle)
             .put("progressKey", practiceSequentialBankId).put("offset", practiceSequentialStartIndex)
             .put("total", sequentialTotal).put("next", practiceSequentialNextIndexAfterComplete)
@@ -2322,6 +2330,7 @@ object QuizRepository {
         practiceOptionShuffleSeed = round.getLong("seed")
         practiceBatchGroupStartIndex = round.getInt("batchStart")
         practiceBatchSubmitted = round.getBoolean("batchSubmitted")
+        batchReviewWrongOnly = round.optBoolean("batchWrongOnly", false)
         val visits = round.getJSONArray("visited")
         for (i in 0 until visits.length()) reciteVisited[visits.getInt(i)] = true
         val ratings = round.optJSONObject("reciteRatedAt")
@@ -2709,6 +2718,12 @@ object QuizRepository {
     fun setPracticeBatchAutoNextEnabled(context: Context, enabled: Boolean) {
         appContext = context.applicationContext
         practiceBatchAutoNextEnabled = enabled
+        persist()
+    }
+
+    fun setBatchWrongOnlyDefault(context: Context, enabled: Boolean) {
+        appContext = context.applicationContext
+        batchWrongOnlyDefault = enabled
         persist()
     }
 
@@ -3196,7 +3211,8 @@ object QuizRepository {
             }
         }
         practiceBatchSubmitted = true
-        practiceIndex = practiceCurrentBatchStartIndex()
+        val firstWrong = if (batchReviewWrongOnly) practiceWrongQuestionIndexes().firstOrNull() else null
+        practiceIndex = firstWrong ?: practiceCurrentBatchStartIndex()
         restorePracticeSelectionForCurrentQuestion()
         persist()
         return true
@@ -3230,6 +3246,14 @@ object QuizRepository {
             val result = practiceSessionKeyAt(index)?.let { practiceAnswerResults[it] }
             result?.autoScored == true && result.correct
         }
+    }
+
+    fun toggleBatchReviewWrongOnly() {
+        if (!practiceBatchSubmitted) return
+        val wrong = practiceWrongQuestionIndexes()
+        if (wrong.isEmpty()) return
+        batchReviewWrongOnly = !batchReviewWrongOnly
+        if (batchReviewWrongOnly && practiceIndex !in wrong) goToPracticeQuestion(wrong.first())
     }
 
     fun practiceWrongQuestionIndexes(): List<Int> {
@@ -5671,6 +5695,7 @@ object QuizRepository {
         practiceSessionReciteMode = false
         recallDueSession = false
         practiceBatchSubmitted = false
+        batchReviewWrongOnly = false
         practiceBatchGroupSize = 10
         practiceBatchGroupStartIndex = 0
         practiceSessionResults.clear()
@@ -6701,6 +6726,7 @@ object QuizRepository {
             .putBoolean(KEY_PRACTICE_AUTO_SUBMIT_ENABLED, practiceAutoSubmitEnabled)
             .putBoolean(KEY_PRACTICE_AUTO_NEXT_ENABLED, practiceAutoNextEnabled)
             .putBoolean(KEY_PRACTICE_BATCH_AUTO_NEXT_ENABLED, practiceBatchAutoNextEnabled)
+            .putBoolean(KEY_BATCH_WRONG_ONLY_DEFAULT, batchWrongOnlyDefault)
             .putBoolean(KEY_PRACTICE_RECITE_MODE_ENABLED, practiceReciteModeEnabled)
             .putString(KEY_RECITE_REVEAL, reciteRevealMode)
             .putBoolean(KEY_RECITE_MEMORY, reciteMemoryEnabled)
