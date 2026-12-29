@@ -612,3 +612,20 @@ html[data-study-mode=dark] #edit-status.warn{color:#ffcf83!important}
   .choice-editor .choice-thumbs>div button:last-child{grid-column:3;grid-row:2}
   .choice-editor .choice-thumbs>div button:not(.choice-zoom):not(:last-child){grid-row:3}
 }
+
+.import-overwrite-panel {margin:14px 0;display:grid;gap:12px}
+.import-overwrite-panel[hidden],.overwrite-undo-bar[hidden] {display:none!important}
+.overwrite-doubt-list {display:grid;gap:10px}
+.overwrite-doubt-list .section-head {margin:0;align-items:center}
+.overwrite-doubt-card {display:grid;gap:6px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.overwrite-doubt-head {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px}
+.overwrite-doubt-reason {font-size:12px;font-weight:600;color:#9a6700}
+.overwrite-doubt-brief {display:grid;grid-template-columns:36px minmax(0,1fr);gap:8px;align-items:baseline;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.overwrite-doubt-brief small {color:var(--muted);font-weight:600}
+.overwrite-doubt-check,.overwrite-keep-toggle {display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;cursor:pointer}
+.overwrite-doubt-check input,.overwrite-keep-toggle input {width:auto;margin:0}
+.overwrite-undo-bar {margin-top:12px;padding:10px 14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border:1px dashed var(--line);border-radius:12px;font-size:13px;color:var(--muted)}
+html[data-study-mode=dark] .overwrite-doubt-reason {color:#ffcf83}
+html[data-study-mode=dark] .overwrite-doubt-card {background:var(--card);border-color:var(--line);color:var(--ink)}
+html[data-study-mode=dark] .overwrite-undo-bar {border-color:var(--line);color:var(--muted)}
+
