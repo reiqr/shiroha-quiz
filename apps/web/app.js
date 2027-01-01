@@ -2675,7 +2675,7 @@ function choiceMediaText(option,text){
 }
 function choiceReview(q){
   if(!q)return '';
-  const explanation=markdownImageRegexV83().test(q.analysis||'')?'<details class="choice-review"><summary>查看解析配图</summary>'+choiceContent(q.analysis)+'</details>':'';
+  const explanation=markdownImageRegexV83().test(q.analysis||'')?'<details class="choice-review"><summary>查看解析配图</summary>'+analysisContent(q.analysis)+'</details>':'';
   return explanation+reviewOptions(q);
 }
 function reviewOptions(q){
@@ -2715,7 +2715,11 @@ function enableChoiceZoom(){
   },true);
 }
 function choiceContent(text){
-  return renderQuestionContent(text).replace(/<figure class="question-media question-rich-media">(<img [^>]*>)<\/figure>/g,
+  return renderQuestionContent(text,'option').replace(/<figure class="question-media question-rich-media">(<img [^>]*>)<\/figure>/g,
+    '<span class="choice-media">$1<button type="button" class="choice-zoom" aria-label="放大选项图片">放大</button></span>');
+}
+function analysisContent(text){
+  return renderQuestionContent(text,'analysis').replace(/<figure class="question-media question-rich-media">(<img [^>]*>)<\/figure>/g,
     '<span class="choice-media">$1<button type="button" class="choice-zoom" aria-label="放大选项图片">放大</button></span>');
 }
 function setupChoiceEditor(field,options,readImage){
@@ -3215,8 +3219,8 @@ function searchLibrary(){
       details.ontoggle=()=>{
         if(!details.open||details.childElementCount>1)return;
         details.insertAdjacentHTML('beforeend',`<div>${renderQuestionBodyV83(q)}
-          ${[q,...(q.clozeItems||[])].flatMap(c=>c.options.map(o=>`<p>${esc(o.key)}. ${renderQuestionContent(o.text)}</p>`)).join('')}
-          <b>参考答案</b>　${renderQuestionContent(q.answer.join('；'))}<p>${choiceContent(q.analysis)}</p></div>`);
+          ${[q,...(q.clozeItems||[])].flatMap(c=>c.options.map(o=>`<p>${esc(o.key)}. ${renderQuestionContent(o.text,'option')}</p>`)).join('')}
+          <b>参考答案</b>　${renderQuestionContent(q.answer.join('；'))}<p>${analysisContent(q.analysis)}</p></div>`);
         scheduleMathJaxTypesetV56(details);
       };
     });
@@ -10758,43 +10762,608 @@ function ensureRichQuestionContentStylesV55(){
     .question-title,.option-text,.q-multiline-text{white-space:pre-wrap;tab-size:4;}
     .q-code-block{display:block;max-width:100%;overflow:auto;margin:10px 0;padding:12px 14px;border:1px solid var(--line,rgba(79,124,255,.16));border-radius:12px;background:rgba(15,23,42,.055);font:500 .9em/1.6 ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;white-space:pre;tab-size:4;}
     .q-code-block code{font:inherit;white-space:inherit;}
+    .q-code-option{font:500 .92em/1.5 ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;white-space:pre-wrap;tab-size:4;}
+    html[data-study-mode="dark"] .q-code-block{background:#2b2b2b;border-color:#3c3f41;color:#a9b7c6;}
+    .q-tok-kw{color:#0033b3;font-weight:600;}
+    .q-tok-str{color:#067d17;}
+    .q-tok-num{color:#1750eb;}
+    .q-tok-cmt{color:#6e7781;font-style:italic;}
+    .q-tok-ann{color:#9e880d;}
+    html[data-study-mode="dark"] .q-tok-kw{color:#cc7832;}
+    html[data-study-mode="dark"] .q-tok-str{color:#6a8759;}
+    html[data-study-mode="dark"] .q-tok-num{color:#6897bb;}
+    html[data-study-mode="dark"] .q-tok-cmt{color:#808080;}
+    html[data-study-mode="dark"] .q-tok-ann{color:#bbb529;}
     .edit-answer-multiline-v5910{min-height:180px;white-space:pre-wrap;tab-size:4;font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;}
     mjx-container{max-width:100%;overflow-x:auto;overflow-y:hidden;}
     @media(max-width:640px){.q-table-wrap{margin:10px 0;border-radius:14px}.q-table th,.q-table td{padding:8px 10px;min-width:66px}.question-media img,.question-image{border-radius:12px}.q-formula-block{margin:8px 0;padding:6px 0}}
   `;
   document.head.appendChild(style);
 }
-function renderQuestionContent(s){
+function isCodeHighlightEnabledV180(){
+  return !!(typeof state!=='undefined'&&state&&state.settings&&state.settings.appearance&&state.settings.appearance.codeHighlight);
+}
+const CODE_JAVA_CPP_KW_V180=new Set([
+  'abstract','assert','auto','bool','boolean','break','byte','case','catch','char','class','const','constexpr',
+  'continue','default','delete','do','double','else','enum','explicit','extends','extern','false','final','finally',
+  'float','for','friend','goto','if','implements','import','inline','instanceof','int','interface','long','mutable',
+  'namespace','native','new','noexcept','null','nullptr','operator','override','package','private','protected',
+  'public','register','return','short','signed','sizeof','static','strictfp','struct','super','switch','template',
+  'this','throw','throws','transient','true','try','typedef','typename','union','unsigned','using','var','virtual',
+  'void','volatile','while'
+]);
+const CODE_PYTHON_KW_V180=new Set([
+  'and','as','assert','async','await','break','class','continue','def','del','elif','else','except','False',
+  'finally','for','from','global','if','import','in','is','lambda','None','nonlocal','not','or','pass','raise',
+  'return','True','try','while','with','yield'
+]);
+const CODE_SQL_KW_V180=new Set([
+  'SELECT','FROM','WHERE','INSERT','INTO','VALUES','UPDATE','SET','DELETE','JOIN','INNER','LEFT','RIGHT','FULL',
+  'OUTER','CROSS','ON','GROUP','BY','ORDER','ASC','DESC','HAVING','LIMIT','OFFSET','AS','AND','OR','NOT','NULL',
+  'IS','IN','LIKE','BETWEEN','CREATE','TABLE','DROP','ALTER','INDEX','PRIMARY','KEY','FOREIGN','REFERENCES',
+  'DISTINCT','UNION','ALL','CASE','WHEN','THEN','ELSE','END','COUNT','SUM','AVG','MIN','MAX','EXISTS'
+]);
+const CODE_BRACE_LANGS_V180=new Set(['','java','c','cpp','c++','cc','cxx','h','hpp','cs','js','javascript']);
+const CODE_CONTROL_KW_V180=new Set(['if','for','while','switch','catch','synchronized']);
+const CODE_BINARY_OPS_V180=new Set([
+  '=','==','!=','+','-','*','/','%','<','>','<=','>=','&&','||','&','|','^',
+  '+=','-=','*=','/=','%=','&=','|=','^=','<<','>>','>>>','?',':'
+]);
+const CODE_MULTI_OPS_V180=[
+  '>>>=','<<=','>>=','>>>','...','==','!=','<=','>=','&&','||','++','--',
+  '+=','-=','*=','/=','%=','&=','|=','^=','<<','>>','->','::'
+];
+const CODE_START_PATTERNS_V180=[
+  /#include\s*(?:<[^>\r\n]+>|"[^"\r\n]+")/g,
+  /(?:(?:public|private|protected|abstract|final|static)\s+)*(?:class|interface|struct)\s+[A-Za-z_$][\w$]*/g,
+  /(?:(?:public|private|protected|abstract|final|static|synchronized|inline|virtual|const)\s+)+[A-Za-z_$][\w$]*(?:\s*\[\s*\])*\s+[A-Za-z_$][\w$]*\s*\(/g,
+  /(?:void|int|boolean|bool|double|float|char|long|short|byte|String)\s+[A-Za-z_$][\w$]*\s*\([^)]*\)\s*\{/g,
+  /import\s+(?:java|javax)\./g,
+  /(?:int|long|short|byte|float|double|char|boolean|bool|String|StringBuilder|StringBuffer|Object|var)\s*(?:\[\s*\]\s*)*[A-Za-z_$][\w$]*\s*(?:\[\s*\]\s*)*=/g,
+  /(?:for|while|switch|if)\s*\(/g
+];
+const CODE_PROTECTED_TOKEN_RE_V180=/\[\[SHIROHA_IMAGE:[^\]\n]+\]\]|\[?【SHIROHA_IMAGE:[^】\n]+】\]?|!\[[^\]]{0,120}\]\(data:image\/[^)]+\)|\[\[DOCX_IMAGE_\d+\]\]|【DOCX图片\d+[^】\n]*】|【DOCX表格开始】[\s\S]*?【DOCX表格结束】|【DOCX公式OMML(?::|：)?[^】\n]*】/g;
+const CODE_BARE_LATEX_RE_V180=/\\(?:frac|sqrt|sum|prod|int|lim|alpha|beta|gamma|delta|theta|lambda|mu|sigma|omega|pi|times|cdot|div|pm|mp|leq|geq|neq|approx|sim|to|rightarrow|leftarrow|infty|left|right|begin|end|text|overline|vec|hat|bar|partial|nabla|ldots|dots)\b|\^\{|_\{/;
+const CODE_FENCE_LINE_RE_V180=/^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_+#-]*)\s*$/;
+const CODE_TRAILING_CJK_V180=['请问','下面','下列','则','已知','上述','以上','这段','程序输出','最终','用该','执行','以下'];
+const CODE_EN_SUFFIX_RE_V180=/^(?:What|Which|How|Why|Select|Choose|The result|Please)\b/;
+const CODE_BLOCK_HEAD_RE_V180=/(?:class|interface|struct)\s+\w|\b(?:void|int|bool|boolean|double|float|char|long|short|byte|String)\s+\w+\s*\(|\b(?:if|for|while|switch)\s*\(|\bcatch\s*\(|\btry\s*\{/;
+const CODE_STMT_HINTS_V180=['System.','printf(','scanf(','std::','cout','cin','public ','private ','class ','struct ','#include','int ','String ','boolean ','bool ','float ','char ','double ','long ','short ','byte ','return ','void ','import ','i++','x++','->'];
+function isAsciiLetterV180(ch){return !!ch&&((ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z'))}
+function isAsciiDigitV180(ch){return !!ch&&ch>='0'&&ch<='9'}
+function isAsciiAlnumV180(ch){return isAsciiLetterV180(ch)||isAsciiDigitV180(ch)}
+function isIdentStartV180(ch){return isAsciiLetterV180(ch)||ch==='_'||ch==='$'}
+function isIdentPartV180(ch){return isIdentStartV180(ch)||isAsciiDigitV180(ch)}
+function isCjkV180(ch){if(!ch)return false;const c=ch.charCodeAt(0);return (c>=0x4e00&&c<=0x9fff)||'；。，：？！（）【】'.indexOf(ch)>=0}
+function stripAllWhitespaceV180(s){return String(s||'').replace(/\s+/g,'')}
+function hasAmbiguousSingleLineSyntaxV180(code){
+  const src=String(code||'');
+  if(src.indexOf('\n')>=0)return false;
+  let i=0,n=src.length;
+  while(i<n){
+    const ch=src[i];
+    if(ch==='"'||ch==="'"){
+      const q=ch;i++;
+      while(i<n){if(src[i]==='\\'){i+=2;continue}if(src[i]===q){i++;break}i++}
+      continue;
+    }
+    if(ch==='/'&&i+1<n&&src[i+1]==='/'){
+      const prev=i>0?src[i-1]:'';
+      if(prev!==':')return true;
+    }
+    if(ch==='/'&&i+1<n&&src[i+1]==='*'){
+      const close=src.indexOf('*/',i+2);
+      if(close<0)return true;
+      i=close+2;continue;
+    }
+    if(ch==='#'&&src.startsWith('#define',i))return true;
+    i++;
+  }
+  return false;
+}
+function tokenizeCStyleV180(src){
+  const tokens=[],n=src.length;
+  let i=0,spaceBefore=false;
+  while(i<n){
+    const ch=src[i];
+    if(/\s/.test(ch)){spaceBefore=true;i++;continue}
+    const hadSpace=spaceBefore;spaceBefore=false;
+    if(ch==='#'&&src.startsWith('#include',i)){
+      let j=i+8;
+      while(j<n&&/[ \t]/.test(src[j]))j++;
+      if(j<n&&(src[j]==='<'||src[j]==='"')){
+        const close=src[j]==='<'?'>':'"';
+        let k=j+1;
+        while(k<n&&src[k]!==close&&src[k]!=='\n')k++;
+        if(k<n&&src[k]===close)k++;
+        tokens.push({kind:'PREP',text:src.slice(i,k),spaceBefore:hadSpace});
+        i=k;continue;
+      }
+      let k=i+1;
+      while(k<n&&isIdentPartV180(src[k]))k++;
+      tokens.push({kind:'ID',text:src.slice(i,k),spaceBefore:hadSpace});
+      i=k;continue;
+    }
+    if(ch==='"'){
+      let j=i+1;
+      while(j<n){if(src[j]==='\\'){j+=2;continue}if(src[j]==='"'){j++;break}j++}
+      j=Math.min(j,n);tokens.push({kind:'STR',text:src.slice(i,j),spaceBefore:hadSpace});i=j;
+    }else if(ch==="'"){
+      let j=i+1;
+      while(j<n){if(src[j]==='\\'){j+=2;continue}if(src[j]==="'"){j++;break}j++}
+      j=Math.min(j,n);tokens.push({kind:'CHAR',text:src.slice(i,j),spaceBefore:hadSpace});i=j;
+    }else if(ch==='/'&&i+1<n&&src[i+1]==='/'){
+      const nl=src.indexOf('\n',i+2),end=nl<0?n:nl;
+      tokens.push({kind:'COMMENT',text:src.slice(i,end).trim(),spaceBefore:hadSpace});i=end;
+    }else if(ch==='/'&&i+1<n&&src[i+1]==='*'){
+      const close=src.indexOf('*/',i+2),end=close<0?n:close+2;
+      tokens.push({kind:'COMMENT',text:src.slice(i,end),spaceBefore:hadSpace});i=end;
+    }else if(isIdentStartV180(ch)){
+      let j=i+1;while(j<n&&isIdentPartV180(src[j]))j++;
+      tokens.push({kind:'ID',text:src.slice(i,j),spaceBefore:hadSpace});i=j;
+    }else if(isAsciiDigitV180(ch)){
+      let j=i+1;
+      while(j<n&&(isAsciiAlnumV180(src[j])||(src[j]==='.'&&j+1<n&&isAsciiDigitV180(src[j+1]))))j++;
+      tokens.push({kind:'NUM',text:src.slice(i,j),spaceBefore:hadSpace});i=j;
+    }else{
+      let matched=null;
+      for(let k=0;k<CODE_MULTI_OPS_V180.length;k++){
+        if(src.startsWith(CODE_MULTI_OPS_V180[k],i)){matched=CODE_MULTI_OPS_V180[k];break}
+      }
+      if(matched){tokens.push({kind:'OP',text:matched,spaceBefore:hadSpace});i+=matched.length}
+      else{
+        const kind='{}()[];,.'.indexOf(ch)>=0?'PUNCT':(ch.charCodeAt(0)>127&&'，；：（）。？！'.indexOf(ch)<0?'TEXT':'OP');
+        tokens.push({kind,text:ch,spaceBefore:hadSpace});i++;
+      }
+    }
+  }
+  return tokens;
+}
+function needsSpaceV180(prev2,prev,cur,ternaryContext,inLabel){
+  if(!prev)return false;
+  const pk=prev.kind,pv=prev.text,ck=cur.kind,cv=cur.text;
+  if(pk==='COMMENT'||ck==='COMMENT')return true;
+  if(cv===';'||cv===','||cv===')'||cv===']'||cv==='.'||cv==='::'||cv==='->')return false;
+  if(pv==='('||pv==='['||pv==='::'||pv==='->'||pv==='@')return false;
+  if(pv==='.')return !!prev2&&prev2.kind==='NUM'&&(ck==='ID'||ck==='TEXT');
+  if(cv==='(')return CODE_CONTROL_KW_V180.has(pv)||(pk==='OP'&&pv!=='++'&&pv!=='--'&&pv!=='!');
+  if(cv==='[')return false;
+  if(cv==='{')return pv!=='('&&pv!=='{';
+  if(pv==='{')return false;
+  if(pv==='}')return cv!==';'&&cv!==','&&cv!==')'&&cv!==']'&&cv!=='.';
+  if(cv==='++'||cv==='--')return false;
+  if(pv==='++'||pv==='--')return ck==='OP'&&CODE_BINARY_OPS_V180.has(cv);
+  if(cv==='!')return pv==='return'||pv==='case';
+  if(pv==='!')return false;
+  if(cv==='-'||cv==='+'){
+    if(pk==='OP'||pv==='('||pv==='['||pv==='{'||pv===',')return true;
+  }
+  if(pv==='-'||pv==='+'){
+    const p2v=prev2?prev2.text:null;
+    if(!prev2||p2v==='('||p2v==='['||p2v==='{'||p2v==='='||p2v===','||p2v===':'||p2v==='?'||p2v===';'||prev2.kind==='OP')return false;
+  }
+  if(cv===':')return !inLabel&&ternaryContext;
+  if(pv===':')return true;
+  if(cv==='<<'||cv==='>>'||pv==='<<'||pv==='>>')return true;
+  if(ck==='OP'&&CODE_BINARY_OPS_V180.has(cv))return true;
+  if(pk==='OP'&&CODE_BINARY_OPS_V180.has(pv))return true;
+  if(pv===',')return true;
+  if(pv===']'&&(ck==='ID'||ck==='NUM'))return true;
+  if(pv===')'&&ck==='ID')return true;
+  const wordKinds=new Set(['ID','NUM','STR','CHAR','TEXT']);
+  return wordKinds.has(pk)&&wordKinds.has(ck);
+}
+function formatCStyleCodeV180(code){
+  const raw=String(code||'');
+  if(!raw.trim()||hasAmbiguousSingleLineSyntaxV180(raw))return raw;
+  const tokens=tokenizeCStyleV180(raw);
+  if(!tokens.length)return raw;
+  const n=tokens.length,outLines=[],bstack=[];
+  let line='',lastTok=null,last2Tok=null,lineQ=0,indent=0,parenDepth=0;
+  const curIndent=()=>Math.max(0,indent+(bstack.some(b=>b.isSwitch&&b.caseActive)?1:0));
+  const emitLine=()=>{
+    const txt=line.replace(/\s+$/,'');
+    if(txt)outLines.push('    '.repeat(curIndent())+txt);
+    line='';lastTok=null;last2Tok=null;lineQ=0;
+  };
+  const appendTok=t=>{
+    if(needsSpaceV180(last2Tok,lastTok,t,lineQ>0,false))line+=' ';
+    line+=t.text;if(t.kind==='OP'&&t.text==='?')lineQ++;
+    last2Tok=lastTok;lastTok=t;
+  };
+  const keepAfterClose=t=>!!t&&(t.text===';'||t.text===','||t.text===')'||t.text===']'||t.text==='.'||(t.kind==='ID'&&(t.text==='else'||t.text==='catch'||t.text==='finally'||t.text==='while')));
+  const hasKwBefore=(idx,kw)=>{for(let j=idx-1;j>=0&&j>=idx-16;j--){const tv=tokens[j].text;if(tv===';'||tv==='{'||tv==='}')return false;if(tv===kw)return true}return false};
+  for(let i=0;i<n;i++){
+    const tok=tokens[i],kind=tok.kind,value=tok.text,next=i+1<n?tokens[i+1]:null;
+    if(kind==='PREP'){
+      if(line.trim())emitLine();
+      outLines.push('    '.repeat(curIndent())+value);
+      continue;
+    }
+    if(value==='{'&&next&&next.text==='}'){
+      appendTok(tok);line+='}';last2Tok=lastTok;lastTok=next;
+      const after=i+2<n?tokens[i+2]:null;
+      if(after&&!keepAfterClose(after))emitLine();
+      i++;continue;
+    }
+    if(value==='{'){
+      const isSwitch=hasKwBefore(i,'switch');
+      appendTok(tok);emitLine();bstack.push({isSwitch,caseActive:false});indent++;continue;
+    }
+    if(value==='}'){
+      emitLine();indent=Math.max(0,indent-1);if(bstack.length)bstack.pop();
+      line='}';last2Tok=null;lastTok=tok;
+      if(next&&!keepAfterClose(next))emitLine();
+      continue;
+    }
+    if(value===';'){
+      line+=';';last2Tok=lastTok;lastTok=tok;
+      if(parenDepth===0){
+        if(next&&next.kind==='COMMENT'){outLines.push('    '.repeat(curIndent())+line.replace(/\s+$/,'')+' '+next.text.trim());line='';lastTok=null;last2Tok=null;lineQ=0;i++;continue}
+        emitLine();
+      }else{line+=' ';lastTok=null;last2Tok=null}
+      continue;
+    }
+    if(kind==='COMMENT'){appendTok(tok);emitLine();continue}
+    if(kind==='ID'&&(value==='case'||value==='default')&&!line.trim()){
+      let j=i+1,pd=0;
+      while(j<n){const tv=tokens[j].text;if(tv==='(')pd++;else if(tv===')')pd=Math.max(0,pd-1);else if((tv===':'||tv===';'||tv==='{'||tv==='}')&&pd===0)break;j++}
+      if(j<n&&tokens[j].text===':'){
+        let lbl='',p=null,p2=null;
+        for(let k=i;k<=j;k++){if(needsSpaceV180(p2,p,tokens[k],false,true))lbl+=' ';lbl+=tokens[k].text;p2=p;p=tokens[k]}
+        outLines.push('    '.repeat(Math.max(0,indent))+lbl);line='';lastTok=null;last2Tok=null;lineQ=0;
+        for(let k=bstack.length-1;k>=0;k--)if(bstack[k].isSwitch){bstack[k].caseActive=true;break}
+        i=j;continue;
+      }
+    }
+    if(value==='(')parenDepth++;else if(value===')')parenDepth=Math.max(0,parenDepth-1);
+    appendTok(tok);
+  }
+  emitLine();
+  const formatted=outLines.join('\n').trim();
+  if(!formatted||stripAllWhitespaceV180(formatted)!==stripAllWhitespaceV180(raw))return raw;
+  return formatted;
+}
+function collectProtectedRangesV180(text){
+  const ranges=[];
+  CODE_PROTECTED_TOKEN_RE_V180.lastIndex=0;
+  let m;
+  while((m=CODE_PROTECTED_TOKEN_RE_V180.exec(text))){
+    if(!m[0]){CODE_PROTECTED_TOKEN_RE_V180.lastIndex++;continue}
+    ranges.push([m.index,m.index+m[0].length]);
+  }
+  extractFormulaSegmentsV56(text).forEach(seg=>{
+    if(seg&&seg.raw)ranges.push([seg.index,seg.index+seg.raw.length]);
+  });
+  if(!ranges.length)return [];
+  ranges.sort((a,b)=>a[0]-b[0]||b[1]-a[1]);
+  const merged=[ranges[0]];
+  for(let i=1;i<ranges.length;i++){
+    const last=merged[merged.length-1];
+    if(ranges[i][0]<=last[1])last[1]=Math.max(last[1],ranges[i][1]);
+    else merged.push(ranges[i]);
+  }
+  return merged;
+}
+function isBoundaryBeforeCodeV180(text,pos){
+  if(pos<=0)return true;
+  const prev=text[pos-1];
+  if(isAsciiAlnumV180(prev)||'._$'.indexOf(prev)>=0)return false;
+  if(prev===' '||prev==='\t'||prev==='\n'){
+    let j=pos-1;while(j>=0&&(text[j]===' '||text[j]==='\t'||text[j]==='\n'))j--;
+    if(j<0)return true;
+    const c=text[j];
+    return isCjkV180(c)||':：;；?？。!！.\n({})])'.indexOf(c)>=0;
+  }
+  return isCjkV180(prev)||':：;；?？。!！.\n({})])'.indexOf(prev)>=0;
+}
+function hasLongPlainEnglishRunV180(cand){
+  const stripped=String(cand||'').replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,' ');
+  const words=stripped.match(/[A-Za-z]+/g)||[];
+  let run=0;
+  for(let i=0;i<words.length;i++){
+    const w=words[i];
+    if(CODE_JAVA_CPP_KW_V180.has(w))run=0;
+    else{run++;if(run>=5)return true}
+  }
+  return false;
+}
+function isStrongCodeCandidateV180(cand){
+  const c=String(cand||'').trim();
+  if(c.length<8||hasAmbiguousSingleLineSyntaxV180(c))return false;
+  const hasKwBlock=c.indexOf('{')>=0&&c.indexOf('}')>=0&&CODE_BLOCK_HEAD_RE_V180.test(c);
+  if(hasKwBlock)return true;
+  const semiCount=(c.match(/[;；]/g)||[]).length;
+  if(semiCount>=2&&!hasLongPlainEnglishRunV180(c)&&CODE_STMT_HINTS_V180.some(h=>c.indexOf(h)>=0))return true;
+  return false;
+}
+function scanCodeEndV180(text,start){
+  let i=start,n=text.length,pd=0,bd=0;
+  const hasNl=text.indexOf('\n')>=0;
+  while(i<n){
+    const ch=text[i];
+    if(ch==='"'||ch==="'"){
+      const q=ch;i++;while(i<n){if(text[i]==='\\'){i+=2;continue}if(text[i]===q){i++;break}i++}continue;
+    }
+    if(ch==='/'&&i+1<n&&text[i+1]==='*'){
+      const close=text.indexOf('*/',i+2);i=close<0?n:close+2;continue;
+    }
+    if(ch==='/'&&i+1<n&&text[i+1]==='/'){
+      if(hasNl){const nl=text.indexOf('\n',i+2);i=nl<0?n:nl;continue}
+      return n;
+    }
+    if(ch==='(')pd++;else if(ch===')')pd=Math.max(0,pd-1);
+    else if(ch==='{')bd++;else if(ch==='}'){if(bd===0)return i;bd--}
+    if(ch==='\n'&&pd===0&&bd===0){
+      let jn=i+1;while(jn<n&&(text[jn]===' '||text[jn]==='\t'))jn++;
+      if(jn<n&&(text[jn]==='\n'||isCjkV180(text[jn])))return i;
+    }
+    if(pd===0&&bd<=1&&isCjkV180(ch)){
+      let j=i-1;while(j>=start&&/\s/.test(text[j]))j--;
+      const prev=j>=start?text[j]:'';
+      const tail=text.slice(i,Math.min(i+18,n));
+      if(prev===';'||prev==='；'||prev==='}'||(bd===1&&prev===')'))return i;
+      if(CODE_TRAILING_CJK_V180.some(p=>tail.startsWith(p)))return i;
+    }
+    if(pd===0&&bd===0&&isAsciiLetterV180(ch)){
+      let j=i-1;while(j>=start&&/\s/.test(text[j]))j--;
+      const prev=j>=start?text[j]:'';
+      if((prev==='}'||prev===';')&&CODE_EN_SUFFIX_RE_V180.test(text.slice(i)))return i;
+    }
+    i++;
+  }
+  return n;
+}
+function findCodeSpansInGapV180(text){
+  const spans=[],n=text.length;
+  let searchFrom=0;
+  while(searchFrom<n){
+    let bestStart=-1,bestEnd=-1,pos=searchFrom;
+    while(pos<n&&bestStart<0){
+      let earliest=null;
+      for(let p=0;p<CODE_START_PATTERNS_V180.length;p++){
+        const re=CODE_START_PATTERNS_V180[p];re.lastIndex=pos;
+        const m=re.exec(text);
+        if(m&&(!earliest||m.index<earliest.index))earliest=m;
+      }
+      if(!earliest)break;
+      const s=earliest.index;
+      if(!isBoundaryBeforeCodeV180(text,s)){pos=s+1;continue}
+      let end=Math.min(scanCodeEndV180(text,s),n);
+      while(end>s&&/\s/.test(text[end-1]))end--;
+      const cand=text.slice(s,end);
+      if(isStrongCodeCandidateV180(cand)){bestStart=s;bestEnd=end}
+      else pos=s+1;
+    }
+    if(bestStart<0||bestEnd<=bestStart)break;
+    spans.push([bestStart,bestEnd]);searchFrom=bestEnd;
+  }
+  return spans;
+}
+function parsePlainCodeSegmentsV180(text,autoDetect){
+  if(!text)return [];
+  if(!autoDetect||!text.trim())return text.trim()?[{type:'prose',text}]:[];
+  const protectedRanges=collectProtectedRangesV180(text);
+  const gaps=[];let cur=0;
+  protectedRanges.forEach(([s,e])=>{if(s>cur)gaps.push([cur,s,false]);gaps.push([s,e,true]);cur=e});
+  if(cur<text.length)gaps.push([cur,text.length,false]);
+  const rawSegs=[];
+  gaps.forEach(([gs,ge,isProt])=>{
+    const slice=text.slice(gs,ge);
+    if(isProt){rawSegs.push({type:'prose',text:slice});return}
+    const spans=findCodeSpansInGapV180(slice);
+    if(!spans.length){rawSegs.push({type:'prose',text:slice});return}
+    let last=0;
+    spans.forEach(([s,e])=>{
+      if(s>last)rawSegs.push({type:'prose',text:slice.slice(last,s)});
+      const code=slice.slice(s,e);
+      rawSegs.push({type:'code',code:formatCStyleCodeV180(code),language:guessCodeLangV180(code)});
+      last=e;
+    });
+    if(last<slice.length)rawSegs.push({type:'prose',text:slice.slice(last)});
+  });
+  const merged=[];
+  rawSegs.forEach(seg=>{
+    if(seg.type==='prose'&&merged.length&&merged[merged.length-1].type==='prose')merged[merged.length-1].text+=seg.text;
+    else merged.push(seg);
+  });
+  return merged.filter(seg=>seg.type==='code'||seg.text.trim().length>0);
+}
+function guessCodeLangV180(code){
+  if(/#include\b|std::|->|printf\s*\(|scanf\s*\(/.test(code))return 'cpp';
+  return 'java';
+}
+function splitFenceSegmentsV180(rawText,opts){
+  const autoDetect=!!(opts&&opts.autoDetect);
+  const formatSingleLine=!!(opts&&opts.formatSingleLine);
+  const text=String(rawText||'').replace(/\r\n/g,'\n').replace(/\r/g,'\n');
+  if(!text.trim())return [];
+  const lines=text.split('\n'),out=[];
+  let prose='';
+  const flushProse=()=>{
+    if(prose){out.push(...parsePlainCodeSegmentsV180(prose,autoDetect));prose=''}
+  };
+  let i=0;
+  while(i<lines.length){
+    const open=CODE_FENCE_LINE_RE_V180.exec(lines[i]);
+    if(!open){prose=prose?prose+'\n'+lines[i]:lines[i];i++;continue}
+    flushProse();
+    const marker=open[1],lang=(open[2]||'').trim().toLowerCase();
+    i++;
+    const codeLines=[];
+    while(i<lines.length){
+      const close=CODE_FENCE_LINE_RE_V180.exec(lines[i]);
+      if(close&&!close[2]&&close[1][0]===marker[0]&&close[1].length>=marker.length){i++;break}
+      codeLines.push(lines[i]);i++;
+    }
+    const rawCode=codeLines.join('\n').replace(/^\n+|\n+$/g,'');
+    if(rawCode){
+      const shouldFormat=formatSingleLine&&rawCode.indexOf('\n')<0&&CODE_BRACE_LANGS_V180.has(lang)&&rawCode.indexOf('{')>=0&&rawCode.indexOf('}')>=0&&!hasAmbiguousSingleLineSyntaxV180(rawCode);
+      out.push({type:'code',code:shouldFormat?formatCStyleCodeV180(rawCode):rawCode,language:lang||guessCodeLangV180(rawCode)});
+    }
+  }
+  flushProse();
+  return out;
+}
+function findInlineCodeHighlightsV180(text){
+  const str=String(text||''),spans=[],n=str.length;
+  let i=0;
+  while(i<n){
+    const ch=str[i];
+    if(ch==='/'&&i+1<n&&str[i+1]==='/'){
+      const prev=i>0?str[i-1]:null;
+      if(prev===null||/\s/.test(prev)||prev==='('||prev==='（'){
+        let end=str.indexOf('\n',i);if(end<0)end=n;
+        spans.push({start:i,end,kind:'COMMENT'});i=end;
+      }else i++;
+    }else if(ch==='/'&&i+1<n&&str[i+1]==='*'){
+      const close=str.indexOf('*/',i+2);
+      if(close>=0){spans.push({start:i,end:close+2,kind:'COMMENT'});i=close+2}else i++;
+    }else if(ch==='"'){
+      let j=i+1;while(j<n&&str[j]!=='\n'){if(str[j]==='\\'){j+=2;continue}if(str[j]==='"')break;j++}
+      if(j<n&&str[j]==='"'&&j-i<=400){spans.push({start:i,end:j+1,kind:'STRING'});i=j+1}else i++;
+    }else if(ch==="'"){
+      let j=i+1;if(j<n&&str[j]==='\\')j+=2;else if(j<n)j++;
+      if(j<n&&str[j]==="'"&&j-i<=8){spans.push({start:i,end:j+1,kind:'CHAR'});i=j+1}else i++;
+    }else if(ch==='@'&&i+1<n&&isIdentStartV180(str[i+1])&&(i===0||/\s|\(|（|\{/.test(str[i-1]))){
+      let j=i+2;while(j<n&&isIdentPartV180(str[j]))j++;
+      spans.push({start:i,end:j,kind:'ANNOTATION'});i=j;
+    }else if(ch==='#'&&str.startsWith('#include',i)&&(i===0||/\s|\(|（/.test(str[i-1]))){
+      spans.push({start:i,end:i+8,kind:'ANNOTATION'});i+=8;
+    }else if(isIdentStartV180(ch)){
+      let j=i+1;while(j<n&&isIdentPartV180(str[j]))j++;
+      if(CODE_JAVA_CPP_KW_V180.has(str.slice(i,j)))spans.push({start:i,end:j,kind:'KEYWORD'});
+      i=j;
+    }else i++;
+  }
+  return spans;
+}
+function highlightInlineSliceV180(text){
+  const str=String(text||'');
+  if(!str||CODE_BARE_LATEX_RE_V180.test(str))return esc(str).replace(/\n/g,'<br>');
+  const spans=findInlineCodeHighlightsV180(str);
+  if(!spans.length)return esc(str).replace(/\n/g,'<br>');
+  let out='',last=0;
+  spans.forEach(s=>{
+    if(s.start>last)out+=esc(str.slice(last,s.start)).replace(/\n/g,'<br>');
+    const cls=s.kind==='KEYWORD'?'q-tok-kw':(s.kind==='STRING'||s.kind==='CHAR')?'q-tok-str':s.kind==='COMMENT'?'q-tok-cmt':'q-tok-ann';
+    out+=`<span class="${cls}">${esc(str.slice(s.start,s.end)).replace(/\n/g,'<br>')}</span>`;
+    last=s.end;
+  });
+  if(last<str.length)out+=esc(str.slice(last)).replace(/\n/g,'<br>');
+  return out;
+}
+function highlightCodeHtmlV180(code,language){
+  const src=String(code||'');
+  if(!src)return '';
+  const lang=String(language||'').trim().toLowerCase();
+  const isPy=lang==='python'||lang==='py';
+  const isSql=lang==='sql';
+  const isPlain=lang==='text'||lang==='txt'||lang==='csv'||lang==='md'||lang==='markdown';
+  if(isPlain)return esc(src);
+  let out='',i=0,n=src.length;
+  while(i<n){
+    const ch=src[i];
+    if(isPy&&ch==='#'){
+      let end=src.indexOf('\n',i);if(end<0)end=n;
+      out+=`<span class="q-tok-cmt">${esc(src.slice(i,end))}</span>`;i=end;
+    }else if(isSql&&ch==='-'&&i+1<n&&src[i+1]==='-'){
+      let end=src.indexOf('\n',i);if(end<0)end=n;
+      out+=`<span class="q-tok-cmt">${esc(src.slice(i,end))}</span>`;i=end;
+    }else if(!isPy&&ch==='/'&&i+1<n&&src[i+1]==='/'){
+      let end=src.indexOf('\n',i);if(end<0)end=n;
+      out+=`<span class="q-tok-cmt">${esc(src.slice(i,end))}</span>`;i=end;
+    }else if(!isPy&&ch==='/'&&i+1<n&&src[i+1]==='*'){
+      const close=src.indexOf('*/',i+2),end=close<0?n:close+2;
+      out+=`<span class="q-tok-cmt">${esc(src.slice(i,end))}</span>`;i=end;
+    }else if(ch==='"'||ch==="'"){
+      const q=ch;let j=i+1;
+      while(j<n){if(src[j]==='\\'){j+=2;continue}if(src[j]===q){j++;break}j++}
+      j=Math.min(j,n);out+=`<span class="q-tok-str">${esc(src.slice(i,j))}</span>`;i=j;
+    }else if(!isPy&&!isSql&&ch==='#'&&i+1<n&&isIdentStartV180(src[i+1])){
+      let j=i+2;while(j<n&&isIdentPartV180(src[j]))j++;
+      out+=`<span class="q-tok-ann">${esc(src.slice(i,j))}</span>`;i=j;
+    }else if(!isSql&&ch==='@'&&i+1<n&&isIdentStartV180(src[i+1])){
+      let j=i+2;while(j<n&&isIdentPartV180(src[j]))j++;
+      out+=`<span class="q-tok-ann">${esc(src.slice(i,j))}</span>`;i=j;
+    }else if(isAsciiDigitV180(ch)&&(i===0||!isIdentPartV180(src[i-1]))){
+      let j=i+1;while(j<n&&(isAsciiAlnumV180(src[j])||(src[j]==='.'&&j+1<n&&isAsciiDigitV180(src[j+1]))))j++;
+      out+=`<span class="q-tok-num">${esc(src.slice(i,j))}</span>`;i=j;
+    }else if(isIdentStartV180(ch)){
+      let j=i+1;while(j<n&&isIdentPartV180(src[j]))j++;
+      const word=src.slice(i,j);
+      const hit=isPy?CODE_PYTHON_KW_V180.has(word):isSql?CODE_SQL_KW_V180.has(word.toUpperCase()):CODE_JAVA_CPP_KW_V180.has(word);
+      out+=hit?`<span class="q-tok-kw">${esc(word)}</span>`:esc(word);i=j;
+    }else{out+=esc(ch);i++}
+  }
+  return out;
+}
+function renderInlineMathWithCodeV180(raw,highlightInline){
+  const text=String(raw||'');
+  if(!text)return '';
+  const segments=extractFormulaSegmentsV56(text);
+  const paint=highlightInline?highlightInlineSliceV180:s=>esc(s).replace(/\n/g,'<br>');
+  if(!segments.length)return paint(text);
+  let out='',last=0;
+  segments.forEach(seg=>{
+    if(seg.index<last)return;
+    out+=paint(text.slice(last,seg.index));
+    out+=renderFormulaSegmentV56(seg);
+    last=seg.index+seg.raw.length;
+  });
+  out+=paint(text.slice(last));
+  return out;
+}
+function renderQuestionContent(s,mode='stem'){
   ensureRichQuestionContentStylesV55();
   const raw=String(s||'');
   const tableRe=/【DOCX表格开始】[\s\S]*?【DOCX表格结束】/g;
   let out='',last=0,m;
   while((m=tableRe.exec(raw))){
-    out+=renderQuestionInlineRichTextV55(raw.slice(last,m.index));
+    out+=renderQuestionInlineRichTextV55(raw.slice(last,m.index),mode);
     out+=renderDocxTableBlockV55(m[0]);
     last=tableRe.lastIndex;
   }
-  out+=renderQuestionInlineRichTextV55(raw.slice(last));
+  out+=renderQuestionInlineRichTextV55(raw.slice(last),mode);
   return out;
 }
-function renderQuestionInlineRichTextV55(raw){
+function renderQuestionInlineRichTextV55(raw,mode='stem'){
   raw=String(raw||'');
   const re=/!\[([^\]]{0,120})\]\((data:image\/(?:png|jpeg|jpg|gif|webp|bmp);base64,[^)]+)\)/g;
   let out='',last=0,m;
   while((m=re.exec(raw))){
-    out+=renderCodeAwareTextV5910(raw.slice(last,m.index));
+    out+=renderCodeAwareTextV5910(raw.slice(last,m.index),mode);
     const alt=m[1]||'题目图片';
     const src=m[2];
     out+=`<figure class="question-media question-rich-media"><img class="question-image" src="${esc(src)}" alt="${esc(alt)}" loading="lazy"></figure>`;
     last=re.lastIndex;
   }
-  out+=renderCodeAwareTextV5910(raw.slice(last));
+  out+=renderCodeAwareTextV5910(raw.slice(last),mode);
   scheduleMathJaxTypesetV56();
   return out;
 }
 
-function renderCodeAwareTextV5910(raw){
+function renderCodeAwareTextV5910(raw,mode='stem'){
   const text=normalizeJsonMultilineTextV5910(raw);
+  if(isCodeHighlightEnabledV180()){
+    const isAnalysis=mode==='analysis';
+    const isOption=mode==='option';
+    const segs=splitFenceSegmentsV180(text,{autoDetect:!isAnalysis,formatSingleLine:!isAnalysis});
+    return segs.map(seg=>{
+      if(seg.type==='code'){
+        const langAttr=seg.language?` data-language="${esc(seg.language)}"`:'';
+        if(isOption)return `<span class="q-code-option"${langAttr}>${highlightCodeHtmlV180(seg.code,seg.language)}</span>`;
+        return `<pre class="q-code-block"${langAttr}><code>${highlightCodeHtmlV180(seg.code,seg.language)}</code></pre>`;
+      }
+      if(isAnalysis){
+        return seg.text.split(/(`[^`\n]+`)/g).map(part=>{
+          if(part.length>1&&part.startsWith('`')&&part.endsWith('`'))return `<code>${highlightInlineSliceV180(part.slice(1,-1))}</code>`;
+          return renderInlineMathWithCodeV180(part,true);
+        }).join('');
+      }
+      return renderInlineMathWithCodeV180(seg.text,false);
+    }).join('');
+  }
   const re=/```([^\n\r`]*)[\r\n]?([\s\S]*?)```/g;
   let out='',last=0,m;
   while((m=re.exec(text))){
@@ -11165,7 +11734,7 @@ function questionHtml(q,examMode,idx=0,optionOrder=null){
   const categoryTag=category===label(q.type)?'':`<span class="pill">${esc(category||'未分类')}</span>`;
   const meta=`<div class="qmeta"><span class="pill">${label(q.type)}</span>${categoryTag}${examMode?`<span class="pill">${scoreOf(q)}分</span>`:''}</div><div class="question-title">${examMode?idx+'. ':''}${renderQuestionBodyV83(q)}</div>`;
   if(q.type==='cloze'){
-    const groups=(q.clozeItems||[]).map((item,index)=>`<div class="cloze-item-v391" data-cloze-index="${index}"><b>第${esc(item.number)}空</b><div class="options">${(item.options||[]).map(option=>`<label class="option" data-key="${esc(option.key)}"><input type="radio" name="q_${esc(q.id)}_${index}" value="${esc(option.key)}"><span class="option-key">${esc(option.key)}.</span><span class="option-text">${renderQuestionContent(option.text)}</span></label>`).join('')}</div></div>`).join('');
+    const groups=(q.clozeItems||[]).map((item,index)=>`<div class="cloze-item-v391" data-cloze-index="${index}"><b>第${esc(item.number)}空</b><div class="options">${(item.options||[]).map(option=>`<label class="option" data-key="${esc(option.key)}"><input type="radio" name="q_${esc(q.id)}_${index}" value="${esc(option.key)}"><span class="option-key">${esc(option.key)}.</span><span class="option-text">${renderQuestionContent(option.text,'option')}</span></label>`).join('')}</div></div>`).join('');
     return meta+`<div class="cloze-list-v391">${groups||'<div class="notice warn">完形填空缺少空位，请先在题库核对中补全。</div>'}</div>`;
   }
   if(isMultiBlankQuestionV58914(q)){
@@ -11206,7 +11775,7 @@ function blankAnswersFromDetailV58914(detail){const direct=normalizeBlankAnswers
 function blankUserAnswersFromDetailV58914(detail){const direct=Array.isArray(detail&&detail.userBlankAnswers)?detail.userBlankAnswers.map(value=>String(value??'')):null;if(direct&&direct.length)return direct;if(Array.isArray(detail&&detail.userAnswer)&&blankAnswersFromDetailV58914(detail).length)return detail.userAnswer.map(value=>String(value??''));if(direct)return direct;return Array.isArray(detail&&detail.chosen)?detail.chosen.map(value=>String(value??'')):[]}
 function renderMultiBlankComparisonV58914(groups,userAnswers,showUser=true){return `<div class="multi-blank-comparison-v58914">${normalizeBlankAnswersV58914(groups).map((accepted,index)=>`<div class="multi-blank-comparison-row-v58914"><b>第${index+1}空</b>${showUser?`<span>你的答案：${esc(String((userAnswers||[])[index]||'未填写'))}</span>`:''}<span>标准答案：${esc(accepted.join(' / ')||'未提供')}</span></div>`).join('')}</div>`}
 function feedbackAnswerHtmlV58914(q,chosen,optionOrder=null){
-  if(q.type==='cloze')return `<div class="multi-blank-comparison-v58914">${(q.clozeItems||[]).map((item,index)=>{const actual=String((chosen||[])[index]||'').trim().toUpperCase();const expected=item.answer||'未识别';return `<div class="multi-blank-comparison-row-v58914"><b>第${esc(item.number)}空</b><span>你的答案：${esc(actual||'未作答')}</span><span>参考答案：${esc(expected)}${actual&&item.answer?` · ${actual===item.answer?'正确':'错误'}`:''}</span>${item.analysis?`<span>解析：${renderQuestionContent(item.analysis)}</span>`:''}</div>`}).join('')}</div>`;
+  if(q.type==='cloze')return `<div class="multi-blank-comparison-v58914">${(q.clozeItems||[]).map((item,index)=>{const actual=String((chosen||[])[index]||'').trim().toUpperCase();const expected=item.answer||'未识别';return `<div class="multi-blank-comparison-row-v58914"><b>第${esc(item.number)}空</b><span>你的答案：${esc(actual||'未作答')}</span><span>参考答案：${esc(expected)}${actual&&item.answer?` · ${actual===item.answer?'正确':'错误'}`:''}</span>${item.analysis?`<span>解析：${analysisContent(item.analysis)}</span>`:''}</div>`}).join('')}</div>`;
   if(isMultiBlankQuestionV58914(q))return renderMultiBlankComparisonV58914(q.blankAnswers,chosen,true);
   if(normalizeWebQuestionType(q.type)==='short'){
     const user=(chosen||[]).join('；')||'未作答';const reference=(q.answer||[]).join('；')||'未提供';
@@ -11427,7 +11996,7 @@ function renderReciteAnswer(item,q,order){
   const box=$('#p-feedback'),key=practiceItemKeyV8916(item);
   const answers=q.type==='cloze'?q.clozeItems.map(c=>c.answer+(c.analysis?' · '+c.analysis:'')):
     isMultiBlankQuestionV58914(q)?q.blankAnswers.map(a=>a.join(' / ')):displayAnswerKeys(q,q.answer,order);
-  box.innerHTML=`<div class="feedback recite-answer"><b>参考答案</b>　${answers.length?answers.map(renderQuestionContent).join('；'):'未提供'}${q.analysis?'<p>'+choiceContent(q.analysis)+'</p>':''}</div>`;
+  box.innerHTML=`<div class="feedback recite-answer"><b>参考答案</b>　${answers.length?answers.map(v=>renderQuestionContent(v)).join('；'):'未提供'}${q.analysis?'<p>'+analysisContent(q.analysis)+'</p>':''}</div>`;
   if(state.settings.reciteRevealMode==='mask'){
     const tools=document.createElement('div');
     tools.className='actions';
@@ -12486,7 +13055,7 @@ function showAnsweredStateV26(q,st){
     return;
   }
   markOptions('#practice-card',q,st.chosen||[]);
-  $('#p-feedback').innerHTML=`<div class="feedback ${st.revealed?'warn':st.correct?'ok':'bad'}"><b>${st.revealed?'已显示参考答案':st.correct?'✓ 回答正确':'✕ 这题要再看一遍'}</b>${isMultiBlankQuestionV58914(q)?renderMultiBlankComparisonV58914(q.blankAnswers,st.chosen||[],true):'｜'+feedbackAnswerHtmlV58914(q,st.chosen||[],order)}${q.analysis?'<br>解析：'+choiceContent(q.analysis):''}</div>`;
+  $('#p-feedback').innerHTML=`<div class="feedback ${st.revealed?'warn':st.correct?'ok':'bad'}"><b>${st.revealed?'已显示参考答案':st.correct?'✓ 回答正确':'✕ 这题要再看一遍'}</b>${isMultiBlankQuestionV58914(q)?renderMultiBlankComparisonV58914(q.blankAnswers,st.chosen||[],true):'｜'+feedbackAnswerHtmlV58914(q,st.chosen||[],order)}${q.analysis?'<br>解析：'+analysisContent(q.analysis):''}</div>`;
   if(st.grade&&!practice.recite){
     const score=document.createElement('p');
     score.textContent='简答得分 '+st.grade.score+' / '+st.grade.fullScore+(st.grade.note?' · '+st.grade.note:'');
@@ -12503,7 +13072,7 @@ function showSubjectiveFeedback(item,chosen,reveal){
   const panel=$('#p-feedback');
   panel.innerHTML='<div class="feedback practice-subjective"><b>你的作答</b><div class="q-multiline-text">'+renderQuestionContent(user)+
     '</div><b>参考答案</b><div class="q-multiline-text">'+renderQuestionContent(q.answer.join('；')||'未提供')+'</div>'+
-    (q.analysis?'<b>解析</b><div class="q-multiline-text">'+choiceContent(q.analysis)+'</div>':'')+
+    (q.analysis?'<b>解析</b><div class="q-multiline-text">'+analysisContent(q.analysis)+'</div>':'')+
     '<div class="actions"><button class="primary" id="p-self-right">判为正确</button><button class="danger" id="p-self-wrong">判为错误</button></div></div>';
   $('#p-submit').disabled=true;
   $('#p-reveal').disabled=true;
@@ -14074,7 +14643,7 @@ function submitExam(auto){
 function renderExamResult(rec){
   const typeRows=Object.entries(rec.byType||{}).map(([t,v])=>`<tr><td>${label(t)}</td><td>${t==="short"&&examPending(rec).length?"待评":v.correct+"/"+v.total}</td><td>${t==="short"&&examPending(rec).length?"—":Number(v.score.toFixed(2))+" / "+v.fullScore}</td></tr>`).join('');
   let html=`<div class="exam-focus-head"><div><b>考试结果</b><span>${esc(rec.name||'模拟考试')}</span></div><div class="exam-head-actions"><button class="primary focus-mini-btn" id="exam-back-setup" type="button">返回考试设置</button></div></div><div class="score-card"><div class="metric"><span>${rec.passed===null?"已评得分":"得分"}</span><b>${reviewScoreText(rec)}</b></div><div class="metric"><span>结果</span><b>${rec.passed===null?'待评':rec.passed?'合格':'未合格'}</b></div><div class="metric"><span>${rec.passed===null?"待评题数":"得分率"}</span><b>${rec.passed===null?examPending(rec).length:pct(rate(rec))}</b></div><div class="metric"><span>用时</span><b>${rec.duration}秒</b></div></div><div class="notice ${rec.passed===null?'':rec.passed?'ok':'warn'}">${esc(rec.name||'模拟考试')}：及格线 ${rec.passScore} 分，${rec.autoSubmitted?'系统已自动交卷。':'已交卷。'}</div>${typeRows?`<div class="table-wrap"><table><thead><tr><th>题型</th><th>正确</th><th>得分</th></tr></thead><tbody>${typeRows}</tbody></table></div>`:''}`;
-  exam.items.forEach((item,i)=>{const q=examQuestionV113(item),key=examItemKeyV113(item),ans=exam.answers[key]||[],order=sessionOptionOrder(exam,item);html+=`<div class="exam-q" data-result-qid="${esc(key)}">${questionHtml(examRenderQuestionV113(item),true,i+1,order)}<div class="feedback ${q.type==="short"?"":sameAnswerForQuestion(q,ans,q.answer)?'ok':'bad'}">${feedbackAnswerHtmlV58914(q,ans,order)}${q.analysis?'<br>解析：'+choiceContent(q.analysis):''}</div></div>`});
+  exam.items.forEach((item,i)=>{const q=examQuestionV113(item),key=examItemKeyV113(item),ans=exam.answers[key]||[],order=sessionOptionOrder(exam,item);html+=`<div class="exam-q" data-result-qid="${esc(key)}">${questionHtml(examRenderQuestionV113(item),true,i+1,order)}<div class="feedback ${q.type==="short"?"":sameAnswerForQuestion(q,ans,q.answer)?'ok':'bad'}">${feedbackAnswerHtmlV58914(q,ans,order)}${q.analysis?'<br>解析：'+analysisContent(q.analysis):''}</div></div>`});
   $('#exam-card').innerHTML=html;
   mountExamGrades($('#exam-card'),rec);
   $('#exam-back-setup').onclick=()=>exitExamFocus();
@@ -14816,14 +15385,14 @@ function recordQuestionHtml(record,d,number){
     if(!item?.options?.length)return '';
     return reviewOptions(item)||item.options.map(o=>`<div><b>${esc(o.key)}.</b> ${choiceContent(o.text)}</div>`).join('');
   }
-  const cloze=(q?.clozeItems||[]).map(item=>`<div><b>第${esc(item.number)}空</b>${options(item)}${item.analysis?`<div class="muted q-multiline-text">${choiceContent(item.analysis)}</div>`:''}</div>`).join('');
+  const cloze=(q?.clozeItems||[]).map(item=>`<div><b>第${esc(item.number)}空</b>${options(item)}${item.analysis?`<div class="muted q-multiline-text">${analysisContent(item.analysis)}</div>`:''}</div>`).join('');
   return `<article><b>第 ${number} 题 · ${esc(d.sourceBankName||record.bankName)} · ${secondsText(d.elapsedMs)}</b>
     ${notices.length?`<div><small>${notices.join(' · ')}</small></div>`:''}
     <div class="q-multiline-text">${renderQuestionBodyV83({question:q?.question||d.question,images:q?.images})}</div>
     ${options(q)}${cloze}
     <p>作答　${renderRecordAnswerCellV58914(d,'user')}　参考　${renderRecordAnswerCellV58914(d,'answer')}</p>
-    ${q?.commonAnalysis&&q.commonAnalysis!==q.analysis?`<div class="muted q-multiline-text">共用解析：${choiceContent(q.commonAnalysis)}</div>`:''}
-    ${q?.analysis?`<div class="muted q-multiline-text">${choiceContent(q.analysis)}</div>`:''}</article>`;
+    ${q?.commonAnalysis&&q.commonAnalysis!==q.analysis?`<div class="muted q-multiline-text">共用解析：${analysisContent(q.commonAnalysis)}</div>`:''}
+    ${q?.analysis?`<div class="muted q-multiline-text">${analysisContent(q.analysis)}</div>`:''}</article>`;
 }
 function showRecord(row,target){
   const record=state.records.find(r=>r.id===row.id)||row;
@@ -14990,6 +15559,8 @@ function applyStudyTheme(){
   const prefs=state.settings.appearance||{};
   const mode=prefs.mode||'light',color=prefs.color||'#2563eb';
   $('#show-ink').checked=prefs.ink!==false;
+  if($('#code-highlight'))$('#code-highlight').checked=!!prefs.codeHighlight;
+  document.documentElement.dataset.codeHighlight=prefs.codeHighlight?'on':'off';
   $('#reading-size').value=prefs.size||'default';
   document.documentElement.dataset.readingSize=$('#reading-size').value;
   $('#study-mode').value=mode;$('#study-color').value=color;
@@ -15056,8 +15627,9 @@ function bindStudy(){
   $('#done-filter').onchange=$('#study-mode-choice').onchange=()=>syncPracticeStartUiV58916(true);
   $('#practice-analysis').onclick=()=>{$('#range-insights').value='scope';$('[data-view="insights"]').click()};
   $('#study-theme').onchange=()=>{
-    state.settings.appearance={size:$('#reading-size').value,ink:$('#show-ink').checked,mode:$('#study-mode').value,color:$('#study-color').value,custom:$('#study-custom').value};
-    applyStudyTheme();saveSilent();
+    state.settings.appearance={size:$('#reading-size').value,ink:$('#show-ink').checked,codeHighlight:!!$('#code-highlight')?.checked,mode:$('#study-mode').value,color:$('#study-color').value,custom:$('#study-custom').value};
+    applyStudyTheme();saveSilent();renderAll();
+    if(typeof practice!=='undefined'&&practice&&!practice.completed&&$('#practice-card'))renderPracticeQuestion();
   };
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyStudyTheme);
   for(const event of ['blur','focus'])window.addEventListener(event,()=>{
@@ -15407,14 +15979,16 @@ function editStudyNote(item,refresh,excerpt=''){
   dialog.showModal();pauseStudyForDialog(dialog,item);renderExcerpts();
 }
 function studyMarkdown(text){
+  const highlightOn=isCodeHighlightEnabledV180();
+  if(highlightOn)ensureRichQuestionContentStylesV55();
   return String(text).split(/(```[\s\S]*?```)/g).map((part,i)=>{
-    if(i%2)return renderCodeAwareTextV5910(part);
+    if(i%2)return renderCodeAwareTextV5910(part,highlightOn?'analysis':'stem');
     return part.split('\n').map(line=>{
       const heading=/^#{1,6}\s+/.test(line);
       const html=line.replace(/^#{1,6}\s+/,'').replace(/^[-*]\s+/,'• ').split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map(s=>{
-        if(s.startsWith('**')&&s.endsWith('**'))return '<strong>'+renderInlineMathTextV56(s.slice(2,-2))+'</strong>';
-        if(s.length>1&&s.startsWith('`')&&s.endsWith('`'))return '<code>'+esc(s.slice(1,-1))+'</code>';
-        return renderInlineMathTextV56(s);
+        if(s.startsWith('**')&&s.endsWith('**'))return '<strong>'+(highlightOn?renderInlineMathWithCodeV180(s.slice(2,-2),true):renderInlineMathTextV56(s.slice(2,-2)))+'</strong>';
+        if(s.length>1&&s.startsWith('`')&&s.endsWith('`'))return '<code>'+(highlightOn?highlightInlineSliceV180(s.slice(1,-1)):esc(s.slice(1,-1)))+'</code>';
+        return highlightOn?renderInlineMathWithCodeV180(s,true):renderInlineMathTextV56(s);
       }).join('');
       return heading?'<strong>'+html+'</strong>':html;
     }).join('<br>');
