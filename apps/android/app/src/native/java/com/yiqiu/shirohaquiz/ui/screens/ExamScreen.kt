@@ -855,10 +855,6 @@ private fun ActiveExamPanel(
     val questionInk = rememberQuestionInkController(examQuestion) { strokes ->
         QuizRepository.saveQuestionInkAnnotations(examQuestion, strokes, fromExam = true)
     }
-    LaunchedEffect(showInkOnDevice, questionInk) {
-        questionInk.visible = showInkOnDevice
-            if (!showInkOnDevice) questionInk.changeEnabled(false)
-    }
     val questionCardModifier = if (QuizRepository.swipeNavigationEnabled && !questionInk.enabled) {
         Modifier.questionSwipeNavigation(
             onSwipeLeft = { QuizRepository.nextExamQuestion() },

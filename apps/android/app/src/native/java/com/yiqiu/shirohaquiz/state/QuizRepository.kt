@@ -267,6 +267,7 @@ object QuizRepository {
     private const val KEY_TABLET_SIDE_NAVIGATION_ENABLED = "tablet_side_navigation_enabled"
     private const val KEY_TABLET_NAVIGATION_MODE = "tablet_navigation_mode"
     private const val KEY_PHONE_INK_ANNOTATIONS_ENABLED = "phone_ink_annotations_enabled"
+    private const val KEY_INK_VISIBLE = "ink_visible"
     private const val KEY_QUESTION_ID_INTEGRITY_MIGRATION_VERSION = "question_id_integrity_migration_version"
     private const val QUESTION_ID_INTEGRITY_MIGRATION_VERSION = 1
     private const val KEY_QUESTION_FONT_SIZE_MODE = "question_font_size_mode"
@@ -434,6 +435,8 @@ object QuizRepository {
     internal var tabletNavigation by mutableStateOf(TabletNavigation.AUTO)
         private set
     var phoneInkAnnotationsEnabled by mutableStateOf(false)
+        private set
+    var inkVisible by mutableStateOf(true)
         private set
     var questionFontSizeMode by mutableStateOf("standard")
         private set
@@ -740,6 +743,7 @@ object QuizRepository {
             ?: if (prefs.getBoolean(KEY_TABLET_SIDE_NAVIGATION_ENABLED, false)) TabletNavigation.SIDE
             else TabletNavigation.AUTO
         phoneInkAnnotationsEnabled = prefs.getBoolean(KEY_PHONE_INK_ANNOTATIONS_ENABLED, context.resources.configuration.smallestScreenWidthDp >= 600)
+        inkVisible = prefs.getBoolean(KEY_INK_VISIBLE, true)
         questionFontSizeMode = normalizeReadingSizeMode(prefs.getString(KEY_QUESTION_FONT_SIZE_MODE, "standard"))
         optionFontSizeMode = normalizeReadingSizeMode(prefs.getString(KEY_OPTION_FONT_SIZE_MODE, "standard"))
         compactOptionsEnabled = prefs.getBoolean(KEY_COMPACT_OPTIONS_ENABLED, false)
@@ -3357,6 +3361,12 @@ object QuizRepository {
             .putString(KEY_TABLET_NAVIGATION_MODE, mode.name)
             .remove(KEY_TABLET_SIDE_NAVIGATION_ENABLED)
             .apply()
+    }
+
+    fun rememberInkVisibility(visible: Boolean) {
+        inkVisible = visible
+        requireNotNull(appContext).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_INK_VISIBLE, visible).apply()
     }
 
     fun setPhoneInkAnnotationsEnabled(context: Context, enabled: Boolean) {

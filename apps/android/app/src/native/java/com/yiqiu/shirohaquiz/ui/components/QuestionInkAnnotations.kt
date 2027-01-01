@@ -44,6 +44,7 @@ import com.yiqiu.shirohaquiz.importer.model.InkGeometry
 import com.yiqiu.shirohaquiz.importer.model.InkPoint
 import com.yiqiu.shirohaquiz.importer.model.InkStroke
 import com.yiqiu.shirohaquiz.importer.model.Question
+import com.yiqiu.shirohaquiz.state.QuizRepository
 import kotlinx.coroutines.delay
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -62,20 +63,36 @@ private object InkSessionOptions {
 /** In-memory edits with debounced persistence; page exit/background enqueues pending changes. */
 class QuestionInkController internal constructor(
     initial: List<InkStroke>,
+    initiallyVisible: Boolean = true,
+    private val rememberVisibility: (Boolean) -> Unit = {},
     private val persist: (List<InkStroke>) -> Boolean
 ) {
-    var enabled by mutableStateOf(InkSessionOptions.enabled)
+    var enabled by mutableStateOf(initiallyVisible && InkSessionOptions.enabled)
         private set
     var drawWithFinger by mutableStateOf(InkSessionOptions.drawWithFinger)
         private set
     var colorArgb by mutableStateOf(InkSessionOptions.color)
         private set
-    fun changeEnabled(value: Boolean) { enabled = value; InkSessionOptions.enabled = value; if (value) visible = true }
+    fun changeEnabled(value: Boolean) {
+        if (value && !visible) {
+            visible = true
+            rememberVisibility(true)
+        }
+        if (!value) cancelGesture()
+        enabled = value
+        InkSessionOptions.enabled = value
+    }
+    fun changeVisibility(value: Boolean) {
+        if (!value) changeEnabled(false)
+        visible = value
+        rememberVisibility(value)
+    }
     fun changeFingerMode(value: Boolean) { drawWithFinger = value; InkSessionOptions.drawWithFinger = value }
     fun chooseColor(value: Long) { colorArgb = value; InkSessionOptions.color = value }
     internal var tool by mutableStateOf(InkSessionOptions.tool)
         private set
-    var visible by mutableStateOf(true)
+    var visible by mutableStateOf(initiallyVisible)
+        private set
     var scratchHeightDp by mutableStateOf(InkSessionOptions.scratchHeight)
         private set
     var strokes by mutableStateOf(initial)
@@ -242,7 +259,14 @@ class QuestionInkController internal constructor(
 @Composable
 fun rememberQuestionInkController(question: Question, onSave: (List<InkStroke>) -> Boolean): QuestionInkController {
     val latestSave by rememberUpdatedState(onSave)
-    val controller = remember(question.id) { QuestionInkController(question.inkStrokes) { latestSave(it) } }
+    val showTools = QuizRepository.phoneInkAnnotationsEnabled
+    val controller = remember(question.id, showTools) {
+        QuestionInkController(
+            question.inkStrokes,
+            showTools && QuizRepository.inkVisible,
+            QuizRepository::rememberInkVisibility
+        ) { latestSave(it) }.also { if (!showTools) it.changeEnabled(false) }
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(controller, controller.strokes, controller.dirty) {
         if (controller.dirty) {
@@ -281,7 +305,7 @@ fun QuestionInkToolbar(controller: QuestionInkController, showForDevice: Boolean
                 Text(if (controller.enabled) "关闭书写" else "✎ 触控笔批注")
             }
             if (controller.strokes.isNotEmpty()) {
-                TextButton(onClick = { controller.visible = !controller.visible }) {
+                TextButton(onClick = { controller.changeVisibility(!controller.visible) }) {
                     Text(if (controller.visible) "隐藏笔迹" else "显示笔迹")
                 }
                 Text("${controller.strokes.size} 笔", style = MaterialTheme.typography.labelSmall)

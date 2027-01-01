@@ -1370,10 +1370,6 @@ fun PracticeScreen(
         val questionInk = rememberQuestionInkController(question) { strokes ->
             QuizRepository.saveQuestionInkAnnotations(question, strokes, fromExam = false)
         }
-        LaunchedEffect(showInkOnDevice, questionInk) {
-            questionInk.visible = showInkOnDevice
-            if (!showInkOnDevice) questionInk.changeEnabled(false)
-        }
         val questionCardModifier = if (QuizRepository.swipeNavigationEnabled && !questionInk.enabled) {
             Modifier.questionSwipeNavigation(
                 onSwipeLeft = {
