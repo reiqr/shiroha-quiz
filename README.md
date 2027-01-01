@@ -289,7 +289,17 @@ AI 练习回归位于 `test/web-ai-practice/`，需要 Node、Playwright 和可�
 - [@lyoualker-sudo](https://github.com/lyoualker-sudo) —— 为原生 Android 版实现离线 KaTeX 公式排版，并补充渲染回退、无障碍与测试题库（[PR #147](https://github.com/reiqr/shiroha-quiz/pull/147)）
 - [@suiren0219](https://github.com/suiren0219) —— 实现 Web 和原生 Android 获取与选择 AI 模型列表、Web 多题库 JSON 识别与拆分导入（[PR #163](https://github.com/reiqr/shiroha-quiz/pull/163)）
 - [@Anyeling0620](https://github.com/Anyeling0620) —— 补充 Web AI 辅助整理超限提示与边界测试，实现大文本自动分段和结果合并（[PR #162](https://github.com/reiqr/shiroha-quiz/pull/162)、[PR #165](https://github.com/reiqr/shiroha-quiz/pull/165)）
-- [@HHL-IO](https://github.com/HHL-IO) —— 修复原生 Android 练习和考试中滑动切题时新题回弹、切题后页面未回顶的问题（[PR #173](https://github.com/reiqr/shiroha-quiz/pull/173)），并反馈「继续本轮」将离开时间计入练习时长的问题（[#172](https://github.com/reiqr/shiroha-quiz/issues/172)）。提供重导修订版题库时的题目匹配、逐题确认、撤销方案和测试（[需求 #174](https://github.com/reiqr/shiroha-quiz/issues/174)、[Android #175](https://github.com/reiqr/shiroha-quiz/pull/175)、[Web #179](https://github.com/reiqr/shiroha-quiz/pull/179)）
+- [@HHL-IO](https://github.com/HHL-IO)
+  - 提出用修订版更新已有题库的需求（[#174](https://github.com/reiqr/shiroha-quiz/issues/174)），并为 [Android（PR #175）](https://github.com/reiqr/shiroha-quiz/pull/175) 和 [桌面 Web（PR #179）](https://github.com/reiqr/shiroha-quiz/pull/179) 贡献新旧题目匹配、存疑题逐道确认、学习进度保留、撤销与回归测试。
+  - 修复 Android 练习和考试滑动切题时的回弹和页面未回顶问题（[PR #173](https://github.com/reiqr/shiroha-quiz/pull/173)），反馈「继续本轮」误计离开时长的问题（[#172](https://github.com/reiqr/shiroha-quiz/issues/172)）。
+  - 提出双端代码排版与语法高亮方案，分享原型及平板试用经验（[讨论 #180](https://github.com/reiqr/shiroha-quiz/issues/180)）。
+
+**近期建议与问题反馈**
+
+- [@jiuz-z](https://github.com/jiuz-z) 提出通过 WebDAV 在多端同步题库并提示冲突（[#158](https://github.com/reiqr/shiroha-quiz/issues/158)）。
+- [@hateberd](https://github.com/hateberd) 建议删除题库后保留历史作答记录（[#176](https://github.com/reiqr/shiroha-quiz/issues/176)）。
+- [@jiuyuanzzz](https://github.com/jiuyuanzzz) 反馈导入时题干括号内的数字丢失（[#177](https://github.com/reiqr/shiroha-quiz/issues/177)）。
+- [@zc9277002-alt](https://github.com/zc9277002-alt) 建议批量练习各组沿用「只看错题」的选择（[#178](https://github.com/reiqr/shiroha-quiz/issues/178)）。
 
 </details>
 
