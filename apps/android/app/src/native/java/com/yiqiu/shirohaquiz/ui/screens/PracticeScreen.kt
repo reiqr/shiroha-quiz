@@ -1507,7 +1507,7 @@ fun PracticeScreen(
                     else if (isBatchBeforeSubmit && QuizRepository.practiceBatchAutoNextEnabled)
                         scheduleBatchAutoNextAfterSelect(currentSessionKey, QuizRepository.practiceIndex)
                 }
-            } else MathText(
+            } else com.yiqiu.shirohaquiz.ui.components.QuestionCodeText(
                 text = question.question,
                 modifier = (if (QuizRepository.screenReaderAssistEnabled) {
                     Modifier.semantics {
@@ -1887,7 +1887,8 @@ fun PracticeScreen(
                         ?.let { com.yiqiu.shirohaquiz.importer.model.OptionPictures.compose(formatAnalysisForDisplay(practiceAnalysisForDisplay(com.yiqiu.shirohaquiz.importer.model.OptionPictures.plain(it), displayOptions)), com.yiqiu.shirohaquiz.importer.model.OptionPictures.sources(it)) }
                         ?: "暂无解析",
                     style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    isAnalysis = true
                 )
                 if (reciteRevealed && noteBank != null && (memoryReview || reciteMode == "mask" ||
                     noteBank.recall[question.id]?.reviews?.isNotEmpty() == true)) {
@@ -4413,12 +4414,21 @@ private fun SingleQuestionAiConversationCard(messages: List<SingleQuestionAiChat
                         shape = RoundedCornerShape(14.dp),
                         color = if (message.isUser) ShirohaColors.BrandPrimarySoft else ShirohaColors.CardWhite78
                     ) {
-                        MathText(
-                            text = formatAnalysisForDisplay(message.content),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        if (message.isUser) {
+                            MathText(
+                                text = formatAnalysisForDisplay(message.content),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        } else {
+                            com.yiqiu.shirohaquiz.ui.components.AnalysisCodeText(
+                                text = formatAnalysisForDisplay(message.content),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             }
@@ -4471,7 +4481,7 @@ private fun SingleQuestionAiResultCard(result: AiSingleQuestionAnalysis) {
                     fontWeight = FontWeight.SemiBold
                 )
             }
-            MathText(
+            com.yiqiu.shirohaquiz.ui.components.AnalysisCodeText(
                 text = formatAnalysisForDisplay(result.analysis),
                 style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant

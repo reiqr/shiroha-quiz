@@ -70,7 +70,7 @@ internal fun OptionPicturesBlock(text: String, label: String, header: (@Composab
             }
         }
         val words = OptionPictures.plain(text)
-        if (header != null && i == 0 && words.isNotBlank()) MathText(text = words, style = MaterialTheme.typography.bodyMedium)
+        if (header != null && i == 0 && words.isNotBlank()) QuestionCodeText(text = words, style = MaterialTheme.typography.bodyMedium, inOption = true)
         Picture(source, title)
         if (remove != null) TextButton(onClick = { remove(i) }) { Text("移除图片") }
     }
@@ -85,11 +85,25 @@ internal fun OptionPicturesBlock(text: String, label: String, header: (@Composab
 }
 
 @Composable
-internal fun OptionRichText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
-    if (!OptionPictures.has(text)) { MathText(text = text, style = style, color = color, modifier = modifier); return }
+internal fun OptionRichText(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    inOption: Boolean = false,
+    isAnalysis: Boolean = false
+) {
+    if (!OptionPictures.has(text)) {
+        if (isAnalysis) AnalysisCodeText(text = text, style = style, color = color, modifier = modifier)
+        else QuestionCodeText(text = text, style = style, color = color, modifier = modifier, inOption = inOption)
+        return
+    }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
         val words = OptionPictures.plain(text)
-        if (words.isNotBlank()) MathText(text = words, style = style, color = color)
+        if (words.isNotBlank()) {
+            if (isAnalysis) AnalysisCodeText(text = words, style = style, color = color)
+            else QuestionCodeText(text = words, style = style, color = color, inOption = inOption)
+        }
         OptionPicturesBlock(text, if (words.startsWith("解析") || words.isBlank()) "解析" else words.take(1))
     }
 }
@@ -171,6 +185,6 @@ internal fun OptionPreviewList(options: List<com.yiqiu.shirohaquiz.importer.mode
     val rows = options.map { it.key + ". " + it.text }
     val style = MaterialTheme.typography.bodyMedium
     val color = MaterialTheme.colorScheme.onSurfaceVariant
-    if (rows.none { OptionPictures.has(it) }) MathText(rows.joinToString("  "), style = style, color = color)
-    else rows.forEach { row -> OptionRichText(row, style, color, Modifier.fillMaxWidth()) }
+    if (rows.none { OptionPictures.has(it) }) QuestionCodeText(rows.joinToString("  "), style = style, color = color, inOption = true)
+    else rows.forEach { row -> OptionRichText(row, style, color, Modifier.fillMaxWidth(), inOption = true) }
 }

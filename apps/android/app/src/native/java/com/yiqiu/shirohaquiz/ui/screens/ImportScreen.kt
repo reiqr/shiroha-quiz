@@ -3450,7 +3450,7 @@ private fun NativeImportPreview(
             )
             Spacer(Modifier.height(6.dp))
             SelectionContainer {
-                MathText(
+                com.yiqiu.shirohaquiz.ui.components.QuestionCodeText(
                     text = question.question,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold
@@ -3501,7 +3501,8 @@ private fun NativeImportPreview(
                 com.yiqiu.shirohaquiz.ui.components.OptionRichText(
                     text = "解析：${question.analysis}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    isAnalysis = true
                 )
             }
             Spacer(Modifier.height(18.dp))

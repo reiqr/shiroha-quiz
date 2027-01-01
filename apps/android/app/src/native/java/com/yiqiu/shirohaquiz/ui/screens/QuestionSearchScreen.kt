@@ -467,7 +467,7 @@ private fun QuestionSearchResultCard(
             else StatusChip("已斩", selected = false)
         }
         Spacer(Modifier.height(10.dp))
-        MathText(
+        com.yiqiu.shirohaquiz.ui.components.QuestionCodeText(
             text = question.question.ifBlank { "（空题干）" },
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
@@ -544,7 +544,8 @@ private fun FullQuestionInfo(question: Question) {
             com.yiqiu.shirohaquiz.ui.components.OptionRichText(
                 text = "${option.key}. ${option.text}",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                inOption = true
             )
             Spacer(Modifier.height(4.dp))
         }
@@ -558,7 +559,7 @@ private fun FullQuestionInfo(question: Question) {
         }
     )
     if (question.analysis.isNotBlank()) {
-        com.yiqiu.shirohaquiz.ui.components.OptionRichText("解析：${question.analysis}", MaterialTheme.typography.bodyMedium, MaterialTheme.colorScheme.onSurface)
+        com.yiqiu.shirohaquiz.ui.components.OptionRichText("解析：${question.analysis}", MaterialTheme.typography.bodyMedium, MaterialTheme.colorScheme.onSurface, isAnalysis = true)
     }
     if (question.category.isNotBlank()) {
         SearchInfoBlock(label = "分类", text = question.category)

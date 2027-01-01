@@ -901,7 +901,7 @@ private fun WrongQuestionPreview(entry: WrongQuestionEntry) {
             StatusChip(entry.bankName)
         }
         Spacer(Modifier.height(12.dp))
-        MathText(
+        com.yiqiu.shirohaquiz.ui.components.QuestionCodeText(
             text = wrongQuestionDisplayTitle(entry),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold
@@ -920,7 +920,8 @@ private fun WrongQuestionPreview(entry: WrongQuestionEntry) {
                 com.yiqiu.shirohaquiz.ui.components.OptionRichText(
                     text = "${option.key}. ${option.text}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    inOption = true
                 )
                 Spacer(Modifier.height(4.dp))
             }

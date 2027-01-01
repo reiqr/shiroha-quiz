@@ -898,7 +898,7 @@ private fun ActiveExamPanel(
                 true, Modifier.fillMaxWidth().questionInkLayer(questionInk, "stem")) { key ->
                 QuizRepository.toggleExamAnswer(key, false)
             }
-        } else MathText(
+        } else com.yiqiu.shirohaquiz.ui.components.QuestionCodeText(
             text = examQuestion.question,
             modifier = Modifier.questionInkLayer(questionInk, "stem"),
             style = MaterialTheme.typography.titleLarge.copy(

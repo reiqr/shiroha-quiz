@@ -403,7 +403,7 @@ private fun FavoriteQuestionPreview(entry: FavoriteQuestionEntry) {
             StatusChip("收藏 ${formatTimestamp(entry.favoritedAt)}")
         }
         Spacer(Modifier.height(12.dp))
-        MathText(
+        com.yiqiu.shirohaquiz.ui.components.QuestionCodeText(
             text = favoriteQuestionDisplayTitle(entry),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold
@@ -422,7 +422,8 @@ private fun FavoriteQuestionPreview(entry: FavoriteQuestionEntry) {
                 com.yiqiu.shirohaquiz.ui.components.OptionRichText(
                     text = "${option.key}. ${option.text}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    inOption = true
                 )
                 Spacer(Modifier.height(4.dp))
             }
@@ -437,7 +438,8 @@ private fun FavoriteQuestionPreview(entry: FavoriteQuestionEntry) {
             com.yiqiu.shirohaquiz.ui.components.OptionRichText(
                 text = "解析：${entry.question.analysis}",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                isAnalysis = true
             )
         }
     }
