@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -24,22 +26,28 @@ internal fun PracticeViewport(
     modifier: Modifier,
     running: Boolean,
     scroll: ScrollState,
-    content: @Composable (Boolean) -> Unit
+    pinActions: Boolean,
+    content: @Composable (wide: Boolean, fixed: Boolean) -> Unit
 ) {
     // The shell has already deducted navigation, insets and the task capsule.
     BoxWithConstraints(modifier) {
         val usable = maxWidth - ShirohaSpacing.Xl * 2 - ShirohaSpacing.Lg
         val wide = running && maxHeight >= 440.dp && usable >= 800.dp &&
             (usable * .42f - ShirohaSpacing.Xl * 2) / LocalDensity.current.fontScale >= 290.dp
+        val fixed = running && pinActions && !wide
         Column(
             modifier = Modifier.fillMaxSize()
-                .then(if (wide) Modifier else Modifier.verticalScroll(scroll))
+                .then(when {
+                    wide -> Modifier
+                    fixed -> Modifier.navigationBarsPadding().imePadding()
+                    else -> Modifier.verticalScroll(scroll)
+                })
                 .padding(
                     start = ShirohaSpacing.Xl, top = ShirohaSpacing.Sm,
-                    end = ShirohaSpacing.Xl, bottom = ShirohaDimens.PageBottomPadding
+                    end = ShirohaSpacing.Xl, bottom = if (fixed) ShirohaSpacing.Sm else ShirohaDimens.PageBottomPadding
                 ),
             verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
-        ) { content(wide) }
+        ) { content(wide, fixed) }
     }
 }
 
@@ -53,11 +61,14 @@ internal fun PracticeRoundLayout(
     inkTools: @Composable () -> Unit,
     question: @Composable ColumnScope.() -> Unit,
     review: @Composable ColumnScope.() -> Unit,
+    fixedHeader: (@Composable () -> Unit)? = null,
+    fixedActions: (@Composable () -> Unit)? = null,
     shortcuts: @Composable () -> Unit
 ) {
     val gap = Arrangement.spacedBy(ShirohaSpacing.Lg)
     if (!wide) {
-        Column(verticalArrangement = gap) {
+        val body: @Composable () -> Unit = {
+            fixedHeader?.invoke()
             progress()
             inkTools()
             GlassCard(modifier = questionModifier) {
@@ -65,6 +76,17 @@ internal fun PracticeRoundLayout(
                 review()
             }
             shortcuts()
+        }
+        if (fixedActions == null) {
+            Column(verticalArrangement = gap) { body() }
+        } else {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(questionScroll), verticalArrangement = gap) {
+                    body()
+                }
+                Column(Modifier.fillMaxWidth().testTag("practice_fixed_actions"),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) { fixedActions() }
+            }
         }
         return
     }

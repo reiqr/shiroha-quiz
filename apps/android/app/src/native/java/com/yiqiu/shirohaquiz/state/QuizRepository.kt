@@ -273,6 +273,8 @@ object QuizRepository {
     private const val KEY_QUESTION_FONT_SIZE_MODE = "question_font_size_mode"
     private const val KEY_OPTION_FONT_SIZE_MODE = "option_font_size_mode"
     private const val KEY_COMPACT_OPTIONS_ENABLED = "compact_options_enabled"
+    private const val KEY_FIXED_PRACTICE_ACTIONS = "fixed_practice_actions"
+    private const val KEY_PRACTICE_QUESTION_FADE = "practice_question_fade"
     private const val KEY_CODE_HIGHLIGHT_ENABLED = "code_highlight_enabled"
     private const val KEY_AI_PROVIDER = "ai_provider"
     private const val KEY_AI_API_BASE_URL = "ai_api_base_url"
@@ -444,6 +446,10 @@ object QuizRepository {
     var optionFontSizeMode by mutableStateOf("standard")
         private set
     var compactOptionsEnabled by mutableStateOf(false)
+        private set
+    var fixedPracticeActions by mutableStateOf(false)
+        private set
+    var practiceQuestionFade by mutableStateOf(false)
         private set
     var codeHighlightEnabled by mutableStateOf(false)
         private set
@@ -750,6 +756,8 @@ object QuizRepository {
         questionFontSizeMode = normalizeReadingSizeMode(prefs.getString(KEY_QUESTION_FONT_SIZE_MODE, "standard"))
         optionFontSizeMode = normalizeReadingSizeMode(prefs.getString(KEY_OPTION_FONT_SIZE_MODE, "standard"))
         compactOptionsEnabled = prefs.getBoolean(KEY_COMPACT_OPTIONS_ENABLED, false)
+        fixedPracticeActions = prefs.getBoolean(KEY_FIXED_PRACTICE_ACTIONS, false)
+        practiceQuestionFade = prefs.getBoolean(KEY_PRACTICE_QUESTION_FADE, false)
         codeHighlightEnabled = prefs.getBoolean(KEY_CODE_HIGHLIGHT_ENABLED, false)
         aiProvider = prefs.getString(KEY_AI_PROVIDER, "DeepSeek") ?: "DeepSeek"
         aiApiBaseUrl = prefs.getString(KEY_AI_API_BASE_URL, "") ?: ""
@@ -3391,6 +3399,18 @@ object QuizRepository {
     fun setCompactOptionsEnabled(context: Context, enabled: Boolean) {
         appContext = context.applicationContext
         compactOptionsEnabled = enabled
+        persist()
+    }
+
+    fun setFixedPracticeActions(context: Context, enabled: Boolean) {
+        appContext = context.applicationContext
+        fixedPracticeActions = enabled
+        persist()
+    }
+
+    fun setPracticeQuestionFade(context: Context, enabled: Boolean) {
+        appContext = context.applicationContext
+        practiceQuestionFade = enabled
         persist()
     }
 
@@ -7488,6 +7508,8 @@ object QuizRepository {
             .putString(KEY_QUESTION_FONT_SIZE_MODE, questionFontSizeMode)
             .putString(KEY_OPTION_FONT_SIZE_MODE, optionFontSizeMode)
             .putBoolean(KEY_COMPACT_OPTIONS_ENABLED, compactOptionsEnabled)
+            .putBoolean(KEY_FIXED_PRACTICE_ACTIONS, fixedPracticeActions)
+            .putBoolean(KEY_PRACTICE_QUESTION_FADE, practiceQuestionFade)
             .putBoolean(KEY_CODE_HIGHLIGHT_ENABLED, codeHighlightEnabled)
             .putString(KEY_AI_PROVIDER, aiProvider)
             .putString(KEY_AI_API_BASE_URL, aiApiBaseUrl)

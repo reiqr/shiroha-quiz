@@ -160,6 +160,32 @@ class PracticeSetupLayoutTest {
             QuizRepository.PRACTICE_MODE_INSTANT, height = 1050, matching = true)
     }
 
+    @Test fun fixedActionsStayVisibleAcrossScrollAndSubmission() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
+            QuizRepository.PRACTICE_MODE_INSTANT, height = 732, width = 360, fontScale = 1.25f,
+            answerStem = "长题\n".repeat(55), expectAnswerScroll = true, fixed = true)
+    }
+
+    @Test fun fixedActionsKeepShortQuestionCompact() {
+        assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
+            QuizRepository.PRACTICE_MODE_INSTANT, height = 1050, answerStem = "短题", fixed = true, fade = true)
+    }
+
+    @Test fun fixedBatchAndRecitationFitLandscape() {
+        for (mode in listOf(QuizRepository.PRACTICE_MODE_BATCH, "recite")) {
+            assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
+                mode, width = 740, height = 360, answerStem = "题干\n".repeat(22),
+                expectAnswerScroll = true, fixed = true, fade = true)
+        }
+    }
+
+    @Test fun optionalFadePreservesCancelledSwipeAndScrollRestoration() {
+        for (fixed in listOf(false, true)) {
+            assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_SEQUENTIAL,
+                QuizRepository.PRACTICE_MODE_INSTANT, scrollScreen = ScrollScreen.PRACTICE, fixed = fixed, fade = true)
+        }
+    }
+
     @Test fun shortPracticeQuestionKeepsExitNearTheQuestion() {
         assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
             QuizRepository.PRACTICE_MODE_INSTANT, height = 1050, answerStem = "这是一道短题。")
@@ -175,7 +201,7 @@ class PracticeSetupLayoutTest {
 
     @Test fun wideBatchKeepsAnswerHiddenWhileDraftIsSelected() {
         assertChapterSetupFits(false, QuizRepository.PRACTICE_ORDER_RANDOM,
-            QuizRepository.PRACTICE_MODE_BATCH, width = 1024, height = 768,
+            QuizRepository.PRACTICE_MODE_BATCH, width = 1024, height = 768, fixed = true, fade = true,
             answerStem = "平板练习题干", verifyPanes = true)
     }
 
@@ -250,6 +276,8 @@ class PracticeSetupLayoutTest {
         openImport: Boolean = false,
         answerStem: String? = null,
         verifyPanes: Boolean = false,
+        fixed: Boolean = false,
+        fade: Boolean = false,
         expectAnswerScroll: Boolean = false,
         verifyTabs: Boolean = false,
         analysis: Boolean = false,
@@ -289,6 +317,8 @@ class PracticeSetupLayoutTest {
                 QuizRepository.banks += QuizRepository.banks.first().copy(id = "b$index", name = "平板长名称题库".repeat(6) + index)
             }
             val context = controller.get()
+            QuizRepository.setFixedPracticeActions(context, fixed)
+            QuizRepository.setPracticeQuestionFade(context, fade)
             QuizRepository.setPracticeBankScope(context, "bank")
             QuizRepository.setRememberPracticeSettingsEnabled(context, true)
             QuizRepository.rememberPracticeSettings(context, orderMode = orderMode)
@@ -392,6 +422,9 @@ class PracticeSetupLayoutTest {
                     else if (useAppShell) CompositionLocalProvider(
                         LocalDensity provides Density(LocalDensity.current.density, fontScale)
                     ) { ShirohaAppShell() }
+                    else if (fixed) CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
+                        PracticeScreen()
+                    }
                     else Box { PracticeScreen(chapterSelection = if (chapter) ChapterPracticeScope("bank", "chapter") else null) }
                 }
             }
@@ -704,14 +737,14 @@ class PracticeSetupLayoutTest {
                 assertTrue(practiceTab.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() == true)
                 repeat(25) { frame() }
             }
+            fun SemanticsNode.hasLabel(prefix: String) =
+                (config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+                    config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()).any { it.startsWith(prefix) }
+            fun click(scope: List<SemanticsNode>, prefix: String) {
+                val target = scope.first { it.hasLabel(prefix) && it.config.getOrNull(SemanticsActions.OnClick) != null }
+                assertTrue("按钮无法点击：$prefix", target.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() == true)
+            }
             if (customRangeEntry != null || wholeSequence || practiceTools) {
-                fun SemanticsNode.hasLabel(prefix: String) =
-                    (config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
-                        config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()).any { it.startsWith(prefix) }
-                fun click(scope: List<SemanticsNode>, prefix: String) {
-                    val target = scope.first { it.hasLabel(prefix) && it.config.getOrNull(SemanticsActions.OnClick) != null }
-                    assertTrue("按钮无法点击：$prefix", target.config.getOrNull(SemanticsActions.OnClick)?.action?.invoke() == true)
-                }
                 fun dialogNodes(): List<SemanticsNode> {
                     val decor = requireNotNull(ShadowDialog.getLatestDialog()?.window?.decorView)
                     decor.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
@@ -858,6 +891,7 @@ class PracticeSetupLayoutTest {
                     fun label(prefix: String) = currentNodes().firstOrNull { node ->
                         node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.startsWith(prefix) }
                     }
+                    assertTrue(all.none { it.config.getOrNull(SemanticsProperties.TestTag) == "practice_fixed_actions" })
                     val left = tagged("practice_question_pane")
                     val right = tagged("practice_review_pane")
                     assertTrue(left.boundsInRoot.right < right.boundsInRoot.left)
@@ -898,6 +932,31 @@ class PracticeSetupLayoutTest {
                 val exitBottom = exit.positionInRoot.y + exit.size.height
                 val viewportBottom = viewport.positionInRoot.y + viewport.size.height
                 val scrollable = scroll.maxValue()
+                if (fixed) {
+                    fun bar() = currentNodes().single {
+                        it.config.getOrNull(SemanticsProperties.TestTag) == "practice_fixed_actions"
+                    }.boundsInRoot
+                    val initial = bar()
+                    assertTrue(initial.height > 0 && initial.bottom <= viewportBottom)
+                    assertTrue(viewportBottom - initial.bottom < 24f)
+                    assertEquals(1, all.count { it.hasLabel("上一题") })
+                    if (expectAnswerScroll) {
+                        val pane = all.single { it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null }
+                        assertTrue(pane.boundsInRoot.bottom <= initial.top)
+                        assertTrue(pane.config[SemanticsActions.ScrollBy].action!!.invoke(0f, 220f))
+                        repeat(35) { frame() }
+                        assertTrue(scroll.value() > 0f)
+                        assertEquals(initial, bar())
+                        if (practiceMode == QuizRepository.PRACTICE_MODE_INSTANT) {
+                            QuizRepository.toggleAnswer("A", false)
+                            repeat(4) { frame() }
+                            click(currentNodes(), "提交答案")
+                            repeat(6) { frame() }
+                            assertTrue(currentNodes().any { it.hasLabel("已提交") })
+                            assertEquals(initial, bar())
+                        }
+                    }
+                }
                 if (expectAnswerScroll) {
                     assertTrue("长题仍应可滚动", scrollable > 0f)
                     assertTrue("退出按钮应能通过滚动到达", exitBottom <= viewportBottom + scrollable + 1f)

@@ -597,6 +597,20 @@ fun AppearancePreferenceScreen(
             )
             Spacer(Modifier.height(14.dp))
             PreferenceSwitchRow(
+                title = "固定练习操作栏",
+                desc = "窄屏练习时，将提交和上下题按钮固定在底部。",
+                checked = QuizRepository.fixedPracticeActions,
+                onCheckedChange = { QuizRepository.setFixedPracticeActions(context, it) }
+            )
+            Spacer(Modifier.height(14.dp))
+            PreferenceSwitchRow(
+                title = "切题淡入",
+                desc = "窄屏练习时，手动切换题目后短暂淡入。",
+                checked = QuizRepository.practiceQuestionFade,
+                onCheckedChange = { QuizRepository.setPracticeQuestionFade(context, it) }
+            )
+            Spacer(Modifier.height(14.dp))
+            PreferenceSwitchRow(
                 title = "代码语法高亮",
                 desc = "突出显示题干、选项和解析中的代码，不修改题库原文。",
                 checked = QuizRepository.codeHighlightEnabled,

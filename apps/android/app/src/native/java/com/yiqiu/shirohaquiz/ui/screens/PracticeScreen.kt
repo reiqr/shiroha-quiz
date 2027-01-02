@@ -559,6 +559,7 @@ fun PracticeScreen(
 
     PracticeViewport(
         running = isPracticeRunning,
+        pinActions = QuizRepository.fixedPracticeActions && question != null,
         scroll = screenScrollState,
         modifier = Modifier
             .fillMaxSize()
@@ -570,61 +571,64 @@ fun PracticeScreen(
                 }
             }
             .onSizeChanged { practiceViewportHeight = it.height }
-    ) { wide ->
-        Column(
-            modifier = Modifier.fillMaxWidth().onSizeChanged { practiceHeaderHeight = it.height },
-            verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Sm)) {
-                if (!wide) Text(
-                    text = "Practice",
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "练习模式",
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+    ) { wide, fixed ->
+        val header: @Composable () -> Unit = {
+            Column(
+                modifier = Modifier.fillMaxWidth().onSizeChanged { practiceHeaderHeight = it.height },
+                verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Lg)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Sm)) {
+                    if (!wide) Text(
+                        text = "Practice",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelLarge
                     )
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (isPracticeRunning && !isPracticeProgressExpanded) {
-                            PracticeProgressCapsule(
-                                text = compactProgressText,
-                                accessibilityLabel = compactProgressDescription,
-                                onClick = { isPracticeProgressExpanded = true }
-                            )
-                        }
-                        if (!isPracticeRunning) {
-                            ActionPillButton(
-                                icon = if (searchScope != null) Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.Timer,
-                                text = if (searchScope != null) "返回搜索" else "切换考试",
-                                primary = false,
-                                modifier = Modifier.height(44.dp),
-                                onClick = if (searchScope != null) onReturnToSearch else onGoExam
-                            )
+                        Text(
+                            text = "练习模式",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.displaySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (isPracticeRunning && !isPracticeProgressExpanded) {
+                                PracticeProgressCapsule(
+                                    text = compactProgressText,
+                                    accessibilityLabel = compactProgressDescription,
+                                    onClick = { isPracticeProgressExpanded = true }
+                                )
+                            }
+                            if (!isPracticeRunning) {
+                                ActionPillButton(
+                                    icon = if (searchScope != null) Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.Timer,
+                                    text = if (searchScope != null) "返回搜索" else "切换考试",
+                                    primary = false,
+                                    modifier = Modifier.height(44.dp),
+                                    onClick = if (searchScope != null) onReturnToSearch else onGoExam
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            if (!isPracticeRunning) CompactPracticeSetupHero()
-            if (isPracticeRunning && chapterTitle != null && QuizRepository.practiceSourceLabel == practiceSourceLabel) {
-                Text(practiceSourceLabel, style = MaterialTheme.typography.bodyMedium,
-                    maxLines = if (wide) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+                if (!isPracticeRunning) CompactPracticeSetupHero()
+                if (isPracticeRunning && chapterTitle != null && QuizRepository.practiceSourceLabel == practiceSourceLabel) {
+                    Text(practiceSourceLabel, style = MaterialTheme.typography.bodyMedium,
+                        maxLines = if (wide) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
+        if (!fixed) header()
 
         if (!isPracticeRunning && practiceCandidateQuestions.isEmpty() && chapterBank == null) {
             GlassCard(modifier = Modifier.heightIn(min = with(LocalDensity.current) { practiceCardBudget.coerceAtLeast(0).toDp() })) {
@@ -856,20 +860,38 @@ fun PracticeScreen(
         }
         val batchReviewIndexes = if (isBatchSubmitted && batchReviewWrongOnly) batchWrongIndexes else if (isBatchPractice) batchGroupIndexes else practiceQuestions.indices.toList()
         val currentReviewPosition = batchReviewIndexes.indexOf(QuizRepository.practiceIndex)
+        // Only explicit navigation can request a fade. Restoring state and auto-next bypass this path.
+        var fadeTarget by remember(round.seed) { mutableStateOf<String?>(null) }
+        fun navigate(action: () -> Unit) {
+            val before = QuizRepository.currentPracticeQuestion()?.id
+            action()
+            val after = QuizRepository.currentPracticeQuestion()?.id
+            if (!wide && QuizRepository.practiceQuestionFade && before != after &&
+                android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                fadeTarget = after
+            }
+        }
+        val opacity = remember(question.id) {
+            androidx.compose.animation.core.Animatable(if (fadeTarget == question.id) 0.55f else 1f)
+        }
+        LaunchedEffect(opacity) {
+            fadeTarget = null
+            if (opacity.value < 1f) opacity.animateTo(1f, tween(125))
+        }
         val goPreviousPractice = {
             if (isBatchSubmitted && batchReviewWrongOnly) {
-                if (currentReviewPosition > 0) QuizRepository.goToPracticeQuestion(batchReviewIndexes[currentReviewPosition - 1])
+                if (currentReviewPosition > 0) navigate { QuizRepository.goToPracticeQuestion(batchReviewIndexes[currentReviewPosition - 1]) }
             } else {
-                QuizRepository.previousQuestion()
+                navigate { QuizRepository.previousQuestion() }
             }
         }
         val goNextPractice = {
             if (isBatchSubmitted && batchReviewWrongOnly) {
                 if (currentReviewPosition >= 0 && currentReviewPosition < batchReviewIndexes.lastIndex) {
-                    QuizRepository.goToPracticeQuestion(batchReviewIndexes[currentReviewPosition + 1])
+                    navigate { QuizRepository.goToPracticeQuestion(batchReviewIndexes[currentReviewPosition + 1]) }
                 }
             } else {
-                QuizRepository.nextQuestion()
+                navigate { QuizRepository.nextQuestion() }
             }
         }
         val canGoPreviousPractice = if (isBatchSubmitted && batchReviewWrongOnly) currentReviewPosition > 0 else if (isBatchPractice) QuizRepository.practiceIndex > batchGroupStart else QuizRepository.practiceIndex > 0
@@ -890,10 +912,10 @@ fun PracticeScreen(
             ?: unsubmittedIndexes.firstOrNull { it < QuizRepository.practiceIndex }
         val startUnsubmittedReview = {
             isUnsubmittedReviewMode = true
-            firstUnsubmittedIndex?.let(QuizRepository::goToPracticeQuestion)
+            firstUnsubmittedIndex?.let { navigate { QuizRepository.goToPracticeQuestion(it) } }
         }
         val goToNextUnsubmittedQuestion = {
-            nextUnsubmittedIndex?.let(QuizRepository::goToPracticeQuestion)
+            nextUnsubmittedIndex?.let { navigate { QuizRepository.goToPracticeQuestion(it) } }
         }
         val reviewing = showPracticeAnswerSheet || editingNote || copyingText || asking || showExitPracticeConfirm ||
             showBatchSubmitConfirm || batchMissingAnswerAiRunning ||
@@ -1640,13 +1662,7 @@ fun PracticeScreen(
                     .questionInkLayer(questionInk, "scratch"))
             }
         }
-        val review: @Composable ColumnScope.() -> Unit = {
-            if (!wide) Spacer(Modifier.height(10.dp))
-            if (isReciteMode && !reciteRevealed) {
-                key(round.seed, currentSessionKey) {
-                    RecitePrompt(question, noteBank?.id, reciteMode == "mask") { showReciteAnswer = true }
-                }
-            }
+        val submission: @Composable () -> Unit = {
             if (!isReciteMode && isBatchBeforeSubmit) {
                 ActionPillButton(
                     Icons.Rounded.CheckCircle,
@@ -1654,7 +1670,7 @@ fun PracticeScreen(
                     primary = true,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp),
+                        .height(if (fixed) 48.dp else 50.dp),
                     fillWidthContent = true,
                     enabled = !batchMissingAnswerAiRunning,
                     onClick = {
@@ -1676,7 +1692,7 @@ fun PracticeScreen(
                         primary = false,
                         modifier = Modifier
                             .weight(1f)
-                            .height(50.dp),
+                            .height(if (fixed) 48.dp else 50.dp),
                         fillWidthContent = true,
                         enabled = currentMissingAnswerAiState.status != MissingAnswerAiReferenceStatus.LOADING,
                         onClick = {
@@ -1691,7 +1707,7 @@ fun PracticeScreen(
                         primary = !isSubmitted,
                         modifier = Modifier
                             .weight(1f)
-                            .height(50.dp),
+                            .height(if (fixed) 48.dp else 50.dp),
                         fillWidthContent = true,
                         enabled = !isSubmitted && currentMissingAnswerAiState.status != MissingAnswerAiReferenceStatus.LOADING,
                         onClick = {
@@ -1702,27 +1718,8 @@ fun PracticeScreen(
                     )
                 }
             }
-            // A reference may be ready while other questions in this batch are still loading.
-            val showReference = when (currentMissingAnswerAiState.status) {
-                MissingAnswerAiReferenceStatus.IDLE -> shouldUseMissingAnswerAi
-                MissingAnswerAiReferenceStatus.LOADING -> true
-                else -> isReciteMode || isSubmitted
-            }
-            if (pendingGrades.isNotEmpty() && QuizRepository.practiceIndex !in pendingGrades) {
-                TextButton(onClick = {
-                    if (batchReviewWrongOnly) QuizRepository.toggleBatchReviewWrongOnly()
-                    QuizRepository.goToPracticeQuestion(pendingGrades.first())
-                }) { Text("简答题待评分 · ${pendingGrades.size} 题 ›") }
-            }
-            if (showReference && !isReciteMode) {
-                Spacer(Modifier.height(10.dp))
-                MissingAnswerAiReferenceCard(
-                    currentMissingAnswerAiState.copy(
-                        displayAnswer = currentTemporaryAiDisplayAnswer.ifBlank { currentMissingAnswerAiState.displayAnswer }
-                    )
-                )
-            }
-            Spacer(Modifier.height(10.dp))
+        }
+        val navigation: @Composable () -> Unit = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1733,7 +1730,7 @@ fun PracticeScreen(
                     primary = false,
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp),
+                        .height(if (fixed) 48.dp else 50.dp),
                     fillWidthContent = true,
                     enabled = canGoPreviousPractice,
                     onClick = { goPreviousPractice() }
@@ -1749,7 +1746,7 @@ fun PracticeScreen(
                     primary = false,
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp),
+                        .height(if (fixed) 48.dp else 50.dp),
                     fillWidthContent = true,
                     enabled = when {
                         isResolvingUnsubmitted -> nextUnsubmittedIndex != null
@@ -1764,6 +1761,39 @@ fun PracticeScreen(
                         }
                     }
                 )
+            }
+        }
+        val review: @Composable ColumnScope.() -> Unit = {
+            if (!wide) Spacer(Modifier.height(10.dp))
+            if (isReciteMode && !reciteRevealed) {
+                key(round.seed, currentSessionKey) {
+                    RecitePrompt(question, noteBank?.id, reciteMode == "mask") { showReciteAnswer = true }
+                }
+            }
+            if (!fixed) submission()
+            // A reference may be ready while other questions in this batch are still loading.
+            val showReference = when (currentMissingAnswerAiState.status) {
+                MissingAnswerAiReferenceStatus.IDLE -> shouldUseMissingAnswerAi
+                MissingAnswerAiReferenceStatus.LOADING -> true
+                else -> isReciteMode || isSubmitted
+            }
+            if (pendingGrades.isNotEmpty() && QuizRepository.practiceIndex !in pendingGrades) {
+                TextButton(onClick = {
+                    if (batchReviewWrongOnly) QuizRepository.toggleBatchReviewWrongOnly()
+                    navigate { QuizRepository.goToPracticeQuestion(pendingGrades.first()) }
+                }) { Text("简答题待评分 · ${pendingGrades.size} 题 ›") }
+            }
+            if (showReference && !isReciteMode) {
+                Spacer(Modifier.height(10.dp))
+                MissingAnswerAiReferenceCard(
+                    currentMissingAnswerAiState.copy(
+                        displayAnswer = currentTemporaryAiDisplayAnswer.ifBlank { currentMissingAnswerAiState.displayAnswer }
+                    )
+                )
+            }
+            if (!fixed) {
+                Spacer(Modifier.height(10.dp))
+                navigation()
             }
 
             if (shouldOfferUnsubmittedCompletion || isResolvingUnsubmitted) {
@@ -2064,7 +2094,7 @@ fun PracticeScreen(
                         if (isBatchSubmitted && batchReviewWrongOnly && index !in batchWrongIndexes) {
                             QuizRepository.toggleBatchReviewWrongOnly()
                         }
-                        QuizRepository.goToPracticeQuestion(index)
+                        navigate { QuizRepository.goToPracticeQuestion(index) }
                         showPracticeAnswerSheet = false
                         autoNextScope.launch { screenScrollState.scrollTo(0) }
                     },
@@ -2076,7 +2106,13 @@ fun PracticeScreen(
         if (asking) AskDialog(question, isSubmitted || isBatchSubmitted, noteBank?.id, round) { asking = false }
         PracticeRoundLayout(
             wide = wide,
-            questionModifier = questionCardModifier.questionLegacyInkLayer(questionInk),
+            questionModifier = questionCardModifier.questionLegacyInkLayer(questionInk)
+                .then(if (wide || !QuizRepository.practiceQuestionFade) Modifier else Modifier.graphicsLayer { alpha = opacity.value }),
+            fixedHeader = if (fixed) header else null,
+            fixedActions = if (fixed) ({
+                submission()
+                navigation()
+            }) else null,
             questionScroll = screenScrollState,
             reviewScroll = reviewScrollState,
             progress = progress,
