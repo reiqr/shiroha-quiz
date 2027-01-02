@@ -616,4 +616,48 @@ class BankOverwriteTest {
         assertEquals("A", QuizRepository.banks.single().questions.single().answer.single())
         assertEquals("A", QuizRepository.wrongBook.single().question.answer.single())
     }
+
+    @Test
+    fun imageMarkerRenameStillAlignsAndFlagsImageReview() {
+        val old = q("old-img", "1", "根据下图分析关系模式 [[SHIROHA_IMAGE:img_0001]]")
+        val revised = q("new-img", "1", "根据下图分析关系模式 [[SHIROHA_IMAGE:img_0009]]")
+        val matches = BankOverwriteMatcher.align(listOf(old), listOf(revised))
+        val match = matches.single()
+        assertNotNull(match)
+        assertEquals(0, match!!.oldIndex)
+        assertEquals(1f, match.similarity)
+        assertTrue(BankOverwriteDoubtReason.IMAGE_REVIEW in match.reasons)
+    }
+
+    @Test
+    fun embeddedDataUriDoesNotBreakStemAlignment() {
+        val fakeBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        val old = q("old-data", "1", "请分析该E-R图并写出主码")
+        val revised = q("new-data", "1", "请分析该E-R图并写出主码 ![图](data:image/png;base64,$fakeBase64)")
+        val matches = BankOverwriteMatcher.align(listOf(old), listOf(revised))
+        val match = matches.single()
+        assertNotNull(match)
+        assertEquals(0, match!!.oldIndex)
+        assertEquals(1f, match.similarity)
+        assertTrue(BankOverwriteDoubtReason.IMAGE_REVIEW in match.reasons)
+    }
+
+    @Test
+    fun shortImageQuestionsDoNotCrossMatchByMarkerNoise() {
+        val old = q("old-short", "1", "如图求值 [[SHIROHA_IMAGE:img_0001]]")
+        val revised = q("new-short", "2", "如图选出 [[SHIROHA_IMAGE:img_0001]]")
+        val matches = BankOverwriteMatcher.align(listOf(old), listOf(revised))
+        assertNull(matches.single())
+    }
+
+    @Test
+    fun pureImageOnlyQuestionMatchesByUniqueNumberAndFlagsImageReview() {
+        val old = q("old-only-img", "7", "[[SHIROHA_IMAGE:img_0001]]")
+        val revised = q("new-only-img", "7", "[[SHIROHA_IMAGE:img_0002]]")
+        val matches = BankOverwriteMatcher.align(listOf(old), listOf(revised))
+        val match = matches.single()
+        assertNotNull(match)
+        assertEquals(0, match!!.oldIndex)
+        assertTrue(BankOverwriteDoubtReason.IMAGE_REVIEW in match.reasons)
+    }
 }
