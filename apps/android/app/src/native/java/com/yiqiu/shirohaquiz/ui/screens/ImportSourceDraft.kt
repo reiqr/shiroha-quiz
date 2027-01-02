@@ -14,6 +14,7 @@ internal class ImportSourceDraft {
     val pendingPictures = mutableStateOf<List<com.yiqiu.shirohaquiz.importer.model.QuestionImage>>(emptyList())
     val pictureWarnings = mutableStateOf<List<String>>(emptyList())
     val importedImages = mutableStateOf<List<QuestionImportAssetExtractor.ExtractedImportImage>>(emptyList())
+    val answerImportedImages = mutableStateOf<List<QuestionImportAssetExtractor.ExtractedImportImage>>(emptyList())
     val importedImageAssignments = mutableStateOf<Map<String, Int>>(emptyMap())
     val ocrImportActive = mutableStateOf(false)
 
@@ -45,6 +46,7 @@ internal class ImportSourceDraft {
         pendingPictures.value = emptyList()
         pictureWarnings.value = emptyList()
         importedImages.value = emptyList()
+        answerImportedImages.value = emptyList()
         importedImageAssignments.value = emptyMap()
         ocrImportActive.value = false
     }
