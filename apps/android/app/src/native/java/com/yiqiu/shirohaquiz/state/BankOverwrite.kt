@@ -98,16 +98,39 @@ sealed interface BankOverwriteOutcome {
  */
 internal object BankOverwriteMatcher {
     private const val MIN_EXACT_STEM_LENGTH = 1
+    private const val MIN_FUZZY_STEM_LENGTH = 4
     private const val FUZZY_STEM_THRESHOLD = 0.80f
     private const val NUMBER_FALLBACK_THRESHOLD = 0.45f
     private val whitespaceRegex = Regex("""\s+""")
+    private val markdownImageRegex = Regex("""!\[[^\]]*]\([^)]+\)""")
+    private val shirohaImageMarkerRegex = Regex(
+        """(?:\[\s*){0,2}SHIROHA_IMAGE\s*:\s*[A-Za-z0-9_-]{1,64}(?:\s*]){0,2}|(?:[【\[]\s*){1,2}SHIROHA_IMAGE\s*:\s*[A-Za-z0-9_-]{1,64}(?:\s*[】\]]){1,2}""",
+        RegexOption.IGNORE_CASE
+    )
+    private val docxImageMarkerRegex = Regex("""\[\[\s*DOCX_IMAGE\s*:[^]]+]]""", RegexOption.IGNORE_CASE)
+    private val inlineDataUriRegex = Regex(
+        """data:image/[^;,\s)]+;base64,[A-Za-z0-9+/=\r\n]+""",
+        RegexOption.IGNORE_CASE
+    )
     private val negationRegex = Regex(
         """不|非|无|未|没|错|误|否|假|\b(?:not|no|never|false|wrong|incorrect)\b""",
         RegexOption.IGNORE_CASE
     )
 
+    private fun hasImageToken(text: String): Boolean =
+        markdownImageRegex.containsMatchIn(text) ||
+            shirohaImageMarkerRegex.containsMatchIn(text) ||
+            docxImageMarkerRegex.containsMatchIn(text) ||
+            inlineDataUriRegex.containsMatchIn(text)
+
+    private fun stripImageTokens(text: String): String = text
+        .replace(markdownImageRegex, "")
+        .replace(shirohaImageMarkerRegex, "")
+        .replace(docxImageMarkerRegex, "")
+        .replace(inlineDataUriRegex, "")
+
     private fun normalizeText(text: String): String =
-        Normalizer.normalize(text, Normalizer.Form.NFKC)
+        Normalizer.normalize(stripImageTokens(text), Normalizer.Form.NFKC)
             .lowercase(Locale.ROOT)
             .replace(whitespaceRegex, "")
 
@@ -135,6 +158,7 @@ internal object BankOverwriteMatcher {
         val normalized: String = normalizeText(question.question)
         val bigrams: Set<String> = bigrams(normalized)
         val structure: QuestionStructure = structureOf(question)
+        val hasImage: Boolean = question.images.isNotEmpty() || hasImageToken(question.question)
         val negationSignature: Map<String, Int> =
             negationRegex.findAll(normalized).groupingBy { it.value }.eachCount()
     }
@@ -163,7 +187,9 @@ internal object BankOverwriteMatcher {
         if (!stemExact || oldQuestion.question.trim() != newQuestion.question.trim()) {
             add(BankOverwriteDoubtReason.STEM_CHANGED)
         }
-        if (oldQuestion.images.isNotEmpty() || newQuestion.images.isNotEmpty()) {
+        if (oldQuestion.images.isNotEmpty() || newQuestion.images.isNotEmpty() ||
+            oldCandidate.hasImage || newCandidate.hasImage
+        ) {
             add(BankOverwriteDoubtReason.IMAGE_REVIEW)
         }
         if (!stemExact && oldCandidate.negationSignature != newCandidate.negationSignature) {
@@ -243,8 +269,10 @@ internal object BankOverwriteMatcher {
         // 只检查共享二元组的候选。每道新题只保留最佳匹配，避免构造并排序所有配对。
         val postings = HashMap<String, MutableList<Int>>()
         oldCandidates.forEachIndexed { index, candidate ->
-            if (!usedOld[index]) candidate.bigrams.forEach { gram ->
-                postings.getOrPut(gram) { mutableListOf() }.add(index)
+            if (!usedOld[index] && candidate.normalized.length >= MIN_FUZZY_STEM_LENGTH) {
+                candidate.bigrams.forEach { gram ->
+                    postings.getOrPut(gram) { mutableListOf() }.add(index)
+                }
             }
         }
         val counts = IntArray(oldQuestions.size)
@@ -252,6 +280,7 @@ internal object BankOverwriteMatcher {
         newQuestions.forEachIndexed { newIndex, newQuestion ->
             if (result[newIndex] != null) return@forEachIndexed
             val candidate = newCandidates[newIndex]
+            if (candidate.normalized.length < MIN_FUZZY_STEM_LENGTH) return@forEachIndexed
             var size = 0
             for (gram in candidate.bigrams) {
                 for (index in postings[gram] ?: continue) {
@@ -310,8 +339,10 @@ internal object BankOverwriteMatcher {
             val newCandidate = newCandidates[newIndex]
             val oldCandidate = oldCandidates[oldIndex]
             val sameStem = newCandidate.normalized.isNotEmpty() && newCandidate.normalized == oldCandidate.normalized
+            val bothImageOnly = newCandidate.normalized.isEmpty() && oldCandidate.normalized.isEmpty() &&
+                newCandidate.hasImage && oldCandidate.hasImage
             val similarity = similarity(newCandidate, oldCandidate)
-            if (sameStem || similarity >= NUMBER_FALLBACK_THRESHOLD) {
+            if (sameStem || bothImageOnly || similarity >= NUMBER_FALLBACK_THRESHOLD) {
                 usedOld[oldIndex] = true
                 result[newIndex] = BankOverwriteMatch(
                     oldIndex = oldIndex,
@@ -322,8 +353,10 @@ internal object BankOverwriteMatcher {
                         oldCandidate,
                         newCandidate,
                         stemExact = sameStem,
-                        duplicateStem = (oldStemCounts[oldCandidate.normalized] ?: 0) > 1 ||
-                            (newStemCounts[newCandidate.normalized] ?: 0) > 1
+                        duplicateStem = !bothImageOnly && (
+                            (oldStemCounts[oldCandidate.normalized] ?: 0) > 1 ||
+                                (newStemCounts[newCandidate.normalized] ?: 0) > 1
+                            )
                     )
                 )
             }
