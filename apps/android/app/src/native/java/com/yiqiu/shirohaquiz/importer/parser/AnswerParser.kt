@@ -1,5 +1,6 @@
 package com.yiqiu.shirohaquiz.importer.parser
 
+import com.yiqiu.shirohaquiz.importer.assets.QuestionImageMarker
 import com.yiqiu.shirohaquiz.importer.model.QuestionType
 
 data class ParsedAnswerEntry(
@@ -336,7 +337,30 @@ object AnswerParser {
     }
 
     private fun readFollowingAnalysis(lines: List<String>, start: Int): Pair<String, Int>? {
-        val label = lines.getOrNull(start)?.let(followingAnalysisLabelRegex::matchEntire) ?: return null
+        val firstLine = lines.getOrNull(start) ?: return null
+        val label = followingAnalysisLabelRegex.matchEntire(firstLine)
+        if (label == null) {
+            if (!QuestionImageMarker.contains(firstLine)) return null
+            val imageLines = mutableListOf(firstLine)
+            var index = start + 1
+            while (index < lines.size) {
+                val line = lines[index]
+                if (numberedAnswerBoundaryRegex.containsMatchIn(line) ||
+                    tableQuestionNumberRowRegex.matches(line) ||
+                    tableAnswerRowRegex.matches(line) ||
+                    analysisOnlySectionHeadingRegex.matches(line) ||
+                    followingAnalysisLabelRegex.matches(line) ||
+                    SectionTitleParser.isSectionHeading(line) ||
+                    compactAnswerPairRegex.containsMatchIn(line) && compactAnswerNoiseRegex.matches(
+                        compactAnswerPairRegex.replace(line, "").ifEmpty { " " }
+                    )
+                ) break
+                if (!QuestionImageMarker.contains(line)) break
+                imageLines += line
+                index += 1
+            }
+            return imageLines.joinToString("\n") to index
+        }
         val body = mutableListOf<String>()
         label.groupValues[1].takeIf(String::isNotBlank)?.let(body::add)
         var index = start + 1

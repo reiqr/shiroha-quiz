@@ -49,15 +49,21 @@ object QuestionImportAssetExtractor {
         val bytes: ByteArray
     )
 
-    fun decode(context: Context, bytes: ByteArray, fileName: String): ImportedContent? {
-        return when (val result = decodeDetailed(context, bytes, fileName)) {
+    fun decode(context: Context, bytes: ByteArray, fileName: String, markerPrefix: String = "img"): ImportedContent? {
+        return when (val result = decodeDetailed(context, bytes, fileName, markerPrefix)) {
             is DecodeResult.Success -> result.content
             is DecodeResult.Failure -> null
         }
     }
 
-    fun decodeDetailed(context: Context, bytes: ByteArray, fileName: String): DecodeResult {
+    fun decodeDetailed(
+        context: Context,
+        bytes: ByteArray,
+        fileName: String,
+        markerPrefix: String = "img"
+    ): DecodeResult {
         if (bytes.isEmpty()) return DecodeResult.Success(ImportedContent(""))
+        val safePrefix = markerPrefix.trim().ifBlank { "img" }.replace(Regex("[^A-Za-z0-9_-]"), "_")
         val lowerName = fileName.lowercase(Locale.ROOT)
         return if (lowerName.endsWith(".zip")) {
             val parts = runCatching { readZipEntries(bytes) }.getOrElse {
@@ -67,17 +73,23 @@ object QuestionImportAssetExtractor {
                 ?: return DecodeResult.Failure("图片包需要且只能有一个 XLSX 文件。题库备份请从恢复入口打开。")
             decodeXlsxWithImagesDetailed(context, book.bytes, book.name, parts.filter {
                 it.name.substringAfterLast('.').lowercase() in setOf("png", "jpg", "jpeg", "webp")
-            })
+            }, markerPrefix = safePrefix)
         } else if (lowerName.endsWith(".docx") || (looksLikeDocx(bytes) && !lowerName.endsWith(".xlsx"))) {
-            decodeDocxWithImagesDetailed(context, bytes, fileName)
+            decodeDocxWithImagesDetailed(context, bytes, fileName, markerPrefix = safePrefix)
         } else if (lowerName.endsWith(".xlsx")) {
-            decodeXlsxWithImagesDetailed(context, bytes, fileName)
+            decodeXlsxWithImagesDetailed(context, bytes, fileName, markerPrefix = safePrefix)
         } else {
             TextImportDecoder.decodeDetailed(bytes, fileName).toImportedContentResult()
         }
     }
 
-    private fun decodeXlsxWithImagesDetailed(context: Context, bytes: ByteArray, fileName: String, files: List<RawZipEntry>? = null): DecodeResult {
+    private fun decodeXlsxWithImagesDetailed(
+        context: Context,
+        bytes: ByteArray,
+        fileName: String,
+        files: List<RawZipEntry>? = null,
+        markerPrefix: String = "img"
+    ): DecodeResult {
         val textFallback = { TextImportDecoder.decodeDetailed(bytes, fileName).toImportedContentResult() }
         val entries = runCatching { readZipEntries(bytes) }.getOrElse { return textFallback() }
         val byPath = entries.associateBy { it.name }
@@ -110,9 +122,9 @@ object QuestionImportAssetExtractor {
                 warnings += "$location：图片资源缺失或格式不支持"
                 return
             }
-            val marker = QuestionImageMarker.canonical("img_${(extracted.size + 1).toString().padStart(4, '0')}")
+            val marker = QuestionImageMarker.canonical("${markerPrefix}_${(extracted.size + 1).toString().padStart(4, '0')}")
             val image = runCatching {
-                saveQuestionImage(sessionDir, File(media.name).name, extracted.size + 1, media.bytes)
+                saveQuestionImage(sessionDir, File(media.name).name, extracted.size + 1, media.bytes, filePrefix = markerPrefix)
             }.getOrNull()
             if (image?.width == null || image.height == null) {
                 image?.localPath?.let { File(it).delete() }
@@ -238,15 +250,21 @@ object QuestionImportAssetExtractor {
         return parts.joinToString("/").takeIf { it.startsWith("xl/") }
     }
 
-    private fun decodeDocxWithImagesDetailed(context: Context, bytes: ByteArray, fileName: String): DecodeResult {
+    private fun decodeDocxWithImagesDetailed(
+        context: Context,
+        bytes: ByteArray,
+        fileName: String,
+        markerPrefix: String = "img"
+    ): DecodeResult {
         val entries = runCatching { readZipEntries(bytes) }.getOrElse { error ->
             return DecodeResult.Failure(
                 userMessage = "文件无法读取，可能已损坏。请重新导出或另存为 docx 后再试。",
                 technicalMessage = error.message
             )
         }
-        val documentXml = entries.firstOrNull { it.name == "word/document.xml" }?.bytes?.toString(Charsets.UTF_8)
+        val rawDocumentXml = entries.firstOrNull { it.name == "word/document.xml" }?.bytes?.toString(Charsets.UTF_8)
             ?: return TextImportDecoder.decodeDetailed(bytes, fileName).toImportedContentResult()
+        val documentXml = stripAlternateContentFallbacks(rawDocumentXml)
         val relationshipsXml = entries.firstOrNull { it.name == "word/_rels/document.xml.rels" }?.bytes?.toString(Charsets.UTF_8).orEmpty()
         val relationshipTargets = parseRelationships(relationshipsXml)
         val mediaByName = entries
@@ -257,8 +275,9 @@ object QuestionImportAssetExtractor {
             return TextImportDecoder.decodeDetailed(bytes, fileName).toImportedContentResult()
         }
 
-        val sessionDir = File(context.filesDir, "question_assets/import_${System.currentTimeMillis()}").apply { mkdirs() }
+        val sessionDir = File(context.filesDir, "question_assets/import_${UUID.randomUUID()}").apply { mkdirs() }
         val extracted = mutableListOf<ExtractedImportImage>()
+        val savedByMediaName = mutableMapOf<String, QuestionImage>()
         val builder = StringBuilder()
         var order = 0
 
@@ -276,19 +295,26 @@ object QuestionImportAssetExtractor {
                 val mediaName = normalizeWordTarget(target)
                 val imageBytes = mediaByName[mediaName]?.bytes ?: return@forEach
                 order += 1
-                val marker = QuestionImageMarker.canonical("img_${order.toString().padStart(4, '0')}")
-                val image = saveQuestionImage(
-                    dir = sessionDir,
-                    sourceName = File(mediaName).name,
-                    order = order,
-                    bytes = imageBytes
-                )
+                val marker = QuestionImageMarker.canonical("${markerPrefix}_${order.toString().padStart(4, '0')}")
+                val existing = savedByMediaName[mediaName]
+                val image = if (existing != null) {
+                    existing.copy(order = order)
+                } else {
+                    saveQuestionImage(
+                        dir = sessionDir,
+                        sourceName = File(mediaName).name,
+                        order = order,
+                        bytes = imageBytes,
+                        filePrefix = markerPrefix
+                    ).also { savedByMediaName[mediaName] = it }
+                }
                 extracted += ExtractedImportImage(marker = marker, image = image)
                 markers[relationId] = marker
             }
-            // Anchor each marker at its run so adjacent A/B drawings keep their original order.
-            val withMarkers = Regex("""<a:blip\b[^>]*\br:embed="([^"]+)"[^>]*>""").replace(paragraphXml) { hit ->
-                val marker = markers[hit.groupValues[1]]
+            // Anchor each marker at its DrawingML or legacy VML run so adjacent images keep their original order.
+            val withMarkers = docxImageTagRegex.replace(paragraphXml) { hit ->
+                val relationId = hit.groupValues[1].ifBlank { hit.groupValues[2] }.ifBlank { hit.groupValues[3] }
+                val marker = markers[relationId]
                 if (marker == null) hit.value else hit.value + "<w:t> $marker </w:t>"
             }
             val paragraphText = extractTextFromParagraph(withMarkers).trimEnd()
@@ -344,12 +370,34 @@ object QuestionImportAssetExtractor {
             bytes[3] == 4.toByte()
     }
 
-    private fun parseRelationships(xml: String): Map<String, String> {
-        if (xml.isBlank()) return emptyMap()
-        val regex = Regex("""<Relationship[^>]*Id="([^"]+)"[^>]*Target="([^"]+)"[^>]*/?>""")
-        return regex.findAll(xml).associate { match ->
-            match.groupValues[1] to match.groupValues[2]
+    private val alternateContentRegex = Regex("""<(?:\w+:)?AlternateContent\b[\s\S]*?</(?:\w+:)?AlternateContent>""")
+    private val alternateChoiceRegex = Regex("""<(?:\w+:)?Choice\b""")
+    private val alternateFallbackRegex = Regex("""<(?:\w+:)?Fallback\b[\s\S]*?</(?:\w+:)?Fallback>""")
+    private val docxImageTagRegex = Regex(
+        """<(?:(?:\w+:)?blip\b[^>]*\br:embed="([^"]+)"|(?:\w+:)?imagedata\b[^>]*\b(?:r:id="([^"]+)"|o:relid="([^"]+)"))[^>]*>"""
+    )
+
+    internal fun stripAlternateContentFallbacks(xml: String): String {
+        if (!xml.contains("AlternateContent")) return xml
+        return alternateContentRegex.replace(xml) { block ->
+            if (alternateChoiceRegex.containsMatchIn(block.value)) {
+                alternateFallbackRegex.replace(block.value, "")
+            } else {
+                block.value
+            }
         }
+    }
+
+    internal fun parseRelationships(xml: String): Map<String, String> {
+        if (xml.isBlank()) return emptyMap()
+        return Regex("""<Relationship\b[^>]*>""").findAll(xml).mapNotNull { match ->
+            val attrs = Regex("""\b([A-Za-z]+)="([^"]*)"""").findAll(match.value)
+                .associate { it.groupValues[1] to it.groupValues[2] }
+            if (attrs["TargetMode"].equals("External", ignoreCase = true)) return@mapNotNull null
+            val id = attrs["Id"]?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val target = attrs["Target"]?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            id to target
+        }.toMap()
     }
 
     private fun normalizeWordTarget(target: String): String {
@@ -362,9 +410,11 @@ object QuestionImportAssetExtractor {
         }
     }
 
-    private fun extractEmbedIds(xml: String): List<String> {
-        val embedRegex = Regex("""r:embed="([^"]+)"""")
-        return embedRegex.findAll(xml).map { it.groupValues[1] }.distinct().toList()
+    internal fun extractEmbedIds(xml: String): List<String> {
+        return docxImageTagRegex.findAll(xml)
+            .mapNotNull { hit -> hit.groupValues[1].ifBlank { hit.groupValues[2] }.ifBlank { hit.groupValues[3] }.takeIf(String::isNotBlank) }
+            .distinct()
+            .toList()
     }
 
     private fun extractTextFromParagraph(xml: String): String {
@@ -375,7 +425,8 @@ object QuestionImportAssetExtractor {
         dir: File,
         sourceName: String,
         order: Int,
-        bytes: ByteArray
+        bytes: ByteArray,
+        filePrefix: String = "img"
     ): QuestionImage {
         val lower = sourceName.lowercase(Locale.ROOT)
         val ext = when {
@@ -384,8 +435,9 @@ object QuestionImportAssetExtractor {
             lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "jpg"
             else -> "png"
         }
+        val safePrefix = filePrefix.trim().ifBlank { "img" }.replace(Regex("[^A-Za-z0-9_-]"), "_")
         val processed = processImageBytes(bytes, ext)
-        val outFile = File(dir, "img_${order.toString().padStart(4, '0')}.${processed.extension}")
+        val outFile = File(dir, "${safePrefix}_${order.toString().padStart(4, '0')}.${processed.extension}")
         outFile.writeBytes(processed.bytes)
         return QuestionImage(
             localPath = outFile.absolutePath,

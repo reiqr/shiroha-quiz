@@ -3,7 +3,7 @@ package com.yiqiu.shirohaquiz.importer.assets
 /** Centralized helper for internal DOCX image placeholders. */
 object QuestionImageMarker {
     private val compatibleMarkerRegex = Regex(
-        pattern = """(?:\[\s*){0,2}SHIROHA_IMAGE\s*:\s*(img_\d{4})(?:\s*]){0,2}|(?:[【\[]\s*){1,2}SHIROHA_IMAGE\s*:\s*(img_\d{4})(?:\s*[】\]]){1,2}""",
+        pattern = """(?:\[\s*){0,2}SHIROHA_IMAGE\s*:\s*([A-Za-z0-9_-]{1,64})(?:\s*]){0,2}|(?:[【\[]\s*){1,2}SHIROHA_IMAGE\s*:\s*([A-Za-z0-9_-]{1,64})(?:\s*[】\]]){1,2}""",
         options = setOf(RegexOption.IGNORE_CASE)
     )
 

@@ -187,6 +187,7 @@ internal fun ImportScreen(
     var pendingPictures by sourceDraft.pendingPictures
     var pictureWarnings by sourceDraft.pictureWarnings
     var importedImages by sourceDraft.importedImages
+    var answerImportedImages by sourceDraft.answerImportedImages
     var importedImageAssignments by sourceDraft.importedImageAssignments
     var ocrImportActive by sourceDraft.ocrImportActive
     var selectedFileName by sourceDraft.selectedFileName
@@ -759,27 +760,35 @@ internal fun ImportScreen(
         importScope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
-                    readImportedText(context, uri, selectedAnswerFileName)
+                    readImportedContent(context, uri, selectedAnswerFileName, markerPrefix = "ans_img")
                 }
             }
             isImportBusy = false
             when (val decodeResult = result.getOrElse {
-                TextImportDecoder.DecodeResult.Failure("答案文件无法读取，可能已损坏或没有访问权限。")
+                QuestionImportAssetExtractor.DecodeResult.Failure("答案文件无法读取，可能已损坏或没有访问权限。")
             }) {
-                is TextImportDecoder.DecodeResult.Success -> {
-                    val text = decodeResult.text
-                    if (text.isBlank()) {
+                is QuestionImportAssetExtractor.DecodeResult.Success -> {
+                    val content = decodeResult.content
+                    if (content.text.isBlank()) {
                         statusText = "已读取答案文件，但没有发现可用文本内容。请确认文件不是空白、扫描图片或旧版 xls。"
                         isStatusWarn = true
                     } else {
-                        answerText = text
-                        answerTextEditorExpanded = text.length <= LARGE_TEXT_PREVIEW_THRESHOLD
+                        answerText = content.text
+                        answerImportedImages = content.images
+                        answerTextEditorExpanded = content.text.length <= LARGE_TEXT_PREVIEW_THRESHOLD
                         clearParsedResult()
-                        statusText = "已读取答案文件：$selectedAnswerFileName。"
-                        isStatusWarn = false
+                        statusText = if (content.images.isNotEmpty()) {
+                            "已读取答案文件：$selectedAnswerFileName，含 ${content.images.size} 张解析图片。"
+                        } else {
+                            "已读取答案文件：$selectedAnswerFileName。"
+                        }
+                        if (content.warnings.isNotEmpty()) {
+                            statusText += " ${content.warnings.take(3).joinToString("；")}"
+                        }
+                        isStatusWarn = content.warnings.isNotEmpty()
                     }
                 }
-                is TextImportDecoder.DecodeResult.Failure -> {
+                is QuestionImportAssetExtractor.DecodeResult.Failure -> {
                     statusText = decodeResult.userMessage
                     isStatusWarn = true
                 }
@@ -802,6 +811,7 @@ internal fun ImportScreen(
         val rawSnapshot = rawText
         val answerSnapshot = answerText
         val imagesSnapshot = importedImages
+        val answerImagesSnapshot = if (useDualImport) answerImportedImages else emptyList()
         val dualSnapshot = useDualImport
         isImportBusy = true
         busyText = if (dualSnapshot) "正在合并题目和答案……" else "正在解析题库文本……"
@@ -836,8 +846,9 @@ internal fun ImportScreen(
                     } else {
                         QuizImportParser.parseStandardText(rawSnapshot)
                     }
-                    val finalResult = if (jsonBank == null && imagesSnapshot.isNotEmpty()) {
-                        QuestionImageBinder.attach(parsedResult, imagesSnapshot)
+                    val allImages = imagesSnapshot + answerImagesSnapshot
+                    val finalResult = if (jsonBank == null && allImages.isNotEmpty()) {
+                        QuestionImageBinder.attach(parsedResult, allImages)
                     } else {
                         parsedResult
                     }
@@ -1654,8 +1665,9 @@ internal fun ImportScreen(
                                                 } else {
                                                     QuizImportParser.parseStandardText(cleanedText)
                                                 }
-                                                if (importedImages.isNotEmpty()) {
-                                                    QuestionImageBinder.attach(parsed, importedImages)
+                                                val allImages = if (useDualImport) importedImages + answerImportedImages else importedImages
+                                                if (allImages.isNotEmpty()) {
+                                                    QuestionImageBinder.attach(parsed, allImages)
                                                 } else {
                                                     parsed
                                                 }
@@ -1700,8 +1712,9 @@ internal fun ImportScreen(
                                                         ).distinct()
                                                 )
                                             )
-                                            val directBoundResult = if (importedImages.isNotEmpty()) {
-                                                QuestionImageBinder.attach(directBaseResult, importedImages)
+                                            val allImages = if (useDualImport) importedImages + answerImportedImages else importedImages
+                                            val directBoundResult = if (allImages.isNotEmpty()) {
+                                                QuestionImageBinder.attach(directBaseResult, allImages)
                                             } else {
                                                 directBaseResult
                                             }
@@ -5180,12 +5193,13 @@ private fun readPlainImport(context: Context, uri: Uri, name: String): String? {
 private fun readImportedContent(
     context: Context,
     uri: Uri,
-    fileName: String
+    fileName: String,
+    markerPrefix: String = "img"
 ): QuestionImportAssetExtractor.DecodeResult {
     readPlainImport(context, uri, fileName)?.let { return QuestionImportAssetExtractor.DecodeResult.Success(QuestionImportAssetExtractor.ImportedContent(it)) }
     val bytes = context.contentResolver.openInputStream(uri)?.use { LimitedImportStream(it).readBytes() }
         ?: return QuestionImportAssetExtractor.DecodeResult.Failure("文件无法读取，请确认文件仍可访问。")
-    return QuestionImportAssetExtractor.decodeDetailed(context, bytes, fileName)
+    return QuestionImportAssetExtractor.decodeDetailed(context, bytes, fileName, markerPrefix)
 }
 
 private fun readImportedText(context: Context, uri: Uri, fileName: String): TextImportDecoder.DecodeResult {
