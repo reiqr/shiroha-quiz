@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.yiqiu.shirohaquiz.importer.model.QuestionImage
+import com.yiqiu.shirohaquiz.state.QuizRepository
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaColors
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaRadius
 import java.io.File
@@ -71,7 +72,9 @@ private fun QuestionImagePreview(
 ) {
     var expanded by remember(image.localPath) { mutableStateOf(false) }
     val bitmap = remember(image.localPath) {
-        BitmapFactory.decodeFile(image.localPath)?.asImageBitmap()
+        if (image.localPath.startsWith("data:image/", ignoreCase = true)) {
+            QuizRepository.decodeEmbeddedImage(image.localPath)?.asImageBitmap()
+        } else BitmapFactory.decodeFile(image.localPath)?.asImageBitmap()
     }
 
     Surface(

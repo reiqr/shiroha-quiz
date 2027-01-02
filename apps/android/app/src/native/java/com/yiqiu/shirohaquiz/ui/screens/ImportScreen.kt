@@ -2001,7 +2001,13 @@ internal fun ImportScreen(
                                     onClick = {
                                         val cleanGroupName = newBankGroupName.trim().ifBlank { DEFAULT_BANK_GROUP_NAME }
                                         val bankName = newBankName.trim().ifBlank { defaultImportBankName(selectedFileName) }
-                                        QuizRepository.importBank(context, bankName, questionsToSave, cleanGroupName, chaptersToSave)
+                                        try {
+                                            QuizRepository.importBank(context, bankName, questionsToSave, cleanGroupName, chaptersToSave)
+                                        } catch (failure: java.io.IOException) {
+                                            statusText = "图片导入失败：" + failure.message
+                                            isStatusWarn = true
+                                            return@ActionPillButton
+                                        }
                                         statusText = "已新建题库：$cleanGroupName / $bankName，共 ${editableQuestions.size} 题。"
                                         isStatusWarn = false
                                         if (ocrImportActive) DocumentRecognitionManager.onQuestionBankImportSaved()
@@ -2045,7 +2051,13 @@ internal fun ImportScreen(
                                         onClick = {
                                             val target = appendTargetBank ?: return@ActionPillButton
                                             val oldCount = target.questions.size
-                                            val success = QuizRepository.appendQuestionsToBank(context, target.id, questionsToSave, chaptersToSave)
+                                        val success = try {
+                                            QuizRepository.appendQuestionsToBank(context, target.id, questionsToSave, chaptersToSave)
+                                        } catch (failure: java.io.IOException) {
+                                            statusText = "图片导入失败：" + failure.message
+                                            isStatusWarn = true
+                                            return@ActionPillButton
+                                        }
                                             statusText = if (success) {
                                                 "已追加到：${bankDisplayPath(target.groupName, target.name)}，新增 ${editableQuestions.size} 题，当前共 ${oldCount + editableQuestions.size} 题。"
                                             } else {

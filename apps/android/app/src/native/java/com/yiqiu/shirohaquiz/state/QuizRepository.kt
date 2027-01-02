@@ -826,7 +826,6 @@ object QuizRepository {
         appContext = context.applicationContext
         val cleanGroupName = normalizeBankGroupName(groupName)
         val cleanName = uniqueBankNameInGroup(name.trim().ifBlank { "导入题库" }, cleanGroupName)
-        val importedAssetDir = File(context.filesDir, "question_assets/import_json_${System.currentTimeMillis()}").apply { mkdirs() }
         val bank = sanitizeBank(
             withImportedChapters(
                 QuizBank(
@@ -835,7 +834,7 @@ object QuizRepository {
                     questions = emptyList(),
                     groupName = cleanGroupName
                 ),
-                questions.map { normalizeImportedQuestionAssets(it, emptyMap(), importedAssetDir) },
+                normalizeImport(context, questions),
                 chapters
             )
         )
@@ -850,19 +849,17 @@ object QuizRepository {
 
     internal fun importSelectedBanks(context: Context, selected: List<QuizBank>) {
         require(selected.isNotEmpty() && selected.all { it.questions.isNotEmpty() })
-        val imported = selected.map { source ->
-            val assets = File(context.filesDir, "question_assets/import_json_" + source.id)
-            if (source.questions.any { it.images.isNotEmpty() || "data:image/" in it.question || "data:image/" in it.analysis ||
-                    it.options.any { option -> "data:image/" in option.text } }) {
-                check(assets.isDirectory || assets.mkdirs()) { "无法创建题目图片目录。" }
+        val imported = withImportAssets(importDirectory(context)) { assets ->
+            val imported = selected.map { source ->
+                val rows = source.questions.map { normalizeImportedQuestionAssets(it, emptyMap(), assets) }
+                val result = sanitizeBank(withImportedChapters(source.copy(questions = emptyList()), rows, emptyList()))
+                check(result.questions.size == rows.size) { "「" + source.name + "」题数与预览不符，未保存。" }
+                result
             }
-            val rows = source.questions.map { normalizeImportedQuestionAssets(it, emptyMap(), assets) }
-            val result = sanitizeBank(withImportedChapters(source.copy(questions = emptyList()), rows, emptyList()))
-            check(result.questions.size == rows.size) { "「" + source.name + "」题数与预览不符，未保存。" }
-            result
-        }
-        check(commitBankValues(context, mapOf(KEY_BANKS to banksToJson(banks + imported)))) {
-            "存储失败，请检查剩余空间后重试。"
+            check(commitBankValues(context, mapOf(KEY_BANKS to banksToJson(banks + imported)))) {
+                "存储失败，请检查剩余空间后重试。"
+            }
+            imported
         }
         banks.addAll(imported)
     }
@@ -877,11 +874,10 @@ object QuizRepository {
         val bankIndex = banks.indexOfFirst { it.id == bankId }
         if (bankIndex < 0) return false
         val bank = banks[bankIndex]
-        val importedAssetDir = File(context.filesDir, "question_assets/import_json_${System.currentTimeMillis()}").apply { mkdirs() }
         banks[bankIndex] = sanitizeBank(
             withImportedChapters(
                 bank,
-                newQuestions.map { normalizeImportedQuestionAssets(it, emptyMap(), importedAssetDir) },
+                normalizeImport(context, newQuestions),
                 chapters
             )
         )
@@ -1648,11 +1644,8 @@ object QuizRepository {
         }
         val alignedCount = confidentCount + confirmedDoubtfulCount
 
-        val importedAssetDir = File(
-            context.applicationContext.filesDir,
-            "question_assets/import_overwrite_${System.currentTimeMillis()}"
-        ).apply { mkdirs() }
-        val normalizedQuestions = inherited.map { normalizeImportedQuestionAssets(it, emptyMap(), importedAssetDir) }
+        val overwriteAssets = importDirectory(context)
+        val normalizedQuestions = normalizeImport(context, inherited, overwriteAssets)
         val chapterResult = withImportedChapters(
             oldBank.copy(questions = emptyList(), chapters = emptyList()),
             normalizedQuestions,
@@ -1730,9 +1723,13 @@ object QuizRepository {
         val updatedReciteProgress = remapOverwriteProgress(before, after, bankId, keys, practiceReciteSequentialProgress)
         val nextRound = savedRound?.takeUnless { it.referencesBank(bankId) }
         val info = saveBankOverwriteSnapshot(context, oldBank)
-            ?: return BankOverwriteOutcome.Failure(BankOverwriteFailure.SNAPSHOT_FAILED)
+            ?: run {
+                overwriteAssets.deleteRecursively()
+                return BankOverwriteOutcome.Failure(BankOverwriteFailure.SNAPSHOT_FAILED)
+            }
         if (!commitOverwrite(context, bankIndex, cleanBank, updatedWrong, updatedFavorites, updatedSlashed,
                 updatedSequentialProgress, updatedReciteProgress, nextRound, sequenceTrails.toMap(), info)) {
+            overwriteAssets.deleteRecursively()
             return BankOverwriteOutcome.Failure(BankOverwriteFailure.SAVE_FAILED)
         }
         return BankOverwriteOutcome.Success(
@@ -4657,7 +4654,7 @@ object QuizRepository {
         val temp = File(target.parentFile, "${target.name}.${UUID.randomUUID()}.tmp")
         try {
             FileOutputStream(temp).use { output -> output.write(bytes); output.fd.sync() }
-            check(temp.renameTo(target)) { "Cannot publish safety file" }
+            if (!temp.renameTo(target)) throw java.io.IOException("无法保存文件。")
         } finally {
             temp.delete()
         }
@@ -5611,6 +5608,7 @@ object QuizRepository {
                         maxTotalRemaining = maxTotalSize - totalSize
                     )
                     totalSize += data.size
+                    require(name == entry.name && name !in entries) { "重复或不规范的 ZIP 路径" }
                     entries[name] = data
                     zip.closeEntry()
                 }
@@ -5679,12 +5677,19 @@ object QuizRepository {
         context: Context,
         rawText: String,
         zipAssets: Map<String, ByteArray>
+    ): String = try {
+        withImportAssets(importDirectory(context)) { dir -> restoreImportedBackup(context, rawText, zipAssets, dir) }
+    } catch (failure: java.io.IOException) {
+        "导入失败：" + failure.message
+    }
+
+    private fun restoreImportedBackup(
+        context: Context, rawText: String, zipAssets: Map<String, ByteArray>, assetDir: File
     ): String {
         appContext = context.applicationContext
         val text = rawText.trim()
         if (text.isBlank()) return "导入失败：文件内容为空。"
 
-        val assetDir = File(context.filesDir, "question_assets/backup_${System.currentTimeMillis()}").apply { mkdirs() }
         val root = runCatching {
             if (text.startsWith("[")) {
                 val array = JSONArray(text)
@@ -5744,19 +5749,23 @@ object QuizRepository {
                 groupName = cleanGroupName
             )
         }
-        banks.addAll(addedBanks)
-        val importedActiveBankId = root.optString("activeBankId")
-        val mappedActiveBankId = idMap[importedActiveBankId]
-        if (mappedActiveBankId != null) activeBankId = mappedActiveBankId
-        else if (activeBankId == null && addedBanks.isNotEmpty()) activeBankId = addedBanks.first().id
+        fun publishBanks() {
+            banks.addAll(addedBanks)
+            val importedActiveBankId = root.optString("activeBankId")
+            val mappedActiveBankId = idMap[importedActiveBankId]
+            if (mappedActiveBankId != null) activeBankId = mappedActiveBankId
+            else if (activeBankId == null && addedBanks.isNotEmpty()) activeBankId = addedBanks.first().id
+        }
 
         // 旧 Web 备份没有 crossPlatform 时，按旧对象结构映射状态。
         var importedStateCount = 0
         if (isWebBackup && crossPlatformRoot == null) {
+            val importedWrongBook = mutableListOf<WrongQuestionEntry>()
+            val importedFavorites = mutableListOf<FavoriteQuestionEntry>()
+            val importedRecords = mutableListOf<StudyRecord>()
             // Web wrongBook: {bankId: [{id, wrongCount, rightCount, lastWrongAt, lastCorrectAt, status}]}
             val webWrongBookObj = root.optJSONObject("wrongBook")
             if (webWrongBookObj != null) {
-                val importedWrongBook = mutableListOf<WrongQuestionEntry>()
                 val bankIdKeys = webWrongBookObj.keys()
                 while (bankIdKeys.hasNext()) {
                     val originalBankId = bankIdKeys.next()
@@ -5794,13 +5803,11 @@ object QuizRepository {
                         )
                     }
                 }
-                wrongBook.addAll(0, importedWrongBook)
                 importedStateCount += importedWrongBook.size
             }
             // Web favorites: {bankId: [questionId, ...]}
             val webFavoritesObj = root.optJSONObject("favorites")
             if (webFavoritesObj != null) {
-                val importedFavorites = mutableListOf<FavoriteQuestionEntry>()
                 val bankIdKeys = webFavoritesObj.keys()
                 while (bankIdKeys.hasNext()) {
                     val originalBankId = bankIdKeys.next()
@@ -5818,13 +5825,11 @@ object QuizRepository {
                         importedFavorites.add(FavoriteQuestionEntry(question = question, bankId = mappedBankId, bankName = mappedBank.name, favoritedAt = System.currentTimeMillis()))
                     }
                 }
-                favoriteQuestions.addAll(0, importedFavorites)
                 importedStateCount += importedFavorites.size
             }
             // Web records: resolve questionId back to the imported bank so record details remain usable.
             val webRecords = root.optJSONArray("records")
             if (webRecords != null) {
-                val importedRecords = mutableListOf<StudyRecord>()
                 for (k in 0 until webRecords.length()) {
                     val rec = webRecords.optJSONObject(k) ?: continue
                     val originalBankId = rec.optString("bankId")
@@ -5920,10 +5925,13 @@ object QuizRepository {
                         )
                     )
                 }
-            studyRecords.addAll(0, uniqueRecordIds(importedRecords))
-                rememberAttempts(importedRecords)
                 importedStateCount += importedRecords.size
             }
+            publishBanks()
+            wrongBook.addAll(0, importedWrongBook)
+            favoriteQuestions.addAll(0, importedFavorites)
+            studyRecords.addAll(0, uniqueRecordIds(importedRecords))
+            rememberAttempts(importedRecords)
             resetPracticeState()
             resetExam()
             persist()
@@ -5943,10 +5951,8 @@ object QuizRepository {
             val mappedBankName = mappedBank?.name ?: entry.bankName
             val originalBankId = entry.bankId
             val repair = importedRepairByBankId[originalBankId]
-            val mappedQuestion = resolveRepairedQuestion(entry.question, repair)
-                ?.let { repaired -> mappedBank?.questions?.firstOrNull { it.id == repaired.id } }
-                ?: mappedBank?.questions?.firstOrNull { it.id == entry.question.id }
-                ?: normalizeImportedQuestionAssets(entry.question, zipAssets, assetDir)
+            val repairedId = resolveRepairedQuestion(entry.question, repair)?.id ?: entry.question.id
+            val mappedQuestion = normalizeImportedQuestionAssets(entry.question.copy(id = repairedId), zipAssets, assetDir)
             sanitizeWrongEntry(
                 entry.copy(
                     bankId = mappedBankId,
@@ -5955,7 +5961,6 @@ object QuizRepository {
                 )
             )
         }
-        wrongBook.addAll(0, mappedWrongBook)
 
         val importedSlashedQuestions = canonicalStateRoot.optJSONArray("slashedQuestions")?.let { array ->
             runCatching { parseSlashedQuestionsJson(array.toString()) }.getOrDefault(emptyList())
@@ -5968,7 +5973,6 @@ object QuizRepository {
             if (mappedBank.questions.none { question -> questionKey(question) == repairedQuestionKey }) return@mapNotNull null
             entry.copy(bankId = mappedBankId, questionKey = repairedQuestionKey)
         }.let { sanitizeSlashedEntries(it, addedBanks) }
-        slashedQuestions.addAll(0, mappedSlashedQuestions)
 
         val importedFavorites = canonicalStateRoot.optJSONArray("favoriteQuestions")?.let { array ->
             runCatching { parseFavoriteQuestionsJson(array.toString()) }.getOrDefault(emptyList())
@@ -5979,10 +5983,8 @@ object QuizRepository {
             val mappedBankName = mappedBank?.name ?: entry.bankName
             val originalBankId = entry.bankId
             val repair = importedRepairByBankId[originalBankId]
-            val mappedQuestion = resolveRepairedQuestion(entry.question, repair)
-                ?.let { repaired -> mappedBank?.questions?.firstOrNull { it.id == repaired.id } }
-                ?: mappedBank?.questions?.firstOrNull { it.id == entry.question.id }
-                ?: normalizeImportedQuestionAssets(entry.question, zipAssets, assetDir)
+            val repairedId = resolveRepairedQuestion(entry.question, repair)?.id ?: entry.question.id
+            val mappedQuestion = normalizeImportedQuestionAssets(entry.question.copy(id = repairedId), zipAssets, assetDir)
             sanitizeFavoriteEntry(
                 entry.copy(
                     bankId = mappedBankId,
@@ -5991,7 +5993,6 @@ object QuizRepository {
                 )
             )
         }
-        favoriteQuestions.addAll(0, mappedFavorites)
 
         val importedRecords = canonicalStateRoot.optJSONArray("studyRecords")?.let { array ->
             runCatching { parseStudyRecordsJson(array.toString()) }.getOrDefault(emptyList())
@@ -6022,6 +6023,10 @@ object QuizRepository {
                 }
             )
         }
+        publishBanks()
+        wrongBook.addAll(0, mappedWrongBook)
+        slashedQuestions.addAll(0, mappedSlashedQuestions)
+        favoriteQuestions.addAll(0, mappedFavorites)
         studyRecords.addAll(0, uniqueRecordIds(mappedRecords))
         if (historyOnly) {
             persist()
@@ -6040,8 +6045,44 @@ object QuizRepository {
             }
     }
 
-    private fun remapBankAssets(bank: QuizBank, zipAssets: Map<String, ByteArray>, assetDir: File): QuizBank {
-        return bank.copy(questions = bank.questions.map { remapQuestionAssets(it, zipAssets, assetDir) })
+    private fun importDirectory(context: Context) = File(context.filesDir, "question_assets/import_" + UUID.randomUUID())
+
+    private fun <T> withImportAssets(dir: File, block: (File) -> T): T {
+        var completed = false
+        try {
+            return block(dir).also { completed = true }
+        } finally {
+            if (!completed && dir.exists()) dir.deleteRecursively()
+        }
+    }
+
+    private fun normalizeImport(context: Context, questions: List<Question>, target: File = importDirectory(context)) =
+        withImportAssets(target) { dir ->
+            questions.map { normalizeImportedQuestionAssets(it, emptyMap(), dir) }
+        }
+
+    private fun storeImportedImage(dir: File, bytes: ByteArray, extension: String): File {
+        if (bytes.isEmpty()) throw java.io.IOException("图片内容为空。")
+        if (!dir.isDirectory && !dir.mkdirs()) throw java.io.IOException("无法创建题目图片目录。")
+        val suffix = extension.takeIf { it.matches(Regex("[a-zA-Z0-9]{1,12}")) } ?: "bin"
+        val digest = overwriteDigest(bytes).replace('/', '_').replace('+', '-').trimEnd('=')
+        val file = File(dir, "$digest.$suffix")
+        if (file.exists()) {
+            if (!file.readBytes().contentEquals(bytes)) throw java.io.IOException("图片内容校验失败。")
+        } else {
+            writeSyncedFile(file, bytes)
+        }
+        return file
+    }
+
+    private fun isExistingQuestionImage(filesDir: File, path: String): Boolean {
+        val file = File(path)
+        if (!file.isAbsolute || file.toPath().normalize() != file.toPath()) return false
+        if (BankSyncContent.localImage(filesDir, path) != null) return true
+        // Older imports also stored images directly in the private files directory.
+        val local = file.canonicalFile
+        return local.isFile && local.parentFile == filesDir.canonicalFile &&
+            local.extension.lowercase(Locale.ROOT) in setOf("png", "jpg", "jpeg", "gif", "webp", "bmp")
     }
 
     private fun normalizeImportedBankAssets(bank: QuizBank, zipAssets: Map<String, ByteArray>, assetDir: File): QuizBank {
@@ -6049,26 +6090,32 @@ object QuizRepository {
     }
 
     private fun normalizeImportedQuestionAssets(question: Question, zipAssets: Map<String, ByteArray>, assetDir: File): Question {
-        val convertedQuestionText = convertEmbeddedDataImages(question, assetDir)
-        val convertedStructuredImages = convertDataUriQuestionImages(convertedQuestionText, assetDir)
-        return remapQuestionAssets(convertedStructuredImages, zipAssets, assetDir)
-    }
-
-    private fun remapQuestionAssets(question: Question, zipAssets: Map<String, ByteArray>, assetDir: File): Question {
-        if (question.images.isEmpty() || zipAssets.isEmpty()) return question
-        return question.copy(
-            images = question.images.map { image ->
-                val backupPath = image.localPath.replace("\\", "/").removePrefix("/")
-                val imageBytes = zipAssets[backupPath]
-                if (imageBytes == null) {
-                    image
-                } else {
-                    val outFile = File(assetDir, File(backupPath).name)
-                    runCatching { outFile.writeBytes(imageBytes) }
-                    image.copy(localPath = outFile.absolutePath, sizeBytes = outFile.length())
+        val structured = question.images.map { image ->
+            val path = image.localPath.trim()
+            when {
+                path.startsWith("data:image/", ignoreCase = true) -> {
+                    val parsed = parseDataImageUri(path) ?: throw java.io.IOException("内嵌图片编码无效。")
+                    val file = storeImportedImage(assetDir, parsed.bytes, parsed.extension)
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(parsed.bytes, 0, parsed.bytes.size, bounds)
+                    image.copy(
+                        localPath = file.absolutePath,
+                        width = image.width ?: bounds.outWidth.takeIf { it > 0 },
+                        height = image.height ?: bounds.outHeight.takeIf { it > 0 },
+                        sizeBytes = image.sizeBytes.takeIf { it > 0 } ?: file.length()
+                    )
                 }
+                isRemoteBackupImage(path) -> image
+                path.startsWith("assets/") && SafeZipReader.isSafeEntryName(path) -> {
+                    val bytes = zipAssets[path] ?: throw java.io.IOException("备份中缺少图片：$path")
+                    val file = storeImportedImage(assetDir, bytes, File(path).extension)
+                    image.copy(localPath = file.absolutePath, sizeBytes = image.sizeBytes.takeIf { it > 0 } ?: file.length())
+                }
+                isExistingQuestionImage(assetDir.parentFile!!.parentFile!!, path) -> image
+                else -> throw java.io.IOException("图片路径无效，请使用包含图片的备份。")
             }
-        )
+        }
+        return convertEmbeddedDataImages(question.copy(images = structured), assetDir)
     }
 
     private val embeddedDataImageRegex = Regex(
@@ -6088,34 +6135,29 @@ object QuizRepository {
             val base64Text = match.groupValues[4].replace(Regex("""\s+"""), "")
             val bytes = runCatching { Base64.decode(base64Text, Base64.DEFAULT) }.getOrNull()
             if (bytes == null || bytes.isEmpty()) {
-                "【$alt】"
+                throw java.io.IOException("内嵌图片编码无效。")
             } else {
                 val ext = imageExtensionForMimeSuffix(mimeSuffix)
                 val safeQuestionId = question.id.ifBlank { "question" }.replace(Regex("[^A-Za-z0-9_.-]"), "_")
                 val imageId = "web_${safeQuestionId}_${nextOrder}_${System.currentTimeMillis()}"
                     .replace(Regex("[^A-Za-z0-9_.-]"), "_")
                     .take(96)
-                val outFile = File(assetDir, "$imageId.$ext")
-                val saved = runCatching { outFile.writeBytes(bytes) }.isSuccess
-                if (saved) {
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                    addedImages.add(
-                        QuestionImage(
-                            id = imageId,
-                            localPath = outFile.absolutePath,
-                            sourceName = "$alt.$ext",
-                            order = nextOrder,
-                            width = bounds.outWidth.takeIf { it > 0 },
-                            height = bounds.outHeight.takeIf { it > 0 },
-                            sizeBytes = outFile.length()
-                        )
+                val outFile = storeImportedImage(assetDir, bytes, ext)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                addedImages.add(
+                    QuestionImage(
+                        id = imageId,
+                        localPath = outFile.absolutePath,
+                        sourceName = "$alt.$ext",
+                        order = nextOrder,
+                        width = bounds.outWidth.takeIf { it > 0 },
+                        height = bounds.outHeight.takeIf { it > 0 },
+                        sizeBytes = outFile.length()
                     )
-                    nextOrder++
-                    "\n【$alt】\n"
-                } else {
-                    "【$alt】"
-                }
+                )
+                nextOrder++
+                "\n【$alt】\n"
             }
         }.replace(Regex("""\n{3,}"""), "\n\n").trim()
 
@@ -6126,49 +6168,14 @@ object QuizRepository {
         )
     }
 
-    private fun convertDataUriQuestionImages(question: Question, assetDir: File): Question {
-        if (question.images.isEmpty()) return question
-        var changed = false
-        val convertedImages = question.images.mapIndexed { index, image ->
-            val dataUri = image.localPath.trim()
-            if (!dataUri.startsWith("data:image/", ignoreCase = true)) {
-                image
-            } else {
-                val parsed = parseDataImageUri(dataUri)
-                if (parsed == null) {
-                    image
-                } else {
-                    val safeImageId = image.id.ifBlank { "json_image_${index + 1}" }
-                        .replace(Regex("[^A-Za-z0-9_.-]"), "_")
-                        .take(96)
-                        .ifBlank { "json_image_${index + 1}" }
-                    val outFile = File(assetDir, "$safeImageId.${parsed.extension}")
-                    val saved = runCatching { outFile.writeBytes(parsed.bytes) }.isSuccess
-                    if (saved) {
-                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        BitmapFactory.decodeByteArray(parsed.bytes, 0, parsed.bytes.size, bounds)
-                        changed = true
-                        image.copy(
-                            localPath = outFile.absolutePath,
-                            sourceName = image.sourceName.ifBlank { "题目图片${index + 1}.${parsed.extension}" },
-                            order = image.order.takeIf { it > 0 } ?: (index + 1),
-                            width = image.width ?: bounds.outWidth.takeIf { it > 0 },
-                            height = image.height ?: bounds.outHeight.takeIf { it > 0 },
-                            sizeBytes = outFile.length()
-                        )
-                    } else {
-                        image
-                    }
-                }
-            }
-        }
-        return if (changed) question.copy(images = convertedImages) else question
-    }
-
     private data class ParsedDataImage(
         val extension: String,
         val bytes: ByteArray
     )
+
+    internal fun decodeEmbeddedImage(uri: String) = parseDataImageUri(uri)?.let {
+        BitmapFactory.decodeByteArray(it.bytes, 0, it.bytes.size)
+    }
 
     private fun parseDataImageUri(dataUri: String): ParsedDataImage? {
         val match = Regex(
@@ -7962,8 +7969,8 @@ object QuizRepository {
             for (k in 0 until imagesArray.length()) {
                 val imageJson = imagesArray.optJSONObject(k) ?: continue
                 val path = listOf(
-                    imageJson.optString("localPath"),
                     imageJson.optString("dataUrl"),
+                    imageJson.optString("localPath"),
                     imageJson.optString("dataUri"),
                     imageJson.optString("src"),
                     imageJson.optString("url")
