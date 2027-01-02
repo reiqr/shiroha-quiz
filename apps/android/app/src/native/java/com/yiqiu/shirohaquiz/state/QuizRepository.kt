@@ -273,6 +273,7 @@ object QuizRepository {
     private const val KEY_QUESTION_FONT_SIZE_MODE = "question_font_size_mode"
     private const val KEY_OPTION_FONT_SIZE_MODE = "option_font_size_mode"
     private const val KEY_COMPACT_OPTIONS_ENABLED = "compact_options_enabled"
+    private const val KEY_CODE_HIGHLIGHT_ENABLED = "code_highlight_enabled"
     private const val KEY_AI_PROVIDER = "ai_provider"
     private const val KEY_AI_API_BASE_URL = "ai_api_base_url"
     private const val KEY_AI_MODEL_NAME = "ai_model_name"
@@ -443,6 +444,8 @@ object QuizRepository {
     var optionFontSizeMode by mutableStateOf("standard")
         private set
     var compactOptionsEnabled by mutableStateOf(false)
+        private set
+    var codeHighlightEnabled by mutableStateOf(false)
         private set
     var aiProvider by mutableStateOf("DeepSeek")
         private set
@@ -747,6 +750,7 @@ object QuizRepository {
         questionFontSizeMode = normalizeReadingSizeMode(prefs.getString(KEY_QUESTION_FONT_SIZE_MODE, "standard"))
         optionFontSizeMode = normalizeReadingSizeMode(prefs.getString(KEY_OPTION_FONT_SIZE_MODE, "standard"))
         compactOptionsEnabled = prefs.getBoolean(KEY_COMPACT_OPTIONS_ENABLED, false)
+        codeHighlightEnabled = prefs.getBoolean(KEY_CODE_HIGHLIGHT_ENABLED, false)
         aiProvider = prefs.getString(KEY_AI_PROVIDER, "DeepSeek") ?: "DeepSeek"
         aiApiBaseUrl = prefs.getString(KEY_AI_API_BASE_URL, "") ?: ""
         val loadedAiKey = aiKeyStore(context).load()
@@ -3387,6 +3391,12 @@ object QuizRepository {
     fun setCompactOptionsEnabled(context: Context, enabled: Boolean) {
         appContext = context.applicationContext
         compactOptionsEnabled = enabled
+        persist()
+    }
+
+    fun setCodeHighlightEnabled(context: Context, enabled: Boolean) {
+        appContext = context.applicationContext
+        codeHighlightEnabled = enabled
         persist()
     }
 
@@ -7478,6 +7488,7 @@ object QuizRepository {
             .putString(KEY_QUESTION_FONT_SIZE_MODE, questionFontSizeMode)
             .putString(KEY_OPTION_FONT_SIZE_MODE, optionFontSizeMode)
             .putBoolean(KEY_COMPACT_OPTIONS_ENABLED, compactOptionsEnabled)
+            .putBoolean(KEY_CODE_HIGHLIGHT_ENABLED, codeHighlightEnabled)
             .putString(KEY_AI_PROVIDER, aiProvider)
             .putString(KEY_AI_API_BASE_URL, aiApiBaseUrl)
             .putString(KEY_AI_MODEL_NAME, aiModelName)

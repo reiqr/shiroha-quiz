@@ -108,6 +108,19 @@
         textNode.className = "txt";
         // textContent 赋值：题库内容绝不会被当作 HTML 执行
         textNode.textContent = seg.v == null ? "" : String(seg.v);
+        if (seg.colors && seg.colors.length) {
+          var raw = textNode.textContent, offset = 0;
+          textNode.textContent = "";
+          seg.colors.forEach(function (span) {
+            textNode.appendChild(document.createTextNode(raw.slice(offset, span[0])));
+            var token = document.createElement("span");
+            token.style.color = span[2];
+            token.textContent = raw.slice(span[0], span[1]);
+            textNode.appendChild(token);
+            offset = span[1];
+          });
+          textNode.appendChild(document.createTextNode(raw.slice(offset)));
+        }
         root.appendChild(textNode);
         continue;
       }

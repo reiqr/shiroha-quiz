@@ -1,0 +1,10 @@
+int f(){return 1 . 2;}
+double f(){return 1e-3;}
+void f(){int 变量 = 0x1u;}
+int f(){return 1+ ++x;}
+int main() { printf("a; \"b\""); return 0; }
+public class Broken { int x = 1 int y = 2; }
+#define X(a) a ## b
+int a = 1; // int b = 2; return b;
+  SELECT  'a;b'  FROM t;
+    return  x + 1

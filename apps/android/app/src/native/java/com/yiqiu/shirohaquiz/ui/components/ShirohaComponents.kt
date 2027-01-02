@@ -485,7 +485,7 @@ fun QuizOptionCard(
                 )
             )
             Spacer(Modifier.width(8.dp))
-            MathText(
+            QuestionCodeText(
                 text = text,
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium.copy(
@@ -493,7 +493,8 @@ fun QuizOptionCard(
                     lineHeight = optionLineHeight
                 ),
                 fontWeight = if (selected || resultStyle != QuizOptionResultStyle.Neutral) FontWeight.SemiBold else FontWeight.Normal,
-                color = compactContentColor
+                color = compactContentColor,
+                inOption = true
             )
         }
         return
@@ -534,12 +535,13 @@ fun QuizOptionCard(
                 }
             }
             Spacer(Modifier.width(ShirohaDimens.OptionLabelTextGap))
-            MathText(
+            QuestionCodeText(
                 text = text,
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = optionFontSize, lineHeight = optionLineHeight),
                 fontWeight = if (selected || resultStyle != QuizOptionResultStyle.Neutral) FontWeight.SemiBold else FontWeight.Normal,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                inOption = true
             )
             if (selected && resultStyle == QuizOptionResultStyle.Neutral) {
                 Spacer(Modifier.width(8.dp))

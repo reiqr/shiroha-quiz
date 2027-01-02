@@ -595,6 +595,13 @@ fun AppearancePreferenceScreen(
                 checked = QuizRepository.compactOptionsEnabled,
                 onCheckedChange = { enabled -> QuizRepository.setCompactOptionsEnabled(context, enabled) }
             )
+            Spacer(Modifier.height(14.dp))
+            PreferenceSwitchRow(
+                title = "代码语法高亮",
+                desc = "突出显示题干、选项和解析中的代码，不修改题库原文。",
+                checked = QuizRepository.codeHighlightEnabled,
+                onCheckedChange = { enabled -> QuizRepository.setCodeHighlightEnabled(context, enabled) }
+            )
         }
 
         BackToSettingsButton(onBack = onBack)

@@ -143,13 +143,15 @@ private fun MathWebText(
     val colorArgb = resolvedColor.toArgb()
     val clampedLines = if (maxLines in 1..Int.MAX_VALUE - 1) maxLines else 0
 
-    val renderStyle = remember(fontSizeDp, lineHeightDp, colorArgb, weightValue, alignSpec, clampedLines) {
+    val codeDark = com.yiqiu.shirohaquiz.ui.components.LocalInlineCodeDark.current
+    val renderStyle = remember(codeDark, fontSizeDp, lineHeightDp, colorArgb, weightValue, alignSpec, clampedLines) {
         MathRenderStyle(
             fontSizePx = fontSizeDp,
             lineHeightPx = lineHeightDp,
             colorArgb = colorArgb,
             fontWeight = weightValue,
             textAlign = alignSpec,
+            codeDark = codeDark,
             maxLines = clampedLines
         )
     }

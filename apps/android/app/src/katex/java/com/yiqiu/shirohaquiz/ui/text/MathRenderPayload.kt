@@ -1,6 +1,7 @@
 package com.yiqiu.shirohaquiz.ui.text
 
 import java.util.Locale
+import androidx.compose.ui.graphics.toArgb
 
 /** 传给 KaTeX 页面的排版样式。CSS 像素与 Compose 的 dp 一一对应。 */
 internal data class MathRenderStyle(
@@ -9,7 +10,8 @@ internal data class MathRenderStyle(
     val colorArgb: Int,
     val fontWeight: Int,
     val textAlign: String,
-    val maxLines: Int = 0
+    val maxLines: Int = 0,
+    val codeDark: Boolean? = null
 )
 
 internal data class MathRenderLayout(
@@ -54,8 +56,18 @@ internal object MathRenderPayload {
             when (segment) {
                 is LatexSegment.PlainText -> {
                     builder.append("{\"k\":\"t\",\"v\":\"")
-                    builder.append(escapeJson(segment.text))
-                    builder.append("\"}")
+                    builder.append(escapeJson(segment.text)).append('"')
+                    style.codeDark?.let { dark ->
+                        val spans = com.yiqiu.shirohaquiz.ui.components.highlightInlineAnnotated(segment.text, dark).spanStyles
+                        builder.append(",\"colors\":[")
+                        spans.forEachIndexed { i, span ->
+                            if (i > 0) builder.append(',')
+                            builder.append("[").append(span.start).append(',').append(span.end)
+                                .append(",\"").append(colorToCss(span.item.color.toArgb())).append("\"]")
+                        }
+                        builder.append(']')
+                    }
+                    builder.append('}')
                 }
 
                 is LatexSegment.Math -> {

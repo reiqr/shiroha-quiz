@@ -18,6 +18,16 @@ class MathRenderPayloadTest {
         textAlign = "left"
     )
 
+    @Test fun highlightsOnlyTextOutsideFormulaAndUrl() {
+        val segments = LatexSegmenter.split("public \$x^2\$ https://example.org/return")
+        val layout = MathRenderLayout(segments, style.copy(codeDark = false), 320f)
+        val script = MathRenderPayload.buildScript(layout, 1)
+        assertTrue(script.contains("\"colors\":[[0,6,"))
+        assertTrue(script.contains("\"k\":\"m\""))
+        assertTrue(script.contains("\"colors\":[]"))
+        assertFalse(MathRenderPayload.buildScript(layout.copy(style = style), 2).contains("colors"))
+    }
+
     @Test
     fun skipsScriptsThatExceedTheBridgeBudgetAfterEscaping() {
         val text = "<".repeat(25000) + " \$x^2\$"

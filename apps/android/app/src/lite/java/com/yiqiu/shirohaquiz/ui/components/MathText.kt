@@ -24,8 +24,11 @@ internal fun MathText(
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip
 ) {
+    val dark = LocalInlineCodeDark.current
+    val formatted = LatexDisplayFormatter.format(text)
     Text(
-        text = LatexDisplayFormatter.format(text),
+        text = if (dark == null) androidx.compose.ui.text.AnnotatedString(formatted)
+            else highlightInlineAnnotated(formatted, dark),
         modifier = modifier,
         style = style,
         color = color,

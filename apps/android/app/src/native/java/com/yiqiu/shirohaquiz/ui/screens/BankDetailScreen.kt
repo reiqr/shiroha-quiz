@@ -382,7 +382,7 @@ private fun QuestionPreviewBlock(
         }
     }
     Spacer(Modifier.height(8.dp))
-    MathText(
+    com.yiqiu.shirohaquiz.ui.components.QuestionCodeText(
         text = "${question.number}. ${question.question}",
         style = MaterialTheme.typography.bodyLarge,
         fontWeight = FontWeight.SemiBold

@@ -339,9 +339,9 @@ internal fun BankBatchAnalysisScreen(bankId: String?, onBack: () -> Unit, onOpen
                 title = { Text("核对解析") },
                 text = {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(ShirohaSpacing.Sm)) {
-                        item { MathText(text = question.question, style = MaterialTheme.typography.bodyMedium) }
+                        item { com.yiqiu.shirohaquiz.ui.components.QuestionCodeText(text = question.question, style = MaterialTheme.typography.bodyMedium) }
                         item { Text("参考答案：${question.answer.ifEmpty { question.blankAnswers.map { it.joinToString(" / ") } }.joinToString("、")}") }
-                        item { MathText(text = draft.analysis, style = MaterialTheme.typography.bodyMedium) }
+                        item { com.yiqiu.shirohaquiz.ui.components.AnalysisCodeText(text = draft.analysis, style = MaterialTheme.typography.bodyMedium) }
                         item {
                             OutlinedTextField(value = text, onValueChange = { text = it },
                                 label = { Text("编辑建议") }, minLines = 3, maxLines = 6)

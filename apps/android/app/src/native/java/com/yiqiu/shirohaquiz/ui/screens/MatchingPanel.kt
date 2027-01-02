@@ -59,7 +59,7 @@ internal fun MatchingPanel(
             Text("共用备选答案 · 已答 $done/${indexes.size} · " + if (expanded) "收起" else "展开")
         }
         if (expanded) choices.forEach {
-            com.yiqiu.shirohaquiz.ui.components.OptionRichText("${it.label}. ${it.text}", style, LocalContentColor.current)
+            com.yiqiu.shirohaquiz.ui.components.OptionRichText("${it.label}. ${it.text}", style, LocalContentColor.current, inOption = true)
         }
         indexes.forEach { i ->
             val q = questions[i]
@@ -74,7 +74,7 @@ internal fun MatchingPanel(
                 color = if (active == i) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
             ) {
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                    MathText("${q.number.ifBlank { (i + 1).toString() }}. ${q.question}",
+                    com.yiqiu.shirohaquiz.ui.components.QuestionCodeText("${q.number.ifBlank { (i + 1).toString() }}. ${q.question}",
                         modifier = Modifier.fillMaxWidth().clickable { focus(i) }, style = style)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         choices.forEach { choice ->
@@ -101,14 +101,14 @@ internal fun MatchingPanel(
                             else -> "错误 · "
                         }
                         Text(verdict + "答案 " + (correct?.label ?: "待补充"))
-                        if (q.analysis.isNotBlank()) com.yiqiu.shirohaquiz.ui.components.OptionRichText(q.analysis, style, LocalContentColor.current)
+                        if (q.analysis.isNotBlank()) com.yiqiu.shirohaquiz.ui.components.OptionRichText(q.analysis, style, LocalContentColor.current, isAnalysis = true)
                     }
                 }
             }
         }
         if (current.commonAnalysis.isNotBlank() && (revealRecite || if (exam) quiz.examFinished
                 else indexes.all { quiz.practiceResultCorrectAt(it) != null })) {
-            MathText("公共解析\n${current.commonAnalysis}", style = style)
+            com.yiqiu.shirohaquiz.ui.components.AnalysisCodeText("公共解析\n${current.commonAnalysis}", style = style)
         }
     }
 }

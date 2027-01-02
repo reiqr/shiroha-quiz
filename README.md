@@ -293,7 +293,7 @@ AI 练习回归位于 `test/web-ai-practice/`，需要 Node、Playwright 和可�
   - 报告 Android 导入同名图片时跨题覆盖的问题，提供红蓝 PNG 复现样例（[#183](https://github.com/reiqr/shiroha-quiz/issues/183)）。
   - 提出用修订版更新已有题库的需求（[#174](https://github.com/reiqr/shiroha-quiz/issues/174)），并为 [Android（PR #175）](https://github.com/reiqr/shiroha-quiz/pull/175) 和 [桌面 Web（PR #179）](https://github.com/reiqr/shiroha-quiz/pull/179) 贡献新旧题目匹配、存疑题逐道确认、学习进度保留、撤销与回归测试。
   - 修复 Android 练习和考试滑动切题时的回弹和页面未回顶问题（[PR #173](https://github.com/reiqr/shiroha-quiz/pull/173)），反馈「继续本轮」误计离开时长的问题（[#172](https://github.com/reiqr/shiroha-quiz/issues/172)）。
-  - 提出双端代码排版与语法高亮方案，分享原型及平板试用经验（[讨论 #180](https://github.com/reiqr/shiroha-quiz/issues/180)）。
+  - 贡献 [Web #181](https://github.com/reiqr/shiroha-quiz/pull/181) 和 [Android #182](https://github.com/reiqr/shiroha-quiz/pull/182) 的代码识别、语法高亮与测试，分享平板试用经验（[讨论 #180](https://github.com/reiqr/shiroha-quiz/issues/180)）。
 
 **近期建议与问题反馈**
 

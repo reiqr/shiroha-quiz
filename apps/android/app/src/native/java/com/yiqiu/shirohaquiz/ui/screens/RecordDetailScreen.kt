@@ -270,7 +270,7 @@ private fun QuestionResultCard(
             )
         }
         Spacer(Modifier.height(10.dp))
-        MathText(
+        com.yiqiu.shirohaquiz.ui.components.QuestionCodeText(
             text = question.question,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold
@@ -285,7 +285,8 @@ private fun QuestionResultCard(
                 com.yiqiu.shirohaquiz.ui.components.OptionRichText(
                     text = "${option.key}. ${option.text}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    inOption = true
                 )
                 Spacer(Modifier.height(4.dp))
             }
@@ -317,7 +318,7 @@ private fun QuestionResultCard(
                 Text("你的答案：$answer · 正确答案：${item.answer.ifBlank { "未识别" }}")
                 if (item.analysis.isNotBlank()) {
                     com.yiqiu.shirohaquiz.ui.components.OptionRichText("解析：${item.analysis}",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, isAnalysis = true)
                 }
                 Spacer(Modifier.height(8.dp))
             }
@@ -344,14 +345,15 @@ private fun QuestionResultCard(
         }
         if (question.commonAnalysis.isNotBlank() && question.commonAnalysis != question.analysis) {
             com.yiqiu.shirohaquiz.ui.components.OptionRichText("共用解析：${question.commonAnalysis}",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, isAnalysis = true)
         }
         if (question.analysis.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
             com.yiqiu.shirohaquiz.ui.components.OptionRichText(
                 text = "解析：${question.analysis}",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                isAnalysis = true
             )
         }
     }
